@@ -48,6 +48,30 @@ import Foundation
     precondition(
       share.decisions(in: both) == [share.eventID]
         && both.first { $0.eventID == hidden }?.decisions(in: both) == [hidden])
+    let privateCases = [
+      "example.org/private", "//example.org/private", "請看 example.org/private", " 想法：https://example.org",
+      "www.example.org",
+    ]
+    precondition(privateCases.allSatisfy(privateLink))
+    precondition(!["B:反對", "A: yes", "Q1:why?", "TODO: 改週一", "版本 1.2", "hotel:好"].contains(where: privateLink))
+    func outcome(_ code: Int, _ object: Object) -> String {
+      do { return try gatewayAnswer(object, status: code, destination: "openai") } catch let e as Trouble {
+        return e.code
+      } catch { return "unexpected" }
+    }
+    let ok: Object = ["route": "openai", "answer": "answer"]
+    precondition(outcome(200, ok) == "answer")
+    for r: Object in [
+      [:], ["route": "anthropic", "answer": "yes"], ["route": "openai", "answer": " \n"],
+      ["route": "openai", "answer": "yes", "error": "x"],
+    ] {
+      precondition(outcome(200, r) == "reconcile")
+    }
+    for code in [201, 204, 302, 307, 400, 401, 409, 429, 500] { precondition(outcome(code, ok) == "reconcile") }
+    for (code, reason) in [(400, "not_approved"), (401, "unauthorized"), (429, "rate_limit")] {
+      precondition(outcome(code, ["error": reason]) == "blocked")
+    }
+    print("Privacy: 11 text cases; gateway: 17 result cases (offline)")
     print("Swift workflow: 10 checks passed (real Rust, including 14 link cases and mixed decisions)")
   }
 }

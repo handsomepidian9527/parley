@@ -36,6 +36,7 @@ struct Preview: Identifiable {
   @Published var sending = false
   @Published var delay: Object?
   @Published var loading = false
+  @Published var wipeID = UUID()
   private var request = UUID()
   @Published var replyIDs = [String]()
   @Published var old = [String]()
@@ -46,6 +47,8 @@ struct Preview: Identifiable {
   init() {
     if FileManager.default.fileExists(atPath: file.path) {
       do {
+        let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
+        guard size <= 12_000_000 else { throw Trouble(code: "storage") }
         let data = try Data(contentsOf: file)
         guard let saved = try JSONSerialization.jsonObject(with: data) as? Object,
           saved["state"] is Object
@@ -124,7 +127,7 @@ struct Preview: Identifiable {
     reset()
     input = text
     source = url
-    if isLink(input) {
+    if privateLink(input) {
       kind = "bookmark"
       local = true
     }
@@ -146,7 +149,7 @@ struct Preview: Identifiable {
         throw Trouble(code: "empty")
       }
       var n = book
-      let bookmark = kind == "bookmark" || isLink(input)
+      let bookmark = kind == "bookmark" || privateLink(input)
       let id = try n.add(
         input, kind: bookmark ? "bookmark" : kind, source: bookmark ? "link" : "owner",
         refs: replyIDs, old: kind == "decision" && !bookmark ? old : [], local: local)
@@ -166,7 +169,8 @@ struct Preview: Identifiable {
       input = "哪一句改過了？當時 B 為什麼反對？"
     }
   }
-  func remove(_ id: String?) {
+  func remove(_ id: String?, confirmedWipe: Bool = false) {
+    guard !sending, id != nil || confirmedWipe else { return }
     attempt {
       var n = book
       _ = try n.apply(id == nil ? "clear" : "delete", ["confirmed": true, "id": id ?? ""])
@@ -175,8 +179,24 @@ struct Preview: Identifiable {
       reset()
       pack = nil
       if id == nil {
-        for url in inbox { try discard(url) }
-        try Access.clear()
+        request = UUID()
+        loading = false
+        delay = nil
+        wipeID = UUID()
+        for key in ["letter", "round", "warm", "recentRoom"] { UserDefaults.standard.removeObject(forKey: key) }
+        var failed = false
+        do { try Access.clear() } catch { failed = true }
+        do {
+          let files = FileManager.default
+          guard let shared = files.containerURL(forSecurityApplicationGroupIdentifier: "group.dev.parley.app")
+          else { throw Trouble(code: "partial_clear") }
+          for url in try files.contentsOfDirectory(at: shared, includingPropertiesForKeys: nil)
+          where url.pathExtension == "parleyin" {
+            do { try files.removeItem(at: url) } catch { failed = true }
+          }
+        } catch { failed = true }
+        refresh()
+        if failed { throw Trouble(code: "partial_clear") }
       }
     }
   }
@@ -185,6 +205,8 @@ struct Preview: Identifiable {
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
     attempt {
       var n = book
+      let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
+      guard size <= 16_777_216 else { throw Trouble(code: "too_large") }
       _ = try n.apply("import", ["packet": try String(contentsOf: url, encoding: .utf8)])
       var all = rooms
       for e in n.state?.list("events") ?? []
@@ -207,7 +229,7 @@ struct Preview: Identifiable {
         throw Trouble(code: "empty")
       }
       if !["local", "export"].contains(destination) {
-        guard !isLink(q.str("question")) else { throw Trouble(code: "private_link") }
+        guard !privateLink(q.str("question")) else { throw Trouble(code: "private_link") }
         q["endpoint"] = Access.load()?.base ?? ""
       }
       q["destination"] = destination
@@ -259,20 +281,26 @@ struct Preview: Identifiable {
       guard let access = Access.load(), access.base == p.query.str("endpoint") else {
         throw Trouble(code: "unconfigured")
       }
+      guard !privateLink(p.query.str("question")),
+        !p.payload.list("quotes").contains(where: { privateLink($0.str("body")) })
+      else { throw Trouble(code: "private_link") }
       let ticket = revision
       sending = true
       defer { sending = false }
       let body = try await access.send(proof, to: p.destination)
-      guard ticket == revision, book.room.id == p.query.str("room") else {
-        throw Trouble(code: "reconcile")
-      }
-      var next = book
-      let ask = try next.add(p.query.str("question"), kind: "ask", refs: p.query["refs"] as? [String] ?? [])
-      let reply = try next.add(
-        body, kind: "answer", author: p.destination, source: "model", parent: ask)
-      try commit(next)
-      if input == p.query.str("question") { reset() }
-      focus = reply
+      do {
+        guard ticket == revision, book.room.id == p.query.str("room"), book.room.project == p.query.str("project")
+        else {
+          throw Trouble(code: "reconcile")
+        }
+        var next = book
+        let ask = try next.add(p.query.str("question"), kind: "ask", refs: p.query["refs"] as? [String] ?? [])
+        let reply = try next.add(
+          body, kind: "answer", author: p.destination, source: "model", parent: ask, local: privateLink(body))
+        try commit(next)
+        if input == p.query.str("question") { reset() }
+        focus = reply
+      } catch { throw Trouble(code: "reconcile") }
     } catch { message = error.localizedDescription }
   }
 }

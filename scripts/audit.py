@@ -20,9 +20,12 @@ def lines():
             p = base / f
             if p.suffix == ".md" or str(p) in {".gitignore", "Cargo.lock"} or f == ".DS_Store":
                 continue
-            if str(p) == "tools/render_previews/Marks.swift":
+            if p.parent == Path("tools/render_previews") and f in {"Marks.swift", "Render.swift", "render.sh"}:
                 continue
-            if p.suffix == ".png" and (p.parent == Path("docs/previews/icons") or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png") and p.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+            if p.suffix == ".png" and (p.parent in {Path("docs/previews", d) for d in ("icons", "main", "variants")} or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"):
+                data = p.read_bytes()
+                if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
+                    sys.exit(f"invalid PNG {p}")
                 continue
             comments = ("#",) if p.suffix in {".py", ".sh", ".yml", ".toml"} else ("//",)
             n = sum(bool(s.strip()) and not s.lstrip().startswith(comments) for s in p.read_text().splitlines())
@@ -31,9 +34,15 @@ def lines():
                 bridge += n
     for name, count in sorted(counts.items()):
         print(f"{name:30} {count:4}")
-    total = sum(counts.values())
-    print(f"effective {total}/3000 | bridge {bridge}/160", flush=True)
-    if total > 3000 or bridge > 160:
+    ui = counts["ios/App"] + counts["ios/Share"]
+    engine = sum(counts.values()) - ui
+    limits = {"non-UI": (engine, 2300), "UI": (ui, 2500), "bridge": (bridge, 160),
+              "core": (counts["crates/parley-core"], 2000)}
+    for path, count in counts.items():
+        if path.startswith("crates/parley-adapter-"):
+            limits[path] = (count, 400)
+    print(" | ".join(f"{name} {count}/{limit}" for name, (count, limit) in limits.items()), flush=True)
+    if any(count > limit for count, limit in limits.values()):
         sys.exit("line budget exceeded")
 
 

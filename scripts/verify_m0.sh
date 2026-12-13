@@ -12,16 +12,27 @@ xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -
 .build/bridge-smoke
 xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/{Bridge,Records}.swift tests/PhoneFlow.swift target/debug/libparley_ffi.a -o .build/phone-flow
 .build/phone-flow
-scripts/build_xcframework.sh
-(cd ios && xcodegen generate)
+# Isolate generated simulator project: preserve the user's signing choices and device slice.
+build=$(mktemp -d "$PWD/.build/simulator.XXXXXX")
+echo "Verification project: $build"
+cp -R ios/{App,App.plist,Share,Share.plist,Shared.entitlements,project.yml} "$build/"
+cargo build --offline --locked --release --target aarch64-apple-ios-sim -p parley-ffi
+xcodebuild -create-xcframework -library "$PWD/target/aarch64-apple-ios-sim/release/libparley_ffi.a" \
+  -headers "$PWD/include" -output "$build/ParleyCore.xcframework" >"$build/xcframework.log" 2>&1
+(cd "$build" && xcodegen generate)
 log=".build/logs/simulator-$(date -u +%Y%m%dT%H%M%S)-$$.log"
 echo "Xcode log: $log"
-xcodebuild -project ios/Parley.xcodeproj -scheme Parley -configuration Debug \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/.build/DerivedData" \
+xcodebuild -project "$build/Parley.xcodeproj" -scheme Parley -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$build/DerivedData" \
   -disableAutomaticPackageResolution -skipPackageUpdates CODE_SIGNING_ALLOWED=NO ARCHS=arm64 \
   -jobs 2 build >"$log" 2>&1 || { tail -60 "$log"; exit 1; }
-if [[ -x "$PARLEY_XC_FILTER" ]]; then "$PARLEY_XC_FILTER" < "$log"; fi
 grep -E 'warning:|error:|BUILD SUCCEEDED' "$log"
-app=.build/DerivedData/Build/Products/Debug-iphonesimulator/Parley.app
+app="$build"/DerivedData/Build/Products/Debug-iphonesimulator/Parley.app
 test -x "$app/Parley"
 test -x "$app/PlugIns/ParleyShare.appex/ParleyShare"
+share="$app/PlugIns/ParleyShare.appex"
+test "$(plutil -extract CFBundleDisplayName raw "$share/Info.plist")" = Parley
+test "$(plutil -extract UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes raw "$app/Info.plist")" = false
+plutil -lint "$app/PrivacyInfo.xcprivacy" "$share/PrivacyInfo.xcprivacy"
+test -s "$app/Assets.car"
+! grep -Eq '(^| )warning:|(^| )error:' "$log" || exit 1

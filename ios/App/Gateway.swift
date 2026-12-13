@@ -24,7 +24,9 @@ struct Access: Codable {
   func save() throws {
     guard let url = web(base), url.path.isEmpty || url.path == "/", url.query == nil,
       url.fragment == nil,
-      token.count >= 24, !token.hasPrefix("sk-"), !token.contains(where: \.isWhitespace),
+      token.count >= 24, token.count <= 512,
+      !["sk-", "aiza", "ghp_", "github_pat_", "akia"].contains(where: { token.lowercased().hasPrefix($0) }),
+      token.utf8.allSatisfy({ (33...126).contains($0) }),
       until > Date(), until.timeIntervalSinceNow <= 86400
     else { throw Trouble(code: "unconfigured") }
     let attributes: [String: Any] = [
@@ -53,19 +55,15 @@ struct Access: Codable {
     }
     let config = URLSessionConfiguration.ephemeral
     config.httpShouldSetCookies = false
+    config.urlCredentialStorage = nil
+    config.httpCookieStorage = nil
     config.urlCache = nil
     let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
     defer { session.finishTasksAndInvalidate() }
     guard let (data, res) = try? await session.data(for: req), let http = res as? HTTPURLResponse,
       let response = try? JSONSerialization.jsonObject(with: data) as? Object
     else { throw Trouble(code: "reconcile") }
-    guard http.statusCode == 200, response.str("route") == destination,
-      !response.str("answer").isEmpty
-    else {
-      throw Trouble(
-        code: http.statusCode == 409 || http.statusCode >= 500 ? "reconcile" : "blocked")
-    }
-    return response.str("answer")
+    return try gatewayAnswer(response, status: http.statusCode, destination: destination)
   }
 }
 final class NoRedirect: NSObject, URLSessionTaskDelegate {

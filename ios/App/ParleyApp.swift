@@ -11,7 +11,8 @@ let labels = [
 ]
 @main
 struct ParleyApp: App {
-  var body: some Scene { WindowGroup { Home().tint(ink).preferredColorScheme(.light) } }
+  @StateObject private var desk = Desk()
+  var body: some Scene { WindowGroup { Home(d: desk).tint(ink) } }
 }
 struct Badge: View {
   @AppStorage("letter") var letter = "P"
@@ -36,7 +37,7 @@ final class HomeState: ObservableObject {
   @Published var deleting: String?
 }
 struct Home: View {
-  @StateObject var d = Desk()
+  @ObservedObject var d: Desk
   @Environment(\.scenePhase) var phase
   @StateObject var ui = HomeState()
   @ViewBuilder var intro: some View {
@@ -157,6 +158,12 @@ struct Home: View {
           .onChange(of: d.focus) { _, id in if let id { withAnimation { scroll.scrollTo(id, anchor: .center) } } }
       }
       .toolbar { Button("設定") { ui.settings = true } }
+      .onChange(of: d.wipeID) { _, _ in
+        ui.room = ""
+        ui.project = ""
+        ui.search = ""
+        ui.deleting = nil
+      }
       .onChange(of: phase) { _, next in if next == .active { d.refresh() } }
       .sheet(isPresented: $ui.settings) { Settings(d: d) }
       .sheet(item: $d.preview) { p in Review(d: d, p: p) }
@@ -208,6 +215,7 @@ struct Entry: View {
   let e: Object
   @Binding var search: String
   @Environment(\.openURL) var openURL
+  @StateObject private var link = LinkState()
   var body: some View {
     let id = e.eventID
     let status = e.str("status")
@@ -216,7 +224,15 @@ struct Entry: View {
         .padding(6).background(["conflict", "dissent"].contains(status) ? apricot : paper, in: .capsule)
       Text(verbatim: e.str("body")).textSelection(.enabled)
       if e.str("visibility") == "local" { Text("僅限本機").font(.caption) }
-      if e.str("kind") == "bookmark", let u = web(e.str("body")) { Button("前往 \(u.host() ?? "")") { openURL(u) } }
+      if e.str("kind") == "bookmark", let u = web(e.str("body")) {
+        Button("前往 \(u.host(percentEncoded: true) ?? "")") { link.open = true }
+          .alert("離開 Parley？", isPresented: $link.open) {
+            Button("取消", role: .cancel) {}
+            Button("開啟網頁") { openURL(u) }
+          } message: {
+            Text(verbatim: "瀏覽器將連線至 \(u.host(percentEncoded: true) ?? "")。")
+          }
+      }
       ForEach((e["refs"] as? [String] ?? []) + (e["supersedes"] as? [String] ?? []), id: \.self) { ref in
         if let prev = d.rows.first(where: { $0.str("id") == ref }) {
           Button("回到「\(prev.str("body").prefix(30))」") {
@@ -258,3 +274,5 @@ struct Entry: View {
     }.buttonStyle(.bordered)
   }
 }
+
+final class LinkState: ObservableObject { @Published var open = false }

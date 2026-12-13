@@ -67,7 +67,7 @@ struct Settings: View {
           if let access = Access.load() {
             Text(access.base)
             Text("到期：\(access.until.formatted())")
-            Button("移除憑證") {
+            Button("移除手機端憑證") {
               d.attempt {
                 try Access.clear()
                 dismiss()
@@ -85,20 +85,26 @@ struct Settings: View {
           }
         }
         Section("隱私與使用條款") {
-          Text("僅接收你貼上或分享的內容。網址是私人書籤，不擷取網頁。模型回覆可能出錯，重要決策請自行核對。")
-          Text("核准後，引用與問題會經你的閘道交給指定服務。費用為保守試算，以供應商帳單為準。匯出檔由你管理。")
-          Button("永久清除本機知識庫", role: .destructive) { ui.clear = true }
+          ForEach(Policy.allCases) { page in
+            NavigationLink(page.rawValue) { ScrollView { PolicyBody(page: page) } }
+          }
+        }
+        Section {
+          Button("永久清除本機內容", role: .destructive) { ui.clear = true }.disabled(d.sending)
         }
         Section("支持 Parley") { Text("謝謝你試用。這個版本不收款，也沒有訂閱。") }
       }.navigationTitle("設定").toolbar { Button("完成") { dismiss() } }
         .alert("清除本機內容與測試憑證？", isPresented: $ui.clear) {
           Button("取消", role: .cancel) {}
-          Button("永久清除", role: .destructive) {
-            d.remove(nil)
-            dismiss()
+          Button("確認清除", role: .destructive) {
+            ui.token = ""
+            ui.base = ""
+            letter = "P"
+            d.remove(nil, confirmedWipe: true)
+            if d.message == nil { dismiss() }
           }
         } message: {
-          Text("清除房間、原文與收件匣，僅留防止舊檔復活的識別碼。已匯出副本不受影響。")
+          Text("清除房間、正文、收件與手機端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
         }
         .alert("設定未完成", isPresented: Binding(get: { d.message != nil }, set: { if !$0 { d.message = nil } })) {
           Button("好") {}
