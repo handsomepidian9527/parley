@@ -1,0 +1,37 @@
+# 早安，Parley｜五分鐘選方向
+
+**建議：A 對位圖示＋A 日常版。** 先看 [對質畫面](previews/main/debate-light.png)，不往下捲，試著說出哪一天上線、B 反對哪一天、兩個模型各擔心什麼。若你更想立刻比較兩家的取捨，才把 C 帶進下一輪。這是試看題，不是已做過的使用者測試。
+
+| 版型 | 淺色／深色 | 最適合的時候 | 代價 |
+|---|---|---|---|
+| A 原生均衡 · 已實作 | [淺](previews/variants/A-light.png)／[深](previews/variants/A-dark.png) | 從挑戰直接讀到原句 | 提問與回答各占一張卡 |
+| B 精密工作台 · 提案 | [淺](previews/variants/B-light.png)／[深](previews/variants/B-dark.png) | 依版次、時間追改動 | 多一組編號要理解 |
+| C 攻防辯論室 · 提案 | [淺](previews/variants/C-light.png)／[深](previews/variants/C-dark.png) | 同時看到「先試 10%」與「按版本分組」 | 左右分欄易讓人誤以為只能二選一 |
+
+**圖示**　[A 對位](previews/icons/A-Counterpoint.png) 已放進 App，縮小仍有輪廓；[B 留白](previews/icons/B-Margins.png) 溫暖，但像錄音鍵；[C 匯流](previews/icons/C-Confluence.png) 有人味，較像社群服務。
+
+**主版索引**　九個畫面各兩張，點「淺／深」開原圖。
+
+| 瀏覽 | 房間內 | 核對與設定 |
+|---|---|---|
+| 房間 [淺](previews/main/rooms-light.png)／[深](previews/main/rooms-dark.png) | 空房 [淺](previews/main/empty-light.png)／[深](previews/main/empty-dark.png) | 預覽 [淺](previews/main/review-light.png)／[深](previews/main/review-dark.png) |
+| 決策與異議 [淺](previews/main/decisions-light.png)／[深](previews/main/decisions-dark.png) | 三句範例 [淺](previews/main/sample-light.png)／[深](previews/main/sample-dark.png) | 設定 [淺](previews/main/settings-light.png)／[深](previews/main/settings-dark.png) |
+| 收件匣 [淺](previews/main/inbox-light.png)／[深](previews/main/inbox-dark.png) | 模型對質 [淺](previews/main/debate-light.png)／[深](previews/main/debate-dark.png) | 隱私 [淺](previews/main/privacy-light.png)／[深](previews/main/privacy-dark.png) |
+
+版面為 393×852 pt @2x，以合成範例在 Mac 的 SwiftUI ImageRenderer 渲染，**不是 iOS 截圖**。A 與主版對質圖相同；原生導覽、貼上與輸入控制為近似呈現，部分摺疊細節僅在 iOS 提供。B、C 只有排版試作，App 內無切換開關。模型文字與時間均為示意。
+
+**文案二選一**（[更多選項](BRAND_PROPOSALS.md)）
+
+- 建議：「留下決定，也留下不同意見」｜把原話、拍板和反對理由放在同一間房。｜空房：「第一句，想留下什麼？」
+- 備選：「從決定，回看討論脈絡」｜點一下，回看這項決定取代了哪一句。｜空房：「有兩種做法？先記下來，不急著選。」
+
+**五分鐘只做決策，不要求完成上架或驗機**
+
+- [ ] 0–2 分鐘：圈圖示、版型、文案。範例答案：週一取代週五；B 當時反對週五，因驗收剩半天。OpenAI 建議小量試，Anthropic 擔心漏掉舊裝置。
+- [ ] 2–3 分鐘：準備真實營運者、客服／隱私信箱及公開政策 HTTPS 網址，補 [政策草稿](../ios/App/Policy.swift) 的 `[待填入]`。沒有正式資料就保留草稿，先不送審。見 [上架前 20 項](PRE_RELEASE.md)。
+- [ ] 3–4 分鐘：決定是否備份到私人 GitHub。仍只在本機。**先確認帳號、可見範圍、歷史檔案、名稱可用且沒有 origin**；確認後才由本人在專案根目錄用 zsh 執行下列 [GitHub CLI](https://cli.github.com/manual/gh_repo_create)／[Git](https://git-scm.com/docs/git-push) 指令。若已有遠端，停下核對，不要覆蓋。
+- [ ] 4–5 分鐘：選一個可拋棄的測試容器、安排 [iPhone 驗收](../README.md)。直接開 `ios/Parley.xcodeproj`，先試三句範例與跳回週五，再試放大字、鍵盤、系統貼上、分享與取消；不要在真資料上試清庫。簽章、實機及真實模型尚未驗證。
+
+```zsh
+gh repo create parley --private --source=. --remote=origin --push && git push origin refs/tags/parley-ui-m{0..4}
+```

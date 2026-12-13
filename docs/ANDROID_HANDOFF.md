@@ -1,0 +1,54 @@
+# Parley → Android｜先做完一輪離線辯論
+
+**下一階段設計，不是已建置的 Android 客戶端。** 先讓「週五上線 → 同伴 B 反對週五 → 改成週一 → 從儀表板回指週五」在無網路、無憑證下跑通。不要把 Rust 的狀態推導再寫一次。iOS 檔案不是 Android 的資料來源，不做跨裝置自動同步。
+
+## 1　重用邊界
+
+`Compose → ViewModel → VaultRepository → JniBridge → parley-ffi → parley-core / parley-wire`。Android 負責畫面、草稿、檔案、金鑰、時間、網路與二次確認。Rust 負責有效性、取代與衝突、引用、對齊、核准摘要、刪除記號。閘道和桌面 Adapter 均不連入 APK。
+
+| 介面 | 移植做法 |
+|---|---|
+| [現有 staticlib](../crates/parley-ffi/Cargo.toml) | 固定 Cargo.lock，對照 [Rust Android 目標](https://doc.rust-lang.org/rustc/platform-support/android.html)，用 NDK Clang 配對 ABI、minSdk 與 linker。先產出 arm64-v8a（aarch64-linux-android）及 x86_64 模擬器（x86_64-linux-android）各自的 libparley_ffi.a。 |
+| [C 標頭](../include/parley_ffi.h) | 每個 ABI 以 [Gradle externalNativeBuild + CMake](https://developer.android.com/studio/projects/gradle-external-native-builds.html) IMPORTED STATIC 連進單一 libparley_jni.so，僅在薄殼註冊 JNI；檢查每種 ABI 的相依與實際打包結果、[16 KB ELF 與 APK 對齊](https://developer.android.com/guide/practices/page-sizes)。不用 iOS XCFramework。 |
+| [呼叫與釋放](../crates/parley-ffi/src/lib.rs) | Kotlin 用 `external fun invoke(json: ByteArray): ByteArray`。UTF-8 JSON 進入 JNI 前拒絕非法 Unicode；C++ 依長度拷貝到獨立緩衝，拒絕原始內嵌 NUL，末尾只補一個 NUL；合法 JSON 的 `\u0000` 先保持轉義。以 `parley_invoke` 唯一呼叫；回傳非空指標立刻用 RAII 接管，先檢長度能置入 jsize，再複製至新 byte[]；成功、異常與配置失敗均由 `parley_free_string` 釋放恰好一次。null、待處理 JNI exception、錯誤形狀一律停止，不寫入。 |
+| 編碼與併發 | 回到 Kotlin 嚴格以 UTF-8 解碼。不要用 `NewStringUTF` / `GetStringUTFChars` 傳 Rust JSON：[JNI 使用 Modified UTF-8](https://developer.android.com/ndk/guides/jni-tips)，會錯讀 emoji。勿跨執行緒共用 JNIEnv；在背景 dispatcher 進行整輪呼叫。整庫單寫入者，跨視窗共用同一份狀態。 |
+
+### 第一個合約測試
+
+在測試資料夾送 `{"op":"ping"}` 應得 `{"ok":"pong"}`。接著送 `{"op":"view","state":null,"query":null}` 應得到空 timeline 與可保存 state。只把 state 視為 Rust 的完整不透明快照，勿重算 hash、裁切欄位或經 Double 改寫整數。每次快照與房間索引一起原子保存成功才發佈畫面。資料毀損時唯讀，不以空庫覆寫。
+
+- [資料格式](../crates/parley-wire/src/lib.rs)：整份請求上限 16,777,216 **UTF-8 bytes**。事件識別含 id、device、project、room、topic，各 1–72 個 ASCII 英數、底線或連字符。作者至多 120 bytes，正文至多 65,536 bytes。`at` 是毫秒；核准用 `now`、`expires` 是**秒**。refs 與 supersedes 各至多 32 項。以穩定識別而非名稱區分同名房間。
+- [命令](../crates/parley-core/src/command.rs)：`save` 需 confirmed=true；event 包含上述識別、author、source、kind、body、parent、refs、supersedes、visibility、at，hash 交給 Rust。`view` 的 query=null 取全庫 timeline，依三段識別分組。`suggest` 只帶已授權的候選專案。import 的外來內容不升格；單刪先由 UI 確認，整庫 clear 二次確認且傳 confirmed=true，保留 dead 防舊檔復活。
+- [對齊](../crates/parley-core/src/align.rs)：query 明列 project、room、topic、question、mode、destination、classes、refs，外送另綁 endpoint。`preview` → 顯示題目、目的地、實際 HTTPS 閘道、作者、狀態、關聯、完整原句、試算與到期 → 明確點選 → 傳回完全相同 query 和 preview，以最新 state 和 now 執行 `approve`。不可只把 token 數當核准。missing 非空、逾時、變更引文或路由、憑證失效一律重核；只送這句必須同時清空 classes 和 refs，再確認 quotes 為空。
+- 每次修改草稿、可見性、類別、參照、工作模式、換房、重設或清庫，都使舊預覽與延遲貼上失效。RoomKey＋draftGeneration＋vaultRevision＋wipeGeneration 比對後才採用結果。切回同房也不能接受舊回呼。刪單句保留無關文字及隱私，不把書籤改成可分享。
+
+## 2　Material 3 對應
+
+[與 iOS 共用的色票與層級](DESIGN_SYSTEM.md) 是設計輸入。依 [Material 3 主題](https://developer.android.com/codelabs/jetpack-compose-theming) 建兩組色盤；不要自動套用未測試的桌布色。
+
+| Token / SwiftUI | Jetpack Compose |
+|---|---|
+| canvas、card、ink、quiet | background、surfaceContainer、onSurface、onSurfaceVariant |
+| action、onAction、wash | primary、onPrimary、primaryContainer；wash 文字僅搭 ink／quiet／action |
+| verdict、partner、rival、concern | tertiary、secondary、自訂角色色、error；來源配符號與全名，異議要寫清楚反對哪句，不用顏色猜立場 |
+| title3、body、subheadline、caption | titleLarge、bodyLarge、titleSmall、labelMedium。用 sp；4–32 dp 間距，決定卡 20 dp、引文 12 dp |
+| TabView、NavigationStack | Scaffold + NavigationBar + NavHost：房間／決策與異議／收件匣；設定與檔案在 top app bar |
+| Board、Entry、Quotation | [LazyColumn](https://developer.android.com/develop/ui/compose/lists) 以 event.id 作 key，找目標前先清搜尋，依最新快照把 ID 對到可捲動列，再轉移 TalkBack 焦點；找不到時顯示已刪或尚未匯入。長摘要或大字改為同區捲動 |
+| Composer、Review | 系統貼上／多行輸入／收錄／預覽分離；[IME 安全區](https://developer.android.com/develop/ui/compose/system/insets-ui) 只消耗一次，大字換行，窄屏將文字欄移到動作列上方。ModalBottomSheet 內文可捲動，取消與確認清楚分離 |
+
+閱讀順序：現行／取代／異議 → 作者與立場 → 目標引文 → 本文 → 操作。缺少明確已解標記，仍保留異議。answer 的 parent 指向 ask，再以該 ask.refs 找被挑戰句，不能按文字猜。依 [Compose accessibility](https://developer.android.com/codelabs/jetpack-compose-accessibility)，互動區至少 48 dp、明示名稱與狀態。深淺文字對比各測 ≥4.5:1，另測最大字級、減少動態、TalkBack 與實體鍵盤。
+
+## 3　分享、加密與對外界線
+
+1. [Android 分享接收](https://developer.android.com/develop/ui/compose/sharing/receive)：只公開小型收件 Activity，限 ACTION_SEND、text/plain 及單筆 EXTRA_TEXT。即使被顯式啟動也重查 action／MIME／類型／大小，不處理 EXTRA_STREAM、附件、URI 賦權或多筆資料，不跑 HTML，不讀其他 App 檔案。正常單一純文字 ClipData 副本不重複加入。先讓本人核對，再寫進加密暫存；拒絕不留副本。列表選房再收錄，寫入失敗保留暫存。
+2. 不主動巡剪貼簿。連結（含無協定及內嵌網址）只作私人書籤，不抓標題或正文。僅可在明示真實網域並再次確認後，交由外部瀏覽器開啟無帳密的 HTTPS 網址；私人網址不得出現在模型的問題或引文。預設不授予離線版 INTERNET 權限。
+3. [EncryptedFile 已棄用](https://developer.android.com/reference/androidx/security/crypto/EncryptedFile)，新實作不引入。將庫、待收件、憑證分隔，採 [Android Keystore](https://developer.android.com/privacy-and-security/keystore) 非匯出金鑰及 [AES/GCM/NoPadding](https://developer.android.com/privacy-and-security/cryptography) 保護 App 私有檔案，每次加密由 provider 產生新 IV，絕不重用；封裝版本、金鑰版本、IV、密文與驗證標籤，將檔案用途與版本綁 AAD。驗證失敗保留原檔並停寫。若未來遇到舊 EncryptedFile，只以舊讀取器解密後寫入新區，重開核對再讓使用者處理舊檔。
+4. 使用 noBackupFilesDir，明確在 [備份及裝置轉移規則](https://developer.android.com/identity/data/autobackup) 排除這些檔案、暫存、憑證、偏好及相關密鑰資料；同時測 legacy fullBackupContent 和現行 dataExtractionRules。勿假設 allowBackup=false 在每家機型都能阻止裝置轉移。清庫保留最少防復活 ID，另測金鑰失效、舊備份還原、斷電、雙視窗與進程重建。
+5. 外送版另外核准後才開發。只用最長一小時的閘道憑證，過期停用，不是遠端撤銷；不保存模型商的長效金鑰，除使用者主動分享的輸入外，不經 Intent／Bundle／SavedStateHandle／Logcat 傳正文或憑證。模型切換必須重新核對，拒絕轉址與非 HTTPS；未知回覆、逾時及回寫失敗標待對帳，無自動重送。本機清除不承諾刪除遠端、備份或匯出。
+
+## 4　交接驗收順序（尚未執行）
+
+- ABI：arm64 實機與 x86_64 模擬器各跑 ping、version、錯誤 JSON、繁中＋emoji、空白、NUL、UTF-8 bytes 邊界及重複呼叫記憶體檢查。
+- 共用情境：重用 [核心測試](../crates/parley-core/tests/scenarios.rs) 及 [DeskFlow](../tests/DeskFlow.swift) 的合成情境，逐一比對事件 ID 關聯、現行／歷史、異議、混合可見性、外來資料與刪除記號，不能只核對畫面。
+- 互動與隱私：兩個同名房間、遲到貼上、草稿切換、過期與只送一句、取消分享、離線無連線、App 重啟後不重複收件、全清後不復活。最後才用假閘道驗證未知結果；真憑證與真服務另行授權。
+- 上 APK 前獨立查 Gradle 直接及傳遞依賴、NDK 打包的 runtime 與授權；此版 Cargo 的 46 份授權結果不涵蓋未來 Android 套件。

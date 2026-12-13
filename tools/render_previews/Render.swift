@@ -154,6 +154,161 @@ struct Plate:View {
   }
 }
 
+// Design studies only. B/C are NOT additional modes in the app.
+@MainActor struct Study: View {
+  let kind: String
+  let frame: Plate
+  var t: Tones { frame.t }
+  var rows: [Object] { frame.f.d.rows }
+  var old: Object { rows[0] }
+  var objection: Object { rows[1] }
+  var now: Object { rows[2] }
+  var question: Object { rows[3] }
+  var first: Object { rows[4] }
+  var follow: Object { rows[5] }
+  var second: Object { rows[6] }
+  func numeric(_ s: String, _ c: Color) -> some View {
+    Text(s).font(.system(size: 12, weight: .semibold, design: .monospaced)).foregroundStyle(c)
+  }
+  func line(_ row: Object, _ number: String) -> some View {
+    let style=t.speaker(row)
+    return HStack(alignment: .top, spacing: 12) {
+      numeric(number,t.quiet).padding(.top,2)
+      VStack(alignment: .leading, spacing: 5) {
+        HStack {
+          Image(systemName: style.0).font(.system(size:13)).foregroundStyle(style.1)
+          Text(row.author).font(TypeScale.small.bold()).foregroundStyle(style.1)
+          Text(number=="07" ? "回應 OpenAI" : row.status=="ask" ? "提問" : "建議")
+            .font(TypeScale.caption).foregroundStyle(t.quiet)
+          Spacer()
+          Text(row.clock).font(TypeScale.compact).monospacedDigit().foregroundStyle(t.quiet)
+        }
+        Text(verbatim:row.text).font(TypeScale.small).lineSpacing(2)
+      }
+    }.padding(.vertical,10).padding(.horizontal,13)
+  }
+  var ledger: some View {
+    VStack(alignment:.leading,spacing:15) {
+      HStack(spacing: 7) {
+        Image(systemName:"square.stack.3d.up").foregroundStyle(t.action)
+        Text("產品討論   /   發版時程").font(TypeScale.caption.bold())
+        Spacer()
+        numeric("07", t.action)
+        Text("筆原句").font(TypeScale.caption).foregroundStyle(t.quiet)
+      }.padding(.horizontal,3)
+      VStack(alignment:.leading,spacing:11) {
+        HStack {
+          numeric("V02",t.verdict)
+          Text("現行決定").font(TypeScale.caption.bold()).foregroundStyle(t.verdict)
+          Spacer()
+          Text(now.clock).font(TypeScale.caption).monospacedDigit().foregroundStyle(t.quiet)
+        }
+        Text(now.text).font(TypeScale.key)
+        HStack(spacing:10) {
+          numeric("V01",t.quiet)
+          Text("已取代「\(old.text)」").font(TypeScale.small).foregroundStyle(t.quiet)
+          Spacer()
+          Text(old.clock).font(TypeScale.caption).monospacedDigit().foregroundStyle(t.quiet)
+        }
+        Divider()
+        HStack(alignment:.top, spacing:10) {
+          Image(systemName:"arrow.turn.up.right").frame(width:24)
+          VStack(alignment:.leading,spacing:4) {
+            Text("\(objection.author) 反對 V01 · \(old.text)").font(TypeScale.caption.bold())
+            Text(objection.text).font(TypeScale.small).foregroundStyle(t.ink)
+          }
+        }.foregroundStyle(t.concern)
+      }.padding(14).paper(t.card,12)
+      HStack {
+        Text("模型對質").font(TypeScale.small.bold())
+        Spacer()
+        Label("依時間",systemImage:"arrow.down").font(TypeScale.caption).foregroundStyle(t.quiet)
+      }.padding(.horizontal,3)
+      VStack(spacing:0) {
+        line(question,"04")
+        Divider().padding(.leading,39)
+        line(first,"05")
+        Divider().padding(.leading,39)
+        line(follow,"06")
+        Divider().padding(.leading,39)
+        line(second,"07")
+        Divider()
+        HStack {
+          Label("回到 05 原句",systemImage:"arrow.up.left").foregroundStyle(t.quiet)
+          Spacer()
+          Label("請 OpenAI 挑戰 · 先預覽",systemImage:"arrow.triangle.2.circlepath").foregroundStyle(t.action)
+        }.font(TypeScale.caption.bold()).padding(.horizontal,14).frame(minHeight:44)
+      }.paper(t.card,12)
+      Text("V 代表決定版次，左欄數字對應房間內的原句順序。")
+        .font(TypeScale.caption).foregroundStyle(t.quiet).padding(.horizontal,3)
+    }.padding(.horizontal,16).padding(.top,10)
+  }
+  func speech(_ row:Object, leading:Bool) -> some View {
+    let role=t.speaker(row)
+    return VStack(alignment: .leading,spacing:10) {
+      HStack(spacing:8){
+        Image(systemName:role.0).font(TypeScale.body.bold())
+        Text(row.author).font(TypeScale.body.bold())
+        Spacer()
+        Text(leading ? "提案" : "回應 OpenAI").font(TypeScale.caption.bold())
+      }.foregroundStyle(role.1)
+      Text(row.text).font(TypeScale.body).lineSpacing(3).fixedSize(horizontal:false,vertical:true)
+    }.padding(16).background(t.card, in: RoundedRectangle(cornerRadius:21))
+      .overlay(alignment:leading ? .leading:.trailing){
+        Capsule().fill(role.1).frame(width:4).padding(.vertical,19)
+      }
+      .padding(.trailing,leading ? 30:0).padding(.leading,leading ? 0:30)
+  }
+  var arena: some View {
+    VStack(alignment:.leading,spacing:16) {
+      VStack(alignment:.leading,spacing:8) {
+        HStack {
+          Label("現行決定",systemImage:"checkmark.seal.fill").font(TypeScale.caption.bold()).foregroundStyle(t.verdict)
+          Spacer()
+          Text("取代「\(old.text)」").font(TypeScale.caption).foregroundStyle(t.quiet)
+        }
+        Text(now.text).font(TypeScale.title)
+        Divider()
+        Text("\(objection.author) 反對「\(old.text)」").font(TypeScale.caption.bold()).foregroundStyle(t.concern)
+        Text(objection.text).font(TypeScale.small)
+      }.padding(15).paper(t.card,19)
+      VStack(alignment:.leading,spacing:9) {
+        Text(question.text).font(TypeScale.body.bold())
+        HStack(spacing:8){
+          Text("先試 10%").foregroundStyle(t.action)
+          Capsule().fill(t.action).frame(height:2)
+          Image(systemName:"arrow.left.arrow.right").foregroundStyle(t.quiet)
+          Capsule().fill(t.rival).frame(height:2)
+          Text("先按版本分組").foregroundStyle(t.rival)
+        }.font(TypeScale.caption.bold())
+      }.padding(.horizontal,3)
+      speech(first,leading:true)
+      HStack(spacing:8) {
+        Image(systemName:"arrow.turn.down.right").foregroundStyle(t.quiet)
+        Text("我 · \(follow.text)").font(TypeScale.caption).foregroundStyle(t.quiet)
+      }.padding(.leading,12)
+      speech(second,leading:false)
+      Text("兩則回覆都是建議，尚未更新決定。")
+        .font(TypeScale.caption).foregroundStyle(t.quiet).frame(maxWidth:.infinity, alignment:.trailing)
+      HStack {
+        Spacer()
+        Label("換 OpenAI 挑戰 · 先預覽",systemImage:"arrow.triangle.2.circlepath")
+          .font(TypeScale.small.bold()).foregroundStyle(t.action).padding(.horizontal,16)
+          .frame(minHeight:44).paper(t.wash,22)
+      }
+    }.padding(.horizontal,16).padding(.top,8)
+  }
+  var body:some View {
+    VStack(spacing:0) {
+      frame.top
+      if kind=="B" {ledger} else {arena}
+      Spacer(minLength:4)
+      frame.bottom
+    }.frame(width:393,height:852).typePage(t)
+      .environment(\.colorScheme,t.scheme).environment(\.locale,Locale(identifier:"zh_Hant_TW"))
+  }
+}
+
 @main struct Render {
   @MainActor static func write<V:View>(_ view:V,to url:URL) throws {
     let renderer=ImageRenderer(content:view)
@@ -166,6 +321,25 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() throws{
+    if CommandLine.arguments.dropFirst().first == "--variants" {
+      let root=URL(fileURLWithPath:"docs/previews")
+      let variants=root.appending(path:"variants")
+      try FileManager.default.createDirectory(at:variants,withIntermediateDirectories:true)
+      let fixture=try Fixture(.debate)
+      guard fixture.d.rows.map(\.status)==["history","dissent","current","ask","answer","ask","answer"] else {
+        throw CocoaError(.coderInvalidValue)
+      }
+      for mode in [ColorScheme.light,.dark] {
+        let suffix=(mode == .light ? "light":"dark") + ".png"
+        let data=try Data(contentsOf:root.appending(path:"main/debate-\(suffix)"))
+        try data.write(to:variants.appending(path:"A-\(suffix)"),options:.atomic)
+        for kind in ["B","C"] {
+          let plate=Plate(shot:.debate,f:fixture,t:Tones(mode))
+          try write(Study(kind:kind,frame:plate),to:variants.appending(path:"\(kind)-\(suffix)"))
+        }
+      }
+      return
+    }
     let directory=URL(fileURLWithPath:"docs/previews/main")
     try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
     for shot in Shot.allCases{

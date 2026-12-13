@@ -1,48 +1,40 @@
 # Parley v0.1
 
-這是閉源、以離線資料為主的原型。資料夾名是 `parly`。最值得先看的是「一項決定改過以後，反方當時在反對什麼？」手機管記憶，桌面互審是選配。兩端沒有背景同步。
+**[先看一頁式決策與 27 張 PNG](docs/MORNING_REVIEW.md)**　[設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+
+這是閉源、離線優先的原型，資料夾名是 `parly`。從一項決定找回當時的異議，再決定是否把某幾句交給模型。手機和選用的桌面互審之間沒有背景同步。
 
 ## 先試一次，不用任何帳號
 
-在裝好測試版的 iPhone 或可用的 Simulator 上：
+在隔離的測試版 iPhone 或可用的 Simulator 容器上，請用合成資料：
 
-1. 開啟「我的筆記 / 想法」，按「用三句範例試試看」。上線日應從週五改成週一。點 B 的異議，下方「回到」應指向週五原句，而非週一。
-2. 點「更新這項決定」，輸入「改成週二下午」並確認收錄。輸入「B 為什麼反對？」後點「查看本機記憶」。核對現行決定、異議與原句，無須網路。
-3. 從系統分享一段文字與一個網址。回到 App，從收件匣選擇房間，核對再收錄。網址只當書籤。外部連結按鈕應先寫出 HTTPS 網域；其他協定沒有跳轉按鈕。
-4. 從原句按「引用這句提問」，開啟模型預覽，檢查內容、費用來源和接收方，按取消。要對質就等第一個回答出現，再按「挑戰這一點」，逐句檢查第二次預覽。沒設定閘道時不能送出。
-5. 預覽匯出 Markdown 後，在另一個測試容器匯入。匯入內容只當外部紀錄，不能自動定案或外送。刪掉其中一筆再匯入舊檔，該筆不應復活。整庫清除請只用測試容器驗證。
+1. 房間 → 我的筆記／想法 →「用三句範例試試」。摘要應是「改成週一上線」，B 反對的是週五。點摘要的異議，再點引文，應定位並短暫標示「週五上線」，不是週一。返回「決策與異議」也能回到原句。
+2. 範例已附上問題。在「預覽」選「本機記憶」核對，回到「＋」清空測試草稿。點「更新決定」，輸入「改成週二下午」並點「收錄」。輸入「B 為什麼反對？」後再看本機記憶，無須網路。
+3. 從系統分別分享文字與網址。回 App 開收件匣，核對建議、選房再收錄；可用無敏感內容的主動貼上測試。網址只當私人書籤，開啟前需顯示 HTTPS 網域，拒絕其他協定及含帳密的網址。
+4. 從可分享的原句選「引用這句提問」，先輸入問題，再選 OpenAI 或 Anthropic 預覽。檢查內容、預留金額及接收方，按取消。未設定閘道時不能送出。等日後另行配置測試閘道，才從模型回覆點「請另一家挑戰」核對第二次預覽。
+5. 預覽匯出 Markdown 後，在另一個測試容器匯入。外來原句不能自動定案或外送。刪掉一筆再匯入舊檔，該筆不應復活。整庫清除只在可拋棄測試容器驗證，先測取消，再測二次確認。備份、匯出與遠端副本不會一併刪除。
 
-上面是**待人工操作**的劇本。此版已實跑的是下方自動驗收，沒有啟動 Simulator UI 或接觸實機。
+這些是**待人工操作**的步驟。測試程式已離線跑過，沒有啟動 Simulator UI 或接觸實機。
 
 ## 在這台 Mac 重跑
 
-開啟終端機，僅在此專案下執行。建置用的 Rust、XcodeGen 與套件快取已放在本專案；Shell 環境會改用專案內的 HOME，所以範例把它限制在子 shell。
+這台 Mac 已備有專案內工具與套件快取；這些不進 Git。Shell 環境會改用專案內 HOME，僅限子 shell：
 
 ```sh
 cd "$HOME/Desktop/parly"
 ( source scripts/env.sh; export CARGO_BUILD_JOBS=2; scripts/verify_m0.sh )
 ```
 
-歷史檔名 `verify_m0.sh` 已包含完整工作區、治理、Swift 連結與流程、XCFramework、XcodeGen 和 arm64 Simulator 建置。新增的桌面測試只在 `.build/review-*` 產生合成 Git 專案及假身分，不操作你的專案或帳號。子程序有三方到齊才回應的同步點，因此不是逐一模擬並行。測試產物保留於本機，沒有發佈。
-
-- `.build/logs/m2-full.log`：交付時的整輪輸出，含效能及證據盲評。重跑時可另存終端輸出。
-- `.build/logs/m2-simulator.log`：原本 M2 免簽章建置全文。修補後每輪另存 `simulator-時間-程序編號.log`，終端的 `Xcode log:` 會列出檔名。App 位於 `.build/DerivedData/Build/Products/Debug-iphonesimulator/Parley.app`。
-- `scripts/check_budget.sh`：執行格式、行數、依賴方向與完整 Cargo metadata 授權檢查；通過才更新 `THIRD_PARTY_LICENSES.md`。
-- `MAINTENANCE_LOG.md`：每個階段當時的實測數字。效能是記憶體批次測試，不等於端到端延遲。
+- `scripts/verify_m0.sh` 包含 Rust、治理、Swift 橋接／流程／合成 Desk 操作、XCFramework、XcodeGen 與 arm64 Simulator 乾淨編譯。合成工作區及待收件測試均在 `.build/` 內，不讀個人帳號或手機資料。
+- `Verification project:` 指向 `.build/simulator.XXXXXX/`。App 在該目錄的 `DerivedData/Build/Products/Debug-iphonesimulator/Parley.app`。`Xcode log:` 指向 `.build/logs/simulator-時間-程序編號.log`。不覆蓋原本的裝置架構或 Xcode 專案簽章選項。`scripts/check_budget.sh` 檢查格式、雙軌行數、依賴方向及完整 Cargo metadata 授權，通過才更新 `THIRD_PARTY_LICENSES.md`。
+- `bash tools/render_previews/render.sh` 重算 18 張主版圖；`bash tools/render_previews/render.sh --variants` 接著複製兩張 A 並畫四張 B／C。兩者會更新對應的版本庫圖片，時間與到期資訊會隨執行改變。需要保留原圖請在另份工作副本執行。圖檔來自 macOS SwiftUI ImageRenderer，共用主版內容；原生導航、系統貼上、輸入與部分折疊細節不等同 iOS 執行結果。
 
 ## 人工驗收 A：iPhone 與分享面板
 
-1. 先以同一份程式碼跑免簽章版本。Xcode 需有合適的 Simulator runtime，設定頁可測試頭像、顏色、試算說明與清除確認。使用 VoiceOver 及放大字體實際檢查按鈕、返回原句、文字對比。
-2. 以下步驟由本人核准後自行進行。這次只安裝 Simulator 目標；第一次加裝裝置目標需從官方 Rust 下載：
-
-```sh
-cd "$HOME/Desktop/parly"
-( source scripts/env.sh; rustup target add aarch64-apple-ios &&
-  PARLEY_DEVICE=1 scripts/build_xcframework.sh && (cd ios && xcodegen generate) )
-```
-
-3. 用 Xcode 開啟 `ios/Parley.xcodeproj`。在 Parley 和 ParleyShare 的 Signing & Capabilities 選相同的 Development Team，設定自己可使用的兩個 Bundle ID，並為兩個 target 啟用同一 App Group。若 `group.dev.parley.app` 不可用，同步變更 `ios/Shared.entitlements`、`ios/App/Desk.swift` 與 `ios/Share/ShareController.swift` 的群組字串。若重新產生專案，手動選取的 Team 可能需要重設；版本庫內 Team 預設留白。
-4. 在本人 iPhone 選取該 scheme，Run。依上方劇本測試文字／網址收件、殺掉 App 後重開、飛航模式收錄及檔案交換。這次沒有驗證 App Group 權限、Keychain、簽章、實機或 TestFlight。重新跑預設建置會把 XCFramework 重新做成僅 Simulator 的版本。
+1. 先開現有 `ios/Parley.xcodeproj`，選 Parley scheme。在有可用 runtime 的 Simulator 操作上方劇本，驗證鍵盤避讓、點按區、返回、搜尋、取消、VoiceOver、大字、對比及減少動態效果。
+2. 這台 Mac 的現有 XCFramework 同時列有 ios-arm64 與 ios-arm64-simulator。若已有可用裝置架構，**無須重建或重新產生原專案**。在新副本初次建置時，才由本人確認工具與目標已備妥後，依 `scripts/build_xcframework.sh` 的 PARLEY_DEVICE=1 模式打包，再於副本的 ios 目錄以 XcodeGen 產生專案；重新產生可能覆蓋手選 Team。Git 不含簽章身份、已生成專案及 XCFramework。
+3. 本人核對 Parley 與 ParleyShare 使用同一 Development Team、兩個可用 Bundle ID、相同 App Group。若 `group.dev.parley.app` 不適用，將 `ios/Shared.entitlements`、`ios/App/Desk.swift` 與 `ios/Share/ShareController.swift` 的群組字串一併調整。
+4. 選本人測試裝置後再 Run。手動試文字／網址收件、重啟、飛航模式收錄與檔案交換。沒有驗證真機安裝、App Group 權限、Keychain、簽章或 TestFlight。
 
 ## 人工驗收 B：單人測試閘道
 
@@ -63,7 +55,7 @@ export PARLEY_GATEWAY_UPSTREAM_MODE=mock PARLEY_LIMIT_MICROS=5000000 PARLEY_RESE
 target/debug/parley-gateway
 ```
 
-手機的設定只填自己的 HTTPS 閘道根網址、相同限時憑證。閘道憑證 30 分鐘到期；手機鑰匙圈最長保留其本機有效設定 1 小時，以先失效者為準。先取消，再走 A 回答、另一家挑戰。回覆開頭應標示「模擬」。按 Ctrl-C 停止服務。若要撤銷已外流的憑證，停掉程序並以新憑證重啟，僅刪手機端不會撤銷伺服端憑證。
+手機的設定只填自己的 HTTPS 閘道根網址、相同限時憑證。閘道憑證 30 分鐘到期；手機最多使用 1 小時，以先失效者為準。到期會停用；要從鑰匙圈移除請在設定手動清除。先取消，再走 A 回答、另一家挑戰。回覆開頭應標示「模擬」。按 Ctrl-C 停止服務。若要撤銷已外流的憑證，停掉程序並以新憑證重啟，僅刪手機端不會撤銷伺服端憑證。
 
 **真實雙供應商是另一輪，會計費。** 必須先確認當前官方模型 ID、帳戶權限、資料處理政策及最壞單次成本。若保守上界超過 US$0.50，或無法在供應商端設定可接受的實際消費上限，就先不要啟用。以專用的非敏感合成問題測試。先設定上方的閘道變數和新短效憑證，再於僅供這次使用的 Bash 子 shell 手動輸入：
 

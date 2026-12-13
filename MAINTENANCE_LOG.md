@@ -1,5 +1,28 @@
 驗證結果只寫實際執行過的結果；程式已寫但未實測的項目一律標明未驗證
 
+## [2026-12-14] Parley iOS 介面改版｜離線回歸與兩個乾淨建置通過，尚未執行 iOS UI
+
+**先看 [早晨決策頁](docs/MORNING_REVIEW.md)**。本機 Git 以 `parley-ui-m0` 到 `parley-ui-m4` 分站保留；不含生成專案、簽章、憑證、建置產物與個人記錄。不建立遠端，未 push、未公開、未送審。使用者原本開啟的本機 Xcode 專案已補目標檔案及資源，手選簽章設定保留。追蹤的重建來源為 `ios/project.yml`。
+
+### 做了什麼
+
+- M0：實測原型基準 **2,994／3,000**，與前一筆記錄的 2,993 相差一行；先鎖定基準，不回改歷史記錄。M1：[實例研究與來源](docs/UI_UX_RESEARCH.md)、[跨平台語意色與版面](docs/DESIGN_SYSTEM.md)、[三款自繪圖示](docs/BRAND_PROPOSALS.md)，A 對位已寫入 AppIcon。沒有導入外部 UI 程式或素材。
+- M2：[20 項上架前檢核](docs/PRE_RELEASE.md)、七頁政策草稿、App 及 Share 的隱私清單與獨立行數預算。限制為單場景、App 共用資料狀態，避免清庫後舊視窗回寫。保護內嵌及無協定網址，閘道回覆未知一律請先對帳。
+- M3：專案房間、跨房決策與異議、待核對收件匣；房內決策摘要、引文定位、角色分明的對質串、收錄／預覽、只送本句重核與分享回饋。Rust wire／core／ffi 本輪未改。兩輪由視覺、互動與安全三個角度逐一檢查每輪 18 張淺深圖。第一輪修正反對對象與範例來源、按鈕文字與熱區、定位與輔助焦點、待核對引文提示、延遲貼上和過期草稿、單刪誤清草稿。第二輪沒有阻斷項；另修手動選私人書籤改引用時保留本機意圖，增加三個狀態斷言。
+- M4：A 為主版同一對質畫面，B 時間版次工作台、C 立場交鋒為靜態設計提案。三位審查員各檢視六張對照圖，未提出阻斷項。圖示 3 張（1024²）＋主版 18 張＋變體 6 張（每張 786×1704），決策頁索引與尺寸核對 27/27，A 兩檔與主版位元相同。另附 [Android 接手規格](docs/ANDROID_HANDOFF.md)，尚無 Android 產物。
+
+### 可重查的結果
+
+- `scripts/verify_m0.sh` 結束碼 0，`.build/logs/full-ErMlUB`。Rust workspace 12/12（core 5、wire 1、FFI 2、gateway 3、CLI 1），包含三個並行假 CLI 與程序內 Axum 合成案例。Python 治理 5/5；Swift 連真 Rust 橋接 4 項、流程 10 項（含 14 組連結及混合可見性）、另驗隱私文字 11 項、閘道狀態 17 項、合成 Desk 實際讀寫與狀態 19 項。清除及刪除只用隔離合成檔；未存取真實使用者資料。
+- 12 題近輪／授權全文／指標包證據齊備 **0／12／12**，估算正文 tokens **840／1,812／1,428**；舊決策誤判 0、越權 0。1,000 事件 × 30：批次入庫 p50/p95 **35.415／38.247 ms**，對齊 **2.558／2.760 ms**，正文估 71 tokens。合成檢索與記憶體效能，非模型正確率或手機端到端延遲。
+- `scripts/check_budget.sh`：非 UI **2,283／2,300**、iOS **2,155／2,500**、core 559／2,000、C ABI 81／160、kit 106、Claude 25、AGY 53（每項 ≤400）。Cargo 外部授權 46/46、依賴方向通過。
+- 全新隔離 XcodeGen 專案 `.build/logs/simulator-20261213T170542-86342.log`，原有 `ios/Parley.xcodeproj` 用新目錄 `.build/direct.0HGVPT/build.log`，均 BUILD SUCCEEDED、**0 編譯 warning／0 編譯 error**。兩組 App 與 Extension 都用 file/vtool 確認 arm64 IOSSIMULATOR，兩份 PrivacyInfo 可解析、AppIcon 資源已打包、主程式多場景旗標 false、擴充 CFBundleDisplayName=Parley。
+- 兩份原始日誌另有 CoreSimulatorService／simdiskimaged 系統訊息，隔離專案 2 WARN／11 ERROR，原專案 3 WARN／18 ERROR。Simulator UI 未啟動。`tools/render_previews/` 在 macOS 用 SwiftUI ImageRenderer 畫共用內容視圖，導覽、系統按鈕與輸入框為近似呈現；不是 iOS 截圖。主機另測 6 個共用元件 × 320／375／393 pt × 一般／無障礙排版分支，36/36 外框未超寬（`.build/layout.DBZQ33/results.txt`）。主機字級固定，不能推論真機字級或內文從不截斷。
+
+### 尚未驗證
+
+未接 iPhone，未實測簽章與安裝、系統分享或 App Group、Keychain、鍵盤與觸控、VoiceOver、動態字級、實際捲動高亮、真實模型、付費 API、正式 OAuth、TestFlight 或商店審核。正式信箱、政策網址、資料保存條件等仍待填入。先在可捨棄的容器依 [README](README.md) 做人工驗收，不用日常資料測清庫。
+
 ## [2026-12-14] 補齊 Share Extension CFBundleDisplayName（已修補，待實機重裝驗證）
 
 ### 摘要
