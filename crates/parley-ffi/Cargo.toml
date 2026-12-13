@@ -1,0 +1,12 @@
+[package]
+name = "parley-ffi"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+parley-wire = { path = "../parley-wire" }
+parley-core = { path = "../parley-core" }

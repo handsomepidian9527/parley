@@ -1,0 +1,120 @@
+驗證結果只寫實際執行過的結果；程式已寫但未實測的項目一律標明未驗證
+
+## [2026-12-14] 補齊 Share Extension CFBundleDisplayName（已修補，待實機重裝驗證）
+
+### 摘要
+實機安裝 `ParleyShare.appex` 時因缺少非空 `CFBundleDisplayName` 遭 iOS 系統阻擋；已於 `ios/Share.plist` 補入該鍵值（未重跑 `xcodegen generate`，保留使用者在 Xcode 中已選取之簽章設定）。
+
+### 新增與變更
+- `ios/Share.plist`：於 `CFBundleName` 後新增 `<key>CFBundleDisplayName</key><string>Parley</string>`（+1 行）。
+
+### 可核對之驗證數據與證據
+- `plutil -lint ios/Share.plist` 退出 0（`ios/Share.plist: OK`）。
+- `PYTHONPATH=scripts python3 -B -c "import audit; audit.lines()"`：有效行數 **2,994/3,000**（`ios/Share.plist` 24→25），橋接 **81/160**。
+
+### 已知限制與下一步
+- 實機安裝與執行尚待使用者於 Xcode 直接按 `⌘R` 驗證。
+
+## [2026-12-14] v0.1 四項修補與列表識別（離線回歸及全新編譯通過，模擬器服務仍不可用）
+
+### 摘要
+台灣時間 12/13 晚間動工，12/14 零時完成。一般英文冒號不再當網址；504 字繁中模擬回答可由第二家接手。正式閘道錯誤設定會在監聽前結束，不能先扣預算。更新與裁決按相同可見性選取，時間軸及預覽都用穩定事件 ID。
+
+### 新增與變更
+- `ios/App/Records.swift`、`Desk.swift`、`ParleyApp.swift`、`Panels.swift`、`tests/PhoneFlow.swift`：收件、儲存與提問共用 isLink，保留原句及起始空白。外部跳轉仍另驗無帳密的 HTTPS；同範圍決定才可取代。替換中鎖定類別與「只留本機」，避免先改類別再改權限。兩表以 eventID 識別。
+- `crates/parley-wire/src/lib.rs`、`crates/parley-core/src/align.rs`、`command.rs`、`crates/parley-core/tests/scenarios.rs`：對齊、預覽數字與閘道共用估算。問題、原句與作者按 Unicode 純量估 1／2／2／4（依 UTF-8 長度 1／2／3／4），不把鍵名、雜湊或路徑當正文。上限仍 3,232，另檢查序列化內容 12,288 bytes。保留必備原句，近期問答以整對增減。不是供應商實際帳單。
+- `crates/parley-gateway/src/main.rs`、`tests.rs`：完整請求限 16,384 bytes，核對原始核准摘要，傳給正式模型的引用僅保留原句、作者、狀態與本輪序號關係。新增四個必要參數、預留 1–500,000 微美元且不超總額的啟動前檢查。既有逐次核准、重送、逾時、限額、日誌檢查仍保留。
+- `ios/project.yml`：兩個目標明列 Apple SDK 內的 AppIntents.framework，讓既有 metadata 步驟真正跑完；未新增捷徑、未關閉檢查。全新日誌兩次回報沒有相關符號。驗收腳本 `scripts/verify_m0.sh` 以時間與程序編號另存 Xcode 全文，保留前一版紀錄。`README.md` 同步說明估算、啟動與日誌位置。
+
+### 可核對之驗證數據與證據
+- `( source scripts/env.sh; export CARGO_BUILD_JOBS=2; scripts/verify_m0.sh )` 退出 0；`.build/logs/patch-final.log`：Rust 12/12（wire 1、core 5、FFI 2、gateway 3、CLI 1），治理 4/4，macOS Swift 連真 Rust 橋接 4 項及流程 10 項全過。新增 14 個連結／非連結輸入及真實 Vault 混合可見性斷言。SwiftUI 刪除時的視覺位置仍待手測。
+- 同一場 Mock 對質：第一家回覆 504 字，第二次核准包正文估 2,062 tokens、序列化 4,222 bytes，完整請求 4,331 bytes，經真實 Axum 路由回 200。4,001 字 ASCII／繁中 pin 均拒絕；另驗證 3,233 估計 tokens、超大資料包與超大請求皆不派工。12 行結構化日誌均只有允許的五個欄位。
+- 除純函式設定測試外，另用乾淨的合成環境啟動實際閘道程式：四個參數各缺漏、空白、控制字元及非 ASCII，加上零預留、預留過高、總額不足，共 19/19 啟動前拒絕，不回顯測試值；`.build/logs/patch-startup.log`。未開啟實際供應商連線。
+- 12 題舊決策誤判 0、越權 0。近輪／全文／指標包三路證據齊備 0／12／12，12 題正文估計合計 840／1,812／1,428；與舊版序列化位元組不可直接比較。1,000 事件 × 30：批次入庫 p50/p95 34.080/36.502 ms，對齊 2.466/2.631 ms，正文估計 71。
+- `scripts/check_budget.sh` 退出 0，`.build/logs/patch-budget.log`：**2,993/3,000**（原 2,979，淨增 14，尚餘 7），**橋接 81/160**。wire 105、core 559、gateway 342、kit 106、Claude 25、AGY 53、CLI 445、FFI 61、include 15、App 819、Share 37、Share.plist 24、entitlements 7、project.yml 47、schema 50、腳本 209、獨立測試 80、根清單 6、格式設定 3。外部套件 46/46、依賴方向通過；THIRD_PARTY_LICENSES.md 由治理腳本重新產生。
+- XCFramework、XcodeGen、免簽章 Simulator 建置成功。指定腳本為增量建置：`.build/logs/simulator-20261213T160026-76241.log`；另以不存在的 `.build/PatchFinal-Fresh` 為 DerivedData 重編：`.build/logs/patch-fresh.log`。兩份原始 Xcode 日誌均為 **0 編譯 warning、0 編譯 error**。全新建置 7 個 Swift 編譯項目，App、分享擴充均經 file／vtool 確認為 arm64 IOSSIMULATOR，nm 確認兩個 C ABI 符號。未以篩過的畫面推算。
+
+### 已知限制與下一步
+- 編譯器零警告不代表環境日誌空白。CoreSimulatorService／simdiskimaged 服務訊息：XCFramework 階段所在的 patch-final.log 有 2 行 WARN、8 行 ERROR；增量及全新 Xcode 日誌各有 1 行 WARN、6 行 ERROR。另有檔案監看及快取目錄診斷。未重啟系統服務或改動個人設定，Simulator UI 未執行。
+- 請在可用的測試容器以「B:反對」試收錄，混合兩種可見性後刪除、更新並核對列位置，再依 README 測分享、簽章、Keychain 及真實雙供應商。本輪沒有觸碰真機、帳號或真實金鑰；未驗證正式模型或 OAuth 隔離。
+
+## [2026-12-13] M2 手機、雙路閘道與桌面互審（離線驗收通過；真機與真人條件待驗）
+
+### 摘要
+M0 建置、M1 離線記憶、M2 合成與 Mock 門檻已實跑。手機可從範例追溯「週五改成週一，B 當時為何反對」。在 Mac 上實際執行 Swift → Rust、Axum 程序內路由，以及 parley 指令 → 三個同時存在的假 CLI。沒有呼叫真實模型、未使用個人帳號、沒有部署或啟動對外服務。請按 README 的 A／B／C 手動驗收。
+
+### 新增與變更
+- 手機：本機收錄、房間與收件匣、分享暫存、私人網址、回指／更新／異議、逐次預覽與送出重驗、逾時選項、Markdown 匯入匯出、鑰匙圈、頭像、隱私與清除。支援頁沒有付款入口。
+- 閘道：固定 OpenAI／Anthropic 兩條 POST，限時 Bearer、目的地與內容摘要、原子預留、冪等、速率限制、逾時待對帳及不含正文的日誌。Axum 路由使用 Hyper/Tokio，避開不在白名單內的傳遞鏈。只接受單人受信的測試客戶端。
+- 桌面：圈選 Git 工作區，送出前展示基準、別名、統計、片段和路由。獨立 Claude A/B 及單一 AGY 以隔離目錄並行；三路確認後才啟動，另行確認才寫入。Codex 停用。主程式與測試替身為不同執行檔。
+
+### 可核對之驗證數據與證據
+- 最後執行 `scripts/verify_m0.sh` 退出 0；`.build/logs/m2-full.log`、`.build/logs/m2-simulator.log`。Rust workspace 11/11（wire 1、core 5、FFI 2、gateway 2、CLI 1），Python 治理 4/4，macOS Swift 連真實 Rust 的橋接 4 項及流程 8 項全過。兩個純 C 符號。這些數字不含模擬器 UI 或 XCTest 的執行。
+- 最終同機 1,000 筆 × 30 回：批次入庫 p50/p95 **33.722/35.756 ms**，對齊 **2.430/2.513 ms**，交接內容 UTF-8 上估 874。12 題中舊決策誤判 0、越權 0。證據齊備盲評仍為近輪 0、授權全文 12、指標包 12；三路證據列合計 20,136／44,284／22,791 位元組。不是模型答題率。
+- 程序內 Axum：未核准／憑證無效／超預算各新增 **0** 次 Mock 呼叫；正常兩次授權為 2 次呼叫，重送不重扣。逾時後重送共 1 次呼叫；8 路競爭時預算只保留 2 份。9 行結構化測試日誌逐項核對只有 request_id、route、status、ms、bytes_estimate，正文及憑證命中 0 次。
+- 合成 Git：拒絕時不啟動，三程序需同時報到才能成功。三份回覆對應同一摘要，刻意加入的 .env／私鑰名／二進位／build／敏感片段／越界連結未送出。重啟保留草稿；缺失、改指後拒絕工作，Vault 未被取代。僅證明測試替身、路徑及流程，不代表原廠帳號獨立。
+- XCFramework、XcodeGen、arm64 Simulator App 與內嵌 Extension 建置成功；file、vtool、nm 已核對。本輪增量 Xcode 編譯錯誤 0／警告 0、Rust 警告 0。較早重編有 AppIntents 提示，CoreSimulatorService 仍有診斷，未啟動 UI。主要墨字對白／紙色／杏橘計算對比 14.17／13.61／8.32，未逐元件或 VoiceOver 實測。
+- **2,979/3,000**，剩 21。橋接 **81/160**（已含 Rust FFI 測試、Swift Bridge 及 include）。根清單 6、格式設定 3、wire 112、core 564、kit 106、Claude 25、AGY 53、CLI 445、FFI 61、gateway 335、include 15、App 817、Share 37、Share.plist 24、entitlements 7、project.yml 44、schema 50、腳本 208、獨立測試 67。各 crate 內含自己的測試與清單。比原配額多的 UI／CLI／閘道由其餘模組調度，未排除自寫程式。
+- 46/46 外部套件通過完整 cargo metadata 授權稽核，單向依賴通過。ryu 明選 Apache-2.0、wasi 明選 MIT，兩者均保留原 SPDX 及選用授權並核對原附 LICENSE。無 GPL／LGPL／AGPL／MPL 授權套件。曾下載而被排除的傳遞鏈沒有列入最終鎖檔或連結。
+
+### 已知限制與下一步
+- 人工驗收：README A 補裝置 target、Team、兩個 App Group 及 iPhone 分享流程；B 先驗受限 HTTPS + Mock，再由本人經費核准後獨立驗兩家正式 API；C 先檢查官方 CLI 版本、登入及隔離帳號，再以非敏感工作區核對三路。這次未執行其中任何涉及真人、帳密或付費的步驟。
+- 只支援單一前景測試程序。冪等與預算表不跨重啟，固定預留並非實際帳單，摘要也不是第三方簽章。未驗證正式 API 格式與價格、真實 OAuth／Keychain 分離、網路 TLS 部署、動態字體與 UI 操作。CLI 不等於 OS 沙箱，內容過濾不能保證辨識所有機密。
+- 記憶資料以快照保存並在邏輯層重建事件檔和反鏈。墓碑作用於持有它的本機，未做跨裝置即時刪除。外部事件視為資料，衝突包整批拒收而非覆蓋。詳見 README 的資料邊界。
+
+## [2026-12-13] M1 離線記憶與交接（合成回歸與效能門檻通過）
+
+### 摘要
+核心僅依賴 wire，不碰檔案與網路。已測試更正／分歧／同名／錯引各 3 例；能指出 B17 提過的反對原因，沿原路徑找到 D12，並將 D28 視為新決定。兩個候選同時有效則列為衝突。
+
+### 新增與變更
+公開 JSON Schema 2020-12 與 Rust 驗證、Markdown 邏輯檔及反鏈、因果排序、不可改寫事件、無正文墓碑、外來件唯讀隔離、單層引用與限額、待核准摘要、分身世代。以 4,000 配額保留 768，取材用 UTF-8 位元組作保守上估，非供應商實際計量。另有重建、時限與匯入的請求入口。實際讀寫屬 M2。
+
+### 可核對之驗證數據與證據
+- `.build/logs/m1-tests.log`：cargo test --offline --locked --workspace 共 7/7，含 12 題迴圈、30 次量測；剩 7 項空殼依賴警告。錯用舊決策 0、越權 0。拒絕竄改、循環與跨案取代，刪除後重播不復活、A→B→A 不收舊回覆。未授權的外來決策不得自行對外分享。
+- 固定答案盲評（每題輪換順序，計三句證據是否齊全，不是模型答對率）：近三輪 0/12、授權全文 12/12、指標包 12/12。各自 12 題證據列序列化合計上估 20,136／44,284／22,791；此案例刻意把爭論放在近輪以前，結果不外推。另斷言現行、歷史、反方作者與回指位置正確。
+- 同機 debug 1,000 事件 × 30：批次驗收入庫 p50/p95 38.090/57.923 ms；對齊 2.704/5.207 ms，低於 3,000 ms；單次傳遞內容上估 858。測量記憶體，不含磁碟與 UI。
+- `.build/logs/m1-budget.log`：1,200/3,000，橋接 83/160。治理 4/4；14 外部依賴通過，已避開含 Unicode-3.0 的傳遞鏈。ryu 1.0.23 的 OR 雙授權依隨附 LICENSE-APACHE 選 Apache-2.0，原 SPDX 與選擇並列；其餘未知／黑名單仍拒絕。
+
+### 已知限制與下一步
+Schema 是契約文件，執行時使用 Rust 邏輯驗證，未使用另一套 JSON Schema 引擎做全差異比對。只在授權範圍內做字面／關鍵詞建議，非語意搜尋。尚無真人判讀或 API 成本測試。餘 1,800 行；M2 需跨過 300 行，因為限額閘道、iOS 收件與逐次預覽、隔離 CLI 及各入口回歸不可互相取代。逐段核對行數，不為節省行數放寬授權。
+
+## [2026-12-13] M0 工具補齊與實際連結（建置門檻通過，未啟動模擬器）
+
+### 摘要
+已覆核 `.build/logs/m0-full.log`、`.build/logs/simulator.log`、連結符號與 App／Extension 的 arm64 執行檔。先前缺少工具的問題已排除。這是編譯與核心連結驗收，不等於操作 UI。
+
+### 新增與變更
+僅使用專案內 Rust/Cargo 1.100.1、aarch64-apple-darwin 和 aarch64-apple-ios-sim，以及 XcodeGen 2.49.1。已建置 ParleyCore.xcframework 並由 XcodeGen 產生兩目標專案。未變更系統工具或簽章。
+
+### 可核對之驗證數據與證據
+- 治理 4/4、Rust 2/2、在 macOS 連結真實 Rust 的 Swift 煙測 4/4。Apple arm64 Simulator 建置 BUILD SUCCEEDED，編譯錯誤 0、AppIntents 提示 2（未整合該框架）。CoreSimulatorService／simdiskimaged 無法連線屬服務診斷，不能推論模擬器可啟動。nm 確認 App 的 Parley.debug.dylib 含兩個 parley 符號。
+- Cargo 全流程共 10 次 unused dependency 提示（9 條不重複的預留依賴；未隱藏警告），將在 M1/M2 使用。真實 metadata 的 8 個自有套件方向正確，外部套件 0。
+- 有效行 496/3,000，含橋接 86/160。根清單 6、wire 5、core 7、kit 7、Claude 8、AGY 8、CLI 22、FFI 66、gateway 11、include 15、App 38、Share 7、Share.plist 24、entitlements 7、project.yml 44、腳本 193、測試 28。
+
+### 已知限制與下一步
+M1 可用 2,504 行中的約 900 行。跨越 300 行是因為事件完整性、雙頭與刪除防重播、範圍比對、分身世代與可重現測試需分別驗證；拆成契約、儲存、預覽及回歸小步，不以省行數為由繞過安全要求。M2 未開始，尚無真實供應商流量、帳號或實機驗收。
+
+## [2026-12-13] M0 離線骨架與建置前檢查（部分通過，等待工具下載與安裝核准）
+
+### 摘要
+
+指定的 `Desktop/parly` 已存在且原本為空。Mac 為 arm64，Xcode 27.2（27B52）、iOS Simulator SDK 27.2、Swift 6.4.2、Python 3.15.2。標準路徑、工具鏈與相關快取檢查找不到 rustc、cargo、rustup、rustfmt、XcodeGen。未下載、安裝或變更全域工具。M0 完整門檻尚未通過，M1／M2 未開始。
+
+### 新增與變更
+
+- 建立八個 Cargo 套件及單向路徑依賴。Rust FFI 提供兩個 C ABI 函式，僅處理固定格式的 ping、version 與錯誤回應，Rust 部分尚未編譯。
+- 建立 SwiftUI 首頁、主程式和分享擴充設定、共用 App Group entitlement、空白 Development Team、Simulator 免簽章及 XcodeGen 規格。分享擴充暫時只取消操作。
+- 建立治理入口、部分離線檢查、完整 M0 入口與 XCFramework 腳本。測試替身僅用於獨立的 macOS 執行檔。
+
+### 可核對之驗證數據與證據
+
+- `scripts/offline_m0.sh` 退出 0。最新一次紀錄 `.build/logs/m0-offline.log` 有 0 項編譯 warning、0 項編譯 error。較早的工具探測曾出現 Xcode 無法啟用檔案監看及取得快取目錄的診斷。完整 Xcode 建置警告數未知。
+- Python 治理測試 4/4 通過，含 8 份 Cargo.toml 路徑、4 組禁止依賴、4 組允許與 10 組拒絕授權樣本，以及 160／161、3,000／3,001 行邊界。授權測例使用合成 metadata，未執行 Cargo 真實解析。
+- 主程式及擴充各編出 1 個 arm64 Simulator 物件檔。`vtool` 識別兩者為 IOSSIMULATOR，`nm` 確認主程式待連結 `_parley_invoke` 與 `_parley_free_string`。兩份 plist／entitlement 格式、YAML 兩個目標、Swift 與 C 格式檢查通過。macOS Swift 包裝器配 C 替身 4/4 通過，涵蓋 ping、版本、未知操作與無效輸入。以 sRGB 公式計算墨字與米白底對比 13.61:1、白字與墨底 14.17:1。尚未做螢幕或輔助使用實測。
+- 目前有效行數 476/3,000，橋接 70/160。根清單 6、wire 5、core 7、kit 7、Claude 8、AGY 8、CLI 22、FFI 50、gateway 11、include 15、App 38、Share 7、Share.plist 24、entitlements 7、project.yml 44、腳本 189、獨立測試 28。包含八套件清單、兩個 Apple 目標、治理與驗收程式，合計超過單一 300 行變更規模，尚餘 2,524 行。Rust 未經 rustfmt，數字暫列。
+- `scripts/check_budget.sh` 退出 1，`scripts/build_xcframework.sh` 與 `scripts/verify_m0.sh` 均退出 127，原因為找不到 Cargo。各自輸出在 `.build/logs/` 下同名的 .log 檔。`xcodegen generate --spec ios/project.yml`、`rustup target list --installed` 與 `cargo test --offline --workspace` 也找不到指令。
+
+### 已知限制與下一步
+
+未驗證 Rust 測試、真實 C ABI 連結、Cargo 授權稽核、XCFramework、XcodeGen、Xcode Simulator App 建置或執行。待核准僅在專案內取得官方 Rust 工具鏈、Simulator target、XcodeGen 與必要 Cargo 依賴後，依 README 執行完整 M0。未接觸真機、付費服務或憑證，未啟動網路服務。

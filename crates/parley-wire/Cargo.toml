@@ -1,0 +1,9 @@
+[package]
+name = "parley-wire"
+version.workspace = true
+edition.workspace = true
+publish = false
+[dependencies]
+serde = "=1.0.185"
+serde_json = "=1.0.109"
+sha2 = "0.10"

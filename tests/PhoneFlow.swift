@@ -1,0 +1,53 @@
+import Foundation
+
+@main struct PhoneFlow {
+  static func main() throws {
+    var book = Notebook()
+    let first = try book.add("先走東岸", kind: "decision")
+    let against = try book.add("不走，沿岸封路", kind: "dissent", author: "B", source: "model", refs: [first])
+    _ = try book.add("改走西岸", kind: "decision", old: [first])
+    _ = try book.add("https://example.test/private", kind: "bookmark", source: "link")
+    let rows = try book.apply("view")
+    precondition(Set(rows.map { $0.str("status") }) == Set(["current", "history", "dissent", "bookmark"]))
+    var q = book.query
+    q["question"] = "為什麼改？"
+    q["destination"] = "openai"
+    let p = try book.call("preview", ["query": q]).obj("preview")
+    let quotes = p.obj("payload").list("quotes")
+    precondition(quotes.count == 3 && quotes.contains { $0.str("id") == against && $0.str("author") == "B" })
+    let proof = try book.call("approve", ["confirmed": true, "query": q, "preview": p])
+    precondition(proof.obj("approved").str("digest").count == 64)
+    q["destination"] = "anthropic"
+    precondition((try? book.call("approve", ["confirmed": true, "query": q, "preview": p])) == nil)
+    q["destination"] = "export"
+    let out = try book.call("preview", ["query": q]).obj("preview")
+    let md = try book.call("approve", ["confirmed": true, "query": q, "preview": out]).obj("approved").obj("payload")
+      .str("packet")
+    var copy = Notebook()
+    let foreign = try copy.apply("import", ["packet": md])
+    precondition(foreign.count == 3 && foreign.allSatisfy { $0.str("status") == "foreign" })
+    _ = try copy.apply("delete", ["id": against])
+    let after = try copy.apply("import", ["packet": md])
+    precondition(after.count == 2)
+    _ = try copy.apply("clear", ["confirmed": true])
+    let replay = try copy.apply("import", ["packet": md])
+    precondition(replay.isEmpty)
+    precondition(
+      web("https://example.test") != nil
+        && ["javascript:x", "data:x", "http://test", "https://a@b"].allSatisfy { web($0) == nil })
+    let phrases = ["B:反對", "A: yes", "Q1:why?", "TODO: 改週一", " mailto:a@b", "1bad://a", "錯://a"]
+    let links = [
+      "https://example.test/a", "http://a.test", "javascript:x", "data:text/plain,a", "mailto:a@b.c", "TeL:123",
+      "a+b.1-x://z",
+    ]
+    precondition(!phrases.contains(where: isLink) && links.allSatisfy(isLink))
+    var mixed = book
+    let hidden = try mixed.add("私人", kind: "decision", local: true)
+    let both = try mixed.apply("view")
+    let share = rows.first { $0.str("status") == "current" }!
+    precondition(
+      share.decisions(in: both) == [share.eventID]
+        && both.first { $0.eventID == hidden }?.decisions(in: both) == [hidden])
+    print("Swift workflow: 10 checks passed (real Rust, including 14 link cases and mixed decisions)")
+  }
+}

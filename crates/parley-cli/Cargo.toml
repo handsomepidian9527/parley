@@ -1,0 +1,16 @@
+[package]
+name = "parley-cli"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[[bin]]
+name = "parley"
+path = "src/main.rs"
+
+[dependencies]
+parley-wire = { path = "../parley-wire" }
+parley-core = { path = "../parley-core" }
+parley-adapter-kit = { path = "../parley-adapter-kit" }
+parley-adapter-claude = { path = "../parley-adapter-claude" }
+parley-adapter-agy = { path = "../parley-adapter-agy" }

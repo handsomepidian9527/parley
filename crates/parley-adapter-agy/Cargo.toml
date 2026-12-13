@@ -1,0 +1,9 @@
+[package]
+name = "parley-adapter-agy"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+parley-adapter-kit = { path = "../parley-adapter-kit" }
+parley-wire = { path = "../parley-wire" }

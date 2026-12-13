@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:parley:wire:1",
+  "anyOf": [
+    {"$ref":"#/$defs/event"}, {"$ref":"#/$defs/vault"}, {"$ref":"#/$defs/query"},
+    {"$ref":"#/$defs/approval"}, {"$ref":"#/$defs/binding"}, {"$ref":"#/$defs/payload"},
+    {"$ref":"#/$defs/gatewayResponse"}, {"$ref":"#/$defs/error"}
+  ],
+  "$defs": {
+    "id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,72}$"},
+    "ids":{"type":"array","items":{"$ref":"#/$defs/id"}},
+    "hash":{"type":"string","pattern":"^[0-9a-f]{64}$"},
+    "time":{"type":"integer","minimum":0},
+    "destination":{"enum":["local","openai","anthropic","export"]},
+    "event":{
+      "type":"object","additionalProperties":false,
+      "required":["id","device","project","room","topic","author","source","kind","body","parent","refs","supersedes","visibility","at","hash"],
+      "properties":{
+        "id":{"$ref":"#/$defs/id"},"device":{"$ref":"#/$defs/id"},"project":{"$ref":"#/$defs/id"},
+        "room":{"$ref":"#/$defs/id"},"topic":{"$ref":"#/$defs/id"},"author":{"type":"string","minLength":1,"maxLength":120},
+        "body":{"type":"string","minLength":1,"maxLength":65536},"at":{"$ref":"#/$defs/time"},
+        "source":{"enum":["owner","model","document","tool","link"]},"visibility":{"enum":["share","local"]},
+        "kind":{"enum":["decision","dissent","pin","ask","answer","work","note","bookmark","review"]},
+        "parent":{"anyOf":[{"const":""},{"$ref":"#/$defs/id"}]},
+        "refs":{"$ref":"#/$defs/ids","maxItems":32},"supersedes":{"$ref":"#/$defs/ids","maxItems":32},"hash":{"$ref":"#/$defs/hash"}
+      },
+      "allOf":[
+        {"if":{"properties":{"kind":{"const":"decision"}}},"then":{"properties":{"source":{"const":"owner"}}},"else":{"properties":{"supersedes":{"maxItems":0}}}},
+        {"if":{"properties":{"kind":{"const":"dissent"}}},"then":{"properties":{"refs":{"minItems":1}}}},
+        {"if":{"properties":{"kind":{"const":"bookmark"}}},"then":{"properties":{"source":{"const":"link"},"visibility":{"const":"local"}}},"else":{"properties":{"source":{"not":{"const":"link"}}}}}
+      ]
+    },
+    "vault":{"type":"object","required":["events","foreign","dead","retired"],"additionalProperties":false,
+      "properties":{"events":{"type":"array","items":{"$ref":"#/$defs/event"}},"foreign":{"$ref":"#/$defs/ids"},"dead":{"$ref":"#/$defs/ids"},"retired":{"$ref":"#/$defs/ids"}}},
+    "query":{"type":"object","required":["project","room","topic","question","mode","destination","classes","refs"],
+      "properties":{"project":{"$ref":"#/$defs/id"},"room":{"$ref":"#/$defs/id"},"topic":{"$ref":"#/$defs/id"},
+        "mode":{"enum":["chat","work"]},"destination":{"$ref":"#/$defs/destination"},"question":{"type":"string"},
+        "classes":{"$ref":"#/$defs/ids"},"refs":{"$ref":"#/$defs/ids"}}},
+    "payload":{"type":"object","required":["question","destination","quotes","missing","mode","project","room","topic","budget"],
+      "properties":{"destination":{"$ref":"#/$defs/destination"},"quotes":{"type":"array","items":{"type":"object","required":["id","hash","body","author","status","path","why"]}},
+        "question":{"type":"string"},"missing":{"type":"array"},"budget":{"type":"string"}}},
+    "approval":{"type":"object","required":["payload","digest","expires"],"additionalProperties":false,
+      "properties":{"payload":{"$ref":"#/$defs/payload"},"digest":{"$ref":"#/$defs/hash"},"expires":{"$ref":"#/$defs/time"}}},
+    "binding":{"type":"object","required":["adapterId","profileId","configDir","directoryId","identityGeneration","bindingEpoch"],
+      "properties":{"adapterId":{"$ref":"#/$defs/id"},"profileId":{"$ref":"#/$defs/id"},"configDir":{"type":"string"},
+        "directoryId":{"type":"string"},"identityGeneration":{"enum":["verified","unverified","changed"]},"bindingEpoch":{"$ref":"#/$defs/time"}}},
+    "gatewayResponse":{"type":"object","required":["answer","route"],"properties":{"answer":{"type":"string"},"route":{"enum":["openai","anthropic"]}}},
+    "error":{"type":"object","required":["error"],"properties":{"error":{"$ref":"#/$defs/id"}}}
+  }
+}

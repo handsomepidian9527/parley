@@ -1,0 +1,16 @@
+[package]
+name = "parley-gateway"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+parley-wire = { path = "../parley-wire" }
+axum = { version = "=0.8.4", default-features = false, features = ["http1"] }
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
+tokio = { version = "1", features = ["rt", "net", "time"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+parley-core = { path = "../parley-core" }
