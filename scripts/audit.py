@@ -20,6 +20,10 @@ def lines():
             p = base / f
             if p.suffix == ".md" or str(p) in {".gitignore", "Cargo.lock"} or f == ".DS_Store":
                 continue
+            if str(p) == "tools/render_previews/Marks.swift":
+                continue
+            if p.suffix == ".png" and (p.parent == Path("docs/previews/icons") or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png") and p.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
+                continue
             comments = ("#",) if p.suffix in {".py", ".sh", ".yml", ".toml"} else ("//",)
             n = sum(bool(s.strip()) and not s.lstrip().startswith(comments) for s in p.read_text().splitlines())
             counts["/".join(p.parts[:2]) if p.parts[0] in {"ios", "crates"} else p.parts[0]] += n
