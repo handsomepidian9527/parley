@@ -7,6 +7,13 @@ import UniformTypeIdentifiers
   @Published var settings = false
   @Published var importing = false
   @Published var create = false
+  struct Helper { var name = "", task = "", open = false }
+  @Published var helper = Helper()
+  func startRoom(_ d: Desk) {
+    project = d.book.room.title
+    room = ""
+    create = true
+  }
   @Published var project = ""
   @Published var room = ""
   @Published var search = ""
@@ -33,6 +40,7 @@ import UniformTypeIdentifiers
     search = ""
     filter = ""
     expanded = false
+    helper = Helper()
     targets = [:]
     deleting = nil
     link = nil
@@ -74,33 +82,16 @@ import UniformTypeIdentifiers
     @ToolbarContentBuilder private func tools(create: Bool = false, room: Bool = false) -> some ToolbarContent {
       ToolbarItemGroup(placement: .topBarTrailing) {
         if create {
-          Button {
-            ui.room = ""
-            ui.project = d.book.room.title
-            ui.create = true
-          } label: {
-            Label("新增房間", systemImage: "plus")
-          }.accessibilityLabel("新增專案或房間")
+          Button("新增房間", systemImage: "plus") { ui.startRoom(d) }.accessibilityLabel("新增專案或房間")
         }
-        Menu {
-          Button {
+        if room { Button("＋助手") { ui.helper = .init(open: true) }.disabled(d.sending || d.loading) }
+        Menu("檔案", systemImage: "ellipsis.circle") {
+          Button("預覽匯出「\(d.book.room.name)」", systemImage: "square.and.arrow.up") {
             d.prepare("export")
-          } label: {
-            Label("預覽匯出「\(d.book.room.name)」", systemImage: "square.and.arrow.up")
           }.disabled(d.loading || d.sending)
-          Button {
-            ui.importing = true
-          } label: {
-            Label("匯入 Markdown", systemImage: "square.and.arrow.down")
-          }.disabled(d.sending)
-        } label: {
-          Label("檔案", systemImage: "ellipsis.circle")
+          Button("匯入 Markdown", systemImage: "square.and.arrow.down") { ui.importing = true }.disabled(d.sending)
         }.accessibilityLabel("匯入或預覽匯出")
-        Button {
-          ui.settings = true
-        } label: {
-          Label("設定", systemImage: "gearshape")
-        }.accessibilityLabel("設定與隱私")
+        Button("設定", systemImage: "gearshape") { ui.settings = true }.accessibilityLabel("設定與隱私")
       }
     }
     var body: some View {
@@ -136,6 +127,17 @@ import UniformTypeIdentifiers
           d.attempt { _ = try result.get() }
           d.pack = nil
         }
+        .alert("新增 Parley 助手", isPresented: $ui.helper.open) {
+          TextField("名稱，例如：小點", text: $ui.helper.name)
+          TextField("任務，例如：找出時程風險", text: $ui.helper.task)
+          Button("新增到本房") {
+            d.addHelper(ui.helper.name, ui.helper.task)
+            ui.helper = .init()
+          }
+          Button("取消", role: .cancel) { ui.helper = .init() }
+        } message: {
+          Text("這是本機角色，不是帳號。名稱、任務和題目會一起預覽，確認後才送給你選的模型。")
+        }
         .alert("新增房間", isPresented: $ui.create) {
           TextField("專案名稱", text: $ui.project)
           TextField("房間名稱", text: $ui.room)
@@ -168,7 +170,7 @@ import UniformTypeIdentifiers
         }
         .alert("核對原句逾時，尚未送出", isPresented: present($d.delay), presenting: d.delay) { q in
           Button("繼續等") { d.calculate(q, wait: true) }
-          if q.str("destination") != "export" {
+          if q.str("destination") != "export" && q["helper"] == nil {
             Button("只預覽這句") { d.prepare(q.str("destination"), question: q.str("question"), only: true) }
           }
           Button("取消", role: .cancel) {}

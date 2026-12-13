@@ -11,4 +11,6 @@ xcrun swiftc -parse-as-library -module-cache-path "$CLANG_MODULE_CACHE_PATH" -wa
 .build/parley-render "$@"
 if [[ "$#" == 0 || "$1" == "--settings" ]]; then
   .build/parley-render --reading
+elif [[ "$1" == "--helpers" ]]; then
+  .build/parley-render --helpers-large --reading
 fi

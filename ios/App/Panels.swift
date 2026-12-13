@@ -24,7 +24,7 @@ extension Preview {
     return targets.count == 1 ? targets.first?.decisionCue : nil
   }
   var canRemoveContext: Bool {
-    network && (!rows.isEmpty || !(payload["missing"] as? [String] ?? []).isEmpty)
+    network && query["helper"] == nil && (!rows.isEmpty || !(payload["missing"] as? [String] ?? []).isEmpty)
   }
   var issue: String? {
     if !(payload["missing"] as? [String] ?? []).isEmpty { return "有原句遺失或不能分享，請先補齊或改成只送這句。" }
@@ -49,8 +49,11 @@ struct ReviewContent: View {
           Text("你的問題").font(TypeScale.caption.bold()).foregroundStyle(t.quiet)
           Text(verbatim: p.question).fixedSize(horizontal: false, vertical: true)
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
-        Label("不用連線也能查看房間裡的原句，不會產生新回答。", systemImage: "text.quote")
-          .font(TypeScale.small).foregroundStyle(t.ink)
+        if p.query["helper"] != nil {
+          Text(verbatim: p.rows.first.map { "指定原句：「\($0.text)」" } ?? "不附原句。助手沒有連線，不會產生回答。")
+        } else {
+          Label("不用連線也能查看房間裡的原句，不會產生新回答。", systemImage: "text.quote").font(TypeScale.small)
+        }
         Text("需要模型時，到「設定」→「個人閘道與限時憑證」，設定好再重新預覽。")
           .font(TypeScale.caption).foregroundStyle(t.quiet)
       }.padding(20)
@@ -127,11 +130,11 @@ struct ReviewControls: View {
     let blocked = expired || p.issue != nil || d.sending
     VStack(spacing: 6) {
       if p.disconnected(at: now) {
-        MainAction("改看本機原句") { d.lookBack(p) }
+        if p.query["helper"] == nil { MainAction("改看本機原句") { d.lookBack(p) } }
         Button {
           d.preview = nil
         } label: {
-          Text("關閉").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).foregroundStyle(t.action)
+          Text("關閉").iconHit("關閉").foregroundStyle(t.action)
         }.buttonStyle(.plain)
       } else if p.local {
         if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.concern) }
@@ -172,13 +175,13 @@ struct PlanNotes: View {
       Label("方案草案 · 目前沒有販售", systemImage: "info.circle").font(TypeScale.small.bold()).foregroundStyle(t.action)
       VStack(alignment: .leading, spacing: 10) {
         Text("標準版 · 免費").font(TypeScale.key).accessibilityAddTraits(.isHeader)
-        Text("本機收錄、搜尋、回看原句與異議、匯出和刪除。")
+        Text("本機收錄、個別助手角色、搜尋、回看原句與異議、匯出和刪除。")
         Text("閱讀字級、隱私保護與送出前核對，兩種方案都保留。").font(TypeScale.small).foregroundStyle(t.quiet)
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
       VStack(alignment: .leading, spacing: 10) {
         Text("Pro · 規劃中").font(TypeScale.key).accessibilityAddTraits(.isHeader)
         Text("考慮一次買斷 NT$290，尚未定價。").font(TypeScale.small.bold()).foregroundStyle(t.action)
-        Text("構想是把多間房的決定整理成簡報，對照不同輪次的意見，並重用自己的審查範本。這些功能尚未提供。")
+        Text("構想是把多間房的決定整理成簡報，對照不同輪次的意見，並重用多輪審查流程。這些功能尚未提供。")
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
       Text("模型費用另計").font(TypeScale.body.bold()).accessibilityAddTraits(.isHeader)
       Text("兩種方案都不含模型用量。連接個人閘道後，服務商可能另行收費。預覽的估算與預留額不是帳單上限。")

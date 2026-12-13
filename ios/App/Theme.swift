@@ -133,6 +133,9 @@ extension Dictionary where Key == String, Value == Any {
   var author: String { status == "foreign" ? "外來 · " + str("author") : speaker(str("author")) }
   var text: String { str("body") }
   var stamp: Double { (self["at"] as? NSNumber)?.doubleValue ?? 0 }
+  var helper: Bool {
+    status == "review" && str("source") == "owner" && str("visibility") == "local" && author == "Parley 助手"
+  }
   var mask: Bool { str("visibility") == "local" || status == "foreign" }
   var related: [String] { self["refs"] as? [String] ?? [] }
   var replaced: [String] { self["supersedes"] as? [String] ?? [] }

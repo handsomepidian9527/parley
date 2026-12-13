@@ -7,27 +7,28 @@ import SwiftUI
 enum Shot: String, CaseIterable {
   case rooms, empty, sample, debate, decisions, inbox, review, settings, privacy
   case first, found, disconnected, local, plan, settingsTail = "settings-end"
+  case helpers, helperReview = "helper-review", helperResult = "helper-result", helperOffline = "helper-offline"
   static let novice: [Shot] = [.first,.empty,.sample,.found,.disconnected,.local]
   var demo: Bool { self == .sample || self == .found }
-  var sheet: Bool { [.review,.disconnected,.local].contains(self) }
+  var sheet: Bool { [.review,.disconnected,.local,.helperReview,.helperOffline].contains(self) }
   var title:String {
     switch self {
     case .first,.rooms:return "房間"
     case .empty:return Room.first.name
     case .sample,.found:return "三句範例"
-    case .debate:return "發版時程"
+    case .helpers,.helperResult,.debate:return "發版時程"
     case .disconnected:return "送出前核對"
     case .local:return "本機記憶"
     case .decisions:return "決策與異議"
     case .inbox:return "收件匣"
-    case .review:return "送出前核對"
+    case .helperReview,.helperOffline,.review:return "送出前核對"
     case .settings,.settingsTail:return "設定"
     case .plan:return "方案比較"
     case .privacy:return "隱私權政策"
     }
   }
   var tab:Int? { self == .first ? 0 : [.rooms,.decisions,.inbox].firstIndex(of:self) }
-  var room:Bool { [.empty,.debate].contains(self) }
+  var room:Bool { [.empty,.debate,.helpers,.helperResult].contains(self) }
 }
 
 @MainActor struct Fixture {
@@ -52,6 +53,36 @@ enum Shot: String, CaseIterable {
     let notes=Room(project:"personal",title:"個人筆記",id:"notes",name:"新想法")
     let rooms=[release,beta,palette,remote,article,notes]
     var b=Notebook(room:release)
+    if [.helpers,.helperResult,.helperReview,.helperOffline].contains(shot) {
+      let line=try b.add("週一下班前開放所有裝置。",kind:"note")
+      let one="小點：找出時程風險", two="小林：檢查測試覆蓋率"
+      let _=try b.add(one,kind:"review",author:"Parley 助手",local:true)
+      let selected=try b.add(two,kind:"review",author:"Parley 助手",local:true)
+      let question="有什麼盲點？"
+      d.input=question
+      d.replyIDs=[line]
+      func make(_ role:String)->String { "助手：\(role)\n請獨立審查這個問題：\(question)" }
+      var q=b.query
+      q["question"]=make(two)
+      q["destination"]="anthropic"
+      q["endpoint"]=shot == .helperOffline ? "" : "https://gateway.example.invalid"
+      q["refs"]=[line]
+      q["classes"]=["note"]
+      q["helper"]=selected
+      let packet=try b.call("preview",["query":q])
+      p=Preview(query:q,proof:packet.obj("preview"),estimate:packet["tokens"] as? Int ?? 0)
+      if shot == .helperResult {
+        for (role,provider,response) in [(one,"openai","模擬：下班後誰能處理回報？"),(two,"anthropic","模擬：舊裝置也測過了嗎？")] {
+          let ask=try b.add(make(role),kind:"ask",refs:[line],local:true)
+          _=try b.add(response,kind:"answer",author:provider,source:"model",parent:ask,local:true)
+        }
+      }
+      d.book=b
+      d.rows=try b.call("view").list("timeline")
+      d.library=[release.roomKey:d.rows]
+      d.rooms=[release]
+      return
+    }
     let first=try b.add("週五上線",kind:"decision")
     _=try b.add("週五太趕，驗收剩半天。",kind:"dissent",author:"同伴 B（範例）",source:"model",refs:[first])
     _=try b.add("改成週一上線",kind:"decision",old:[first])
@@ -105,9 +136,20 @@ struct Plate:View {
   var top:some View {
     VStack(spacing:8){
       ZStack {
+        HStack(spacing:12) {
+          if shot.room {
+            Image(systemName:"chevron.left").font(.title3)
+            Text(shot.title).foregroundStyle(t.ink).font(TypeScale.body.bold())
+            Spacer()
+            Text("＋助手").font(TypeScale.small)
+          }
+          if !shot.room { Spacer() }
+          if shot.room { Image(systemName:"ellipsis.circle"); Image(systemName:"gearshape") }
+        }.foregroundStyle(t.action)
+        if !shot.room {
         Text(shot.title).font(TypeScale.body.bold())
         HStack(spacing:16){
-          if shot.room || shot == .privacy || shot == .plan { Image(systemName:"chevron.left").font(.title3)}
+          if shot == .privacy || shot == .plan { Image(systemName:"chevron.left").font(.title3)}
           if shot.sheet { Text("取消") }
           Spacer()
           if shot.tab == 0 { Image(systemName:"plus") }
@@ -117,6 +159,7 @@ struct Plate:View {
             Image(systemName:"gearshape")
           }
         }.foregroundStyle(t.action)
+        }
       }.frame(height:44)
       if shot.tab == 0 {
         HStack{Image(systemName:"magnifyingglass");Text("搜尋房間、專案或決定");Spacer()}
@@ -148,7 +191,7 @@ struct Plate:View {
     case .empty: EmptyRoom(d:d,ui:ui).padding(.horizontal,16).padding(.top,36)
     case .sample,.found:
       if let demo=d.demo { DemoTimeline(example:demo,found:demo.found,reveal:{}) }
-    case .debate:
+    case .helpers,.helperResult,.debate:
       VStack(spacing:12){
         ForEach(d.rows.reversed(),id:\.eventID){row in Entry(d:d,ui:ui,row:row)}
       }.padding(.horizontal,16).padding(.vertical,8)
@@ -159,7 +202,7 @@ struct Plate:View {
       }.padding(.horizontal,16)
     case .settings,.settingsTail: SettingsIndex(clear:{},sending:false)
     case .plan: PlanNotes()
-    case .review,.disconnected,.local: ReviewContent(p:f.p)
+    case .helperReview,.helperOffline,.review,.disconnected,.local: ReviewContent(p:f.p)
     case .privacy: PolicyBody(page:.privacy).background(t.card)
     }
   }
@@ -367,9 +410,11 @@ struct Plate:View {
     try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
     let shots: [Shot]
     switch CommandLine.arguments.dropFirst().first {
+    case "--helpers": shots=[.helpers,.helperReview,.helperOffline,.helperResult,.plan,.empty,.debate]
+    case "--helpers-large": shots=[.helpers,.plan,.debate]
     case "--novice": shots=Shot.novice
     case "--settings": shots=[.settings,.settingsTail,.plan]
-    case "--reading": shots=[.settings,.plan,.rooms,.review,.debate]
+    case "--reading": shots=[.settings,.plan,.rooms,.review,.debate,.helpers]
     case "--targets": shots=[.rooms,.review,.local]
     case nil: shots=Shot.allCases
     default: throw CocoaError(.fileReadInvalidFileName)

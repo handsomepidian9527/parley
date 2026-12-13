@@ -102,9 +102,7 @@ struct RoomIndex: View {
       if matched.isEmpty { Blank(symbol: "magnifyingglass", title: "找不到相符的房間", detail: "試試專案名稱或決定中的關鍵字。") }
       if d.rooms.count == 1 && ui.search.isEmpty {
         Button {
-          ui.project = d.book.room.title
-          ui.room = ""
-          ui.create = true
+          ui.startRoom(d)
         } label: {
           Label("新增另一間房間", systemImage: "plus.circle").rowHit().foregroundStyle(t.action)
         }.buttonStyle(.plain)

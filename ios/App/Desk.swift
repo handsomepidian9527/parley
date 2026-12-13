@@ -290,6 +290,21 @@ final class Walkthrough: ObservableObject, Identifiable {
       jump(id)
     }
   }
+  func addHelper(_ name: String, _ task: String) {
+    let fields = [name, task].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    guard !loading, !sending, fields.allSatisfy({ !$0.isEmpty && !$0.contains(where: \.isNewline) }),
+      fields[0].count <= 16, fields[1].count <= 200, !fields.contains(where: privateLink)
+    else {
+      message = "名稱限 16 字，任務限 200 字。請填兩欄，不要加網址或換行。"
+      return
+    }
+    attempt {
+      var next = book
+      let key = try next.add(fields.joined(separator: "："), kind: "review", author: "Parley 助手", local: true)
+      try commit(next)
+      jump(key)
+    }
+  }
   func sample() {
     guard rows.isEmpty, !loading, !sending else { return }
     attempt { demo = try Walkthrough() }
@@ -363,13 +378,21 @@ final class Walkthrough: ObservableObject, Identifiable {
   }
   func prepare(
     _ destination: String, refs: [String] = [], question: String? = nil, work: Bool = false,
-    only: Bool = false
+    only: Bool = false, helper: String? = nil
   ) {
     attempt {
       var q = book.query
       q["question"] = question ?? (destination == "export" ? "匯出這個房間" : input)
       guard !q.str("question").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
         throw Trouble(code: "empty")
+      }
+      if let helper {
+        guard !loading, !sending, !work, !self.work, kind == "note", !local, replyIDs.count <= 1, old.isEmpty,
+          refs.isEmpty, question == nil, !only, !privateLink(input), ["openai", "anthropic"].contains(destination),
+          let row = rows.first(where: { $0.eventID == helper && $0.helper })
+        else { throw Trouble(code: "approval_invalid") }
+        q["helper"] = helper
+        q["question"] = "助手：\(row.text)\n請獨立審查這個問題：\(input)"
       }
       if !["local", "export"].contains(destination) {
         guard question != nil || (!local && kind != "bookmark"), !privateLink(q.str("question")) else {
@@ -384,9 +407,10 @@ final class Walkthrough: ObservableObject, Identifiable {
       q["destination"] = destination
       q["refs"] = refs
       q["mode"] = (work || self.work) ? "work" : "chat"
-      if only {
-        q["classes"] = [String]()
-        q["refs"] = [String]()
+      if only || helper != nil {
+        let targets = helper == nil ? [] : replyIDs
+        q["classes"] = targets.compactMap { id in rows.first { $0.eventID == id && !$0.mask }?.str("kind") }
+        q["refs"] = targets
       }
       calculate(q)
     }
@@ -424,6 +448,12 @@ final class Walkthrough: ObservableObject, Identifiable {
               result.gatewayUntil = access?.base == q.str("endpoint") ? access?.until : .distantPast
             }
           #endif
+          if q["helper"] != nil
+            && (result.rows.map(\.eventID) != q["refs"] as? [String] || (result.payload["missing"] as? [String]) != [])
+          {
+            self.message = "這句不能單獨分享。請換成沒有其他關聯的原句，或取消引用。"
+            return
+          }
           self.preview = result
         }
       }
@@ -434,8 +464,20 @@ final class Walkthrough: ObservableObject, Identifiable {
       && p.query.str("room") == book.room.id && p.query.str("topic") == (book.room.topic ?? "main") && !sending
   }
   func lookBack(_ p: Preview) {
-    guard active(p), p.disconnected(at: Date()) else { return }
+    guard p.query["helper"] == nil, active(p), p.disconnected(at: Date()) else { return }
     prepare("local", refs: p.query["refs"] as? [String] ?? [], question: p.question)
+  }
+  func storeReply(_ body: String, for p: Preview) throws {
+    var next = book
+    let isolated = p.query["helper"] != nil
+    let ask = try next.add(p.question, kind: "ask", refs: p.query["refs"] as? [String] ?? [], local: isolated)
+    let reply = try next.add(
+      body, kind: "answer", author: p.destination, source: "model", parent: ask,
+      local: isolated || privateLink(body))
+    let unchanged = !isolated && p.scope == generation && input == p.question
+    try commit(next)
+    if unchanged { reset() }
+    jump(reply)
   }
   func confirm(_ p: Preview) async {
     guard active(p), !p.disconnected(at: Date()), p.issue == nil else { return }
@@ -465,14 +507,7 @@ final class Walkthrough: ObservableObject, Identifiable {
           else {
             throw Trouble(code: "reconcile")
           }
-          var next = book
-          let ask = try next.add(p.query.str("question"), kind: "ask", refs: p.query["refs"] as? [String] ?? [])
-          let reply = try next.add(
-            body, kind: "answer", author: p.destination, source: "model", parent: ask, local: privateLink(body))
-          let unchanged = p.scope == generation && input == p.query.str("question")
-          try commit(next)
-          if unchanged { reset() }
-          jump(reply)
+          try storeReply(body, for: p)
         } catch { throw Trouble(code: "reconcile") }
       #else
         throw Trouble(code: "unconfigured")

@@ -115,16 +115,19 @@ struct Entry: View {
   let row: Object
   var marked = false
   var own: Bool {
-    row.str("source") == "owner" && !["current", "conflict", "history", "foreign", "dissent"].contains(row.status)
+    !row.helper && row.str("source") == "owner"
+      && !["current", "conflict", "history", "foreign", "dissent"].contains(row.status)
   }
   var links: [String] {
-    if row.status == "ask", d.rows.contains(where: { $0.str("parent") == row.eventID && $0.status == "answer" }) {
+    if row.status == "ask", !row.mask,
+      d.rows.contains(where: { $0.str("parent") == row.eventID && $0.status == "answer" })
+    {
       return []
     }
     var ids = row.replaced + row.related
     if row.status == "answer", !row.str("parent").isEmpty {
       let ask = d.rows.first { $0.eventID == row.str("parent") }
-      ids += (ask?.related.isEmpty == false ? ask?.related : nil) ?? [row.str("parent")]
+      ids += (ask?.mask == false && ask?.related.isEmpty == false ? ask?.related : nil) ?? [row.str("parent")]
     }
     return ids.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
   }
@@ -134,7 +137,7 @@ struct Entry: View {
     {
       return "挑戰"
     }
-    return labels[row.status] ?? "紀錄"
+    return row.helper ? "本房角色" : labels[row.status] ?? "紀錄"
   }
   @ViewBuilder var more: some View {
     if !row.mask && !privateLink(row.text) { Button("引用這句提問") { ui.reply(d, row, "note") } }
@@ -167,20 +170,25 @@ struct Entry: View {
     }
   }
   var dots: some View { Image(systemName: "ellipsis").foregroundStyle(t.quiet).iconHit("更多動作") }
+  func action(_ title: String, _ tap: @escaping () -> Void) -> some View {
+    Button(action: tap) { Text(title).iconHit(title) }.buttonStyle(.plain)
+  }
   @ViewBuilder var actions: some View {
-    if ["current", "conflict"].contains(row.status) {
+    if row.helper {
+      let ready = d.kind == "note" && !d.local && !d.work && d.old.isEmpty && !privateLink(d.input)
+      Text(ready ? "輸入問題，可選一句引文。逐次核對，不帶其他問答。" : "請用普通筆記。私人、連結或工作草稿不派送。")
+        .font(TypeScale.caption).foregroundStyle(t.quiet)
+      HStack {
+        ForEach(["openai", "anthropic"], id: \.self) { to in
+          action("預覽給 \(speaker(to))") { d.prepare(to, helper: row.eventID) }
+            .font(TypeScale.caption.bold()).foregroundStyle(t.action)
+        }
+      }.disabled(!ready || d.input.isEmpty || d.loading || d.sending)
+    } else if ["current", "conflict"].contains(row.status) {
       HStack(spacing: 20) {
-        Button {
-          ui.reply(d, row, "decision")
-        } label: {
-          Text(row.status == "conflict" ? "同範圍裁決" : "更新決定").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-        }
-        Button {
-          ui.reply(d, row, "dissent")
-        } label: {
-          Text("提異議").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-        }
-      }.font(TypeScale.small.bold()).foregroundStyle(t.action).buttonStyle(.plain)
+        action(row.status == "conflict" ? "同範圍裁決" : "更新決定") { ui.reply(d, row, "decision") }
+        action("提異議") { ui.reply(d, row, "dissent") }
+      }.font(TypeScale.small.bold()).foregroundStyle(t.action)
     } else if row.status == "answer" && !row.mask && !privateLink(row.text) {
       let other = row.str("author") == "openai" ? "anthropic" : "openai"
       Button {
@@ -190,11 +198,8 @@ struct Entry: View {
           .frame(minHeight: 44).contentShape(Rectangle()).foregroundStyle(t.action)
       }.buttonStyle(.plain).disabled(d.loading || d.sending)
     } else if row.str("kind") == "bookmark", let url = web(row.text) {
-      Button {
-        ui.link = url
-      } label: {
-        Text("開啟 \(url.host(percentEncoded:true) ?? "")").frame(minHeight: 44).contentShape(Rectangle())
-      }.font(TypeScale.small.bold()).foregroundStyle(t.action).buttonStyle(.plain)
+      action("開啟 \(url.host(percentEncoded:true) ?? "")") { ui.link = url }.font(TypeScale.small.bold())
+        .foregroundStyle(t.action)
     }
   }
   var body: some View {
@@ -212,7 +217,11 @@ struct Entry: View {
       Text(verbatim: row.text).font(["current", "conflict"].contains(row.status) ? TypeScale.key : TypeScale.body)
         .foregroundStyle(row.status == "history" ? t.quiet : t.ink).lineSpacing(3).textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true).padding(.bottom, 6)
-      if row.mask { Label("只留本機", systemImage: "lock.fill").font(TypeScale.caption).foregroundStyle(t.quiet) }
+      if row.mask && !row.helper {
+        Label(["ask", "answer"].contains(row.status) ? "紀錄不再轉送" : "只留本機", systemImage: "lock.fill").font(
+          TypeScale.caption
+        ).foregroundStyle(t.quiet)
+      }
       actions
     }.padding(.horizontal, 15).padding(.bottom, 6).paper(own ? t.wash : t.card)
       .overlay(RoundedRectangle(cornerRadius: 18).stroke(marked ? t.action : Color.clear, lineWidth: 3))
@@ -331,9 +340,6 @@ struct DemoTimeline: View {
       }
     }
   }
-#endif
-
-#if os(iOS)
   struct CanvasRoom: View {
     @Environment(\.tones) var t
     @Environment(\.accessibilityReduceMotion) var reduce

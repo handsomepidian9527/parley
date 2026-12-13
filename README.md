@@ -1,6 +1,6 @@
 # Parley v0.1
 
-**[先看一頁式決策與 49 張 PNG](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+**[先看一頁式決策與 59 張 PNG](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
 
 這是閉源、離線優先的原型，資料夾名是 `parly`。從一項決定找回當時的異議，再決定是否把某幾句交給模型。手機和選用的桌面互審之間沒有背景同步。
 
@@ -16,6 +16,13 @@
 
 這些是**待人工操作**的步驟。測試程式已離線跑過，沒有啟動 Simulator UI 或接觸實機。
 
+## 同一個提案，分別問兩位助手
+
+1. 在同一房間，先收錄一則可分享筆記「週一下班前開放所有裝置」。點右上「＋助手」兩次，分別建立「小點／找出時程風險」和「小林／檢查測試覆蓋率」。角色卡保存在本房，非帳號、背景程序或 OpenAI Dot。請勿把機密、網址或憑證填進角色欄。
+2. 從該筆記的「⋯」選「引用這句提問」，輸入「有什麼盲點？」。點小點卡的「預覽給 OpenAI」，核對角色名、任務、問題和原句。取消後，點小林卡的「預覽給 Anthropic」。同一份輸入可重用；每次至多一筆可獨立分享的引用，沒有其他房間記憶。只留本機的草稿、書籤、工作模式或有其他關聯而無法獨立取出的原句，不會派送。
+3. 沒有個人閘道也能新增、重開與離線核對，不會產生回答。[預覽與模擬結果](docs/MORNING_REVIEW.md) 用的是合成資料。只有在另行授權的環境，才依下方驗收 B 以 mock 閘道逐次確認，驗證兩則回覆各能點回原來的角色任務和同一句引文，第二次預覽沒有第一次回覆。
+4. 預設的助手角色和問答不進一般匯出或後續外送。提問和任務一經手動確認就會送交該次選定的接收者，「紀錄不再轉送」不代表從未傳過。卡片的「⋯ → 刪除原文」只刪該筆；刪角色不會追刪舊問答、備份或遠端副本。
+
 ## 在這台 Mac 重跑
 
 這台 Mac 已備有專案內工具與套件快取；這些不進 Git。Shell 環境會改用專案內 HOME，僅限子 shell：
@@ -27,7 +34,7 @@ cd "$HOME/Desktop/parly"
 
 - `scripts/verify_m0.sh` 包含 Rust、治理、Swift 橋接／流程／合成 Desk 操作、XCFramework、XcodeGen 與 arm64 Simulator 乾淨編譯。合成工作區及待收件測試均在 `.build/` 內，不讀個人帳號或手機資料。
 - `Verification project:` 指向 `.build/simulator.XXXXXX/`。App 在該目錄的 `DerivedData/Build/Products/Debug-iphonesimulator/Parley.app`。`Xcode log:` 指向 `.build/logs/simulator-時間-程序編號.log`。不覆蓋原本的裝置架構或 Xcode 專案簽章選項。`scripts/check_budget.sh` 檢查格式、雙軌行數、依賴方向及完整 Cargo metadata 授權，通過才更新 `THIRD_PARTY_LICENSES.md`。
-- `bash tools/render_previews/render.sh` 重算 40 張主版圖。`--novice` 只更新 12 張入門圖，`--settings` 更新設定、方案及加大字級共 16 張，`--targets` 更新 6 張異議對象指引；`bash tools/render_previews/render.sh --variants` 接著複製兩張 A 並畫四張 B／C。兩者會更新對應的版本庫圖片，時間與到期資訊會隨執行改變。需要保留原圖請在另份工作副本執行。圖檔來自 macOS SwiftUI ImageRenderer，共用主版內容；原生導航、系統貼上、輸入與部分折疊細節不等同 iOS 執行結果。
+- `bash tools/render_previews/render.sh` 重算 50 張主版圖。`--helpers` 更新助手與相關畫面 20 張，`--novice` 只更新 12 張入門圖，`--settings` 更新設定、方案及加大字級共 16 張，`--targets` 更新 6 張異議對象指引；`bash tools/render_previews/render.sh --variants` 接著複製兩張 A 並畫四張 B／C。兩者會更新對應的版本庫圖片，時間與到期資訊會隨執行改變。需要保留原圖請在另份工作副本執行。圖檔來自 macOS SwiftUI ImageRenderer，共用主版內容；原生導航、系統貼上、輸入與部分折疊細節不等同 iOS 執行結果。
 
 ## 人工驗收 A：iPhone 與分享面板
 
