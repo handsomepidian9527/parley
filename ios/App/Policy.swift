@@ -57,9 +57,14 @@ struct PolicyBody: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
       Text("測試版 · 上架前草稿").font(.caption.bold())
-      Text(page.rawValue).font(.title2.bold()).accessibilityAddTraits(.isHeader)
       ForEach(page.paragraphs, id: \.self) { paragraph in
-        Text(verbatim: paragraph).font(.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+        if page == .privacy {
+          let headings = ["本機資料", "何時分享給模型", "追蹤與保存", "管理與刪除"]
+          if let index = page.paragraphs.firstIndex(of: paragraph), headings.indices.contains(index) {
+            Text(headings[index]).font(TypeScale.body.bold()).accessibilityAddTraits(.isHeader)
+          }
+        }
+        Text(verbatim: paragraph).font(TypeScale.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
       }
     }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
   }

@@ -13,13 +13,15 @@ extension Dictionary where Key == String, Value == Any {
 }
 struct Room: Codable, Hashable, Identifiable {
   let project: String, title: String, id: String, name: String
+  var topic: String? = nil
   static let first = Room(project: "start", title: "我的筆記", id: "ideas", name: "想法")
-  var scope: Object { ["project": project, "room": id, "topic": "main"] }
+  var scope: Object { ["project": project, "room": id, "topic": topic ?? "main"] }
   var label: String { "\(title) / \(name)" }
 }
 struct Notebook {
   var state: Object?
   var room = Room.first
+  var lastWrite = 0
   var query: Object {
     room.scope.merging([
       "mode": "chat",
@@ -45,8 +47,9 @@ struct Notebook {
     refs: [String] = [], old: [String] = [], parent: String = "", local: Bool = false
   ) throws -> String {
     let id = UUID().uuidString
+    lastWrite = max(lastWrite + 1, Int(Date().timeIntervalSince1970 * 1000))
     let fields: Object = [
-      "id": id, "device": "phone", "at": Int(Date().timeIntervalSince1970 * 1000), "author": author,
+      "id": id, "device": "phone", "at": lastWrite, "author": author,
       "source": source, "kind": kind, "body": body,
       "parent": parent, "refs": refs, "supersedes": old,
       "visibility": local || kind == "bookmark" ? "local" : "share",

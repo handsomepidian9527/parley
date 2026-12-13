@@ -1,0 +1,11 @@
+#!/bin/bash
+# Offline visual verification only. No iOS target membership.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source scripts/env.sh
+export CARGO_BUILD_JOBS=2
+cargo build --offline --locked -p parley-ffi
+xcrun swiftc -parse-as-library -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors \
+  -I include ios/App/*.swift tools/render_previews/Render.swift \
+  target/debug/libparley_ffi.a -o .build/parley-render
+.build/parley-render "$@"

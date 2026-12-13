@@ -15,6 +15,7 @@ struct Pack: FileDocument {
 }
 struct Preview: Identifiable {
   let id = UUID()
+  var scope: UUID? = nil
   let query: Object, proof: Object, estimate: Int
 
   var payload: Object { proof.obj("payload") }
@@ -24,12 +25,28 @@ struct Preview: Identifiable {
   @Published var rooms = [Room.first]
   @Published var book = Notebook()
   @Published var rows = [Object]()
-  @Published var inbox = [URL]()
-  @Published var input = ""
-  @Published var kind = "note"
+  @Published var inbox = [Incoming]()
+  @Published var library = [String: [Object]]()
+  @Published var draftStack = [String: Draft]()
+  @Published var jumpID = UUID()
+  var overview: [Overview] { rooms.map { Overview(room: $0, events: library[$0.roomKey] ?? []) } }
+  var here: Overview { Overview(room: book.room, events: rows) }
+  func jump(_ id: String) {
+    focus = id
+    jumpID = UUID()
+  }
+  struct Draft {
+    var input: String, kind: String, local: Bool, reply: [String], old: [String], work: Bool
+  }
+  @Published var input = "" { didSet { if input != oldValue { invalidateDraft() } } }
+  @Published var kind = "note" {
+    didSet {
+      if kind == "bookmark" && !local { local = true }
+      if kind != oldValue { invalidateDraft() }
+    }
+  }
   @Published var message: String?
   @Published var focus: String?
-  @Published var source: URL?
   @Published var preview: Preview?
   @Published var pack: Pack?
   @Published var exporting = false
@@ -37,14 +54,48 @@ struct Preview: Identifiable {
   @Published var delay: Object?
   @Published var loading = false
   @Published var wipeID = UUID()
+  @Published var work = false { didSet { if work != oldValue { invalidateDraft() } } }
+  private(set) var generation = UUID()
+  struct PasteTicket: Equatable { let room: String, wipe: UUID, draft: UUID }
+  var ticket: PasteTicket { PasteTicket(room: book.room.roomKey, wipe: wipeID, draft: generation) }
+  func receive(_ text: String, with key: PasteTicket, inbox: Bool = false) {
+    guard key == ticket else { return }
+    if inbox {
+      stage(text)
+    } else if input.utf8.count + text.utf8.count <= 65536 {
+      input += text
+    } else {
+      message = "貼上後會超過 64 KiB，請縮短內容。"
+    }
+  }
+  private func invalidateDraft() {
+    generation = UUID()
+    request = UUID()
+    if loading { loading = false }
+    if preview != nil { preview = nil }
+    if delay != nil { delay = nil }
+  }
   private var request = UUID()
-  @Published var replyIDs = [String]()
-  @Published var old = [String]()
-  @Published var local = false
+  @Published var replyIDs = [String]() { didSet { if replyIDs != oldValue { invalidateDraft() } } }
+  @Published var old = [String]() { didSet { if old != oldValue { invalidateDraft() } } }
+  @Published var local = false { didSet { if local != oldValue { invalidateDraft() } } }
   private var locked = false
-  private let file = URL.applicationSupportDirectory.appending(path: "parley.json")
+  private let file: URL
   private var revision = UUID()
-  init() {
+  #if os(iOS)
+    init() {
+      file = URL.applicationSupportDirectory.appending(path: "parley.json")
+      restore()
+    }
+  #else
+    // The development executable never opens the phone vault, App Group or Keychain.
+    init(folder: URL? = nil) {
+      file = (folder ?? URL(fileURLWithPath: ".build/read-only-preview")).appending(path: "parley.json")
+      locked = folder == nil
+      if !locked { restore() }
+    }
+  #endif
+  private func restore() {
     if FileManager.default.fileExists(atPath: file.path) {
       do {
         let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
@@ -56,9 +107,15 @@ struct Preview: Identifiable {
         rooms = try JSONDecoder().decode(
           [Room].self, from: JSONSerialization.data(withJSONObject: saved["rooms"] as Any))
         guard let r = rooms.first else { throw Trouble(code: "storage") }
-        book.room = r
+        #if os(iOS)
+          let savedRoom = UserDefaults.standard.string(forKey: "recentRoom")
+        #else
+          let savedRoom: String? = nil
+        #endif
+        book.room = rooms.first { $0.roomKey == savedRoom } ?? r
         book.state = saved.obj("state")
-        rows = try book.apply("view")
+        library = try allRecords(book)
+        rows = library[book.room.roomKey] ?? []
       } catch {
         locked = true
         message = Trouble(code: "storage").localizedDescription
@@ -69,17 +126,42 @@ struct Preview: Identifiable {
   func attempt(_ action: () throws -> Void) {
     do { try action() } catch { message = error.localizedDescription }
   }
+  private func allRecords(_ book: Notebook) throws -> [String: [Object]] {
+    let timeline = try book.call("view", ["query": NSNull()]).list("timeline")
+    return Dictionary(grouping: timeline, by: \.roomKey)
+  }
+  var sharedFolder: URL? {
+    #if os(iOS)
+      FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.dev.parley.app")
+    #else
+      localFolder.appending(path: "share")
+    #endif
+  }
+  var localFolder: URL { file.deletingLastPathComponent() }
   func refresh() {
-    let files = FileManager.default
-    guard let shared = files.containerURL(forSecurityApplicationGroupIdentifier: "group.dev.parley.app") else { return }
-    inbox = ((try? files.contentsOfDirectory(at: shared, includingPropertiesForKeys: nil)) ?? []).filter {
-      $0.pathExtension == "parleyin"
+    let folders = [localFolder, sharedFolder].compactMap { $0 }
+    let files = folders.flatMap {
+      (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? []
+    }
+    inbox = files.filter { $0.pathExtension == "parleyin" }.map(Incoming.init).sorted {
+      $0.id.lastPathComponent < $1.id.lastPathComponent
+    }
+  }
+  func stage(_ text: String) {
+    attempt {
+      guard !locked, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= 65536
+      else { throw Trouble(code: "invalid_text") }
+      try FileManager.default.createDirectory(at: localFolder, withIntermediateDirectories: true)
+      try Data(text.utf8).write(
+        to: localFolder.appending(path: UUID().uuidString + ".parleyin"), options: [.atomic, .completeFileProtection])
+      refresh()
     }
   }
   func commit(_ next: Notebook, rooms choices: [Room]? = nil) throws {
     guard !locked else { throw Trouble(code: "storage") }
     var updated = next
-    let timeline = try updated.apply("view")
+    if updated.state == nil { _ = try updated.apply("view") }
+    let grouped = try allRecords(updated)
     let all = choices ?? rooms
     let data = try JSONSerialization.data(withJSONObject: [
       "rooms": try JSONSerialization.jsonObject(with: JSONEncoder().encode(all)),
@@ -90,57 +172,85 @@ struct Preview: Identifiable {
     guard data.count <= 12_000_000 else { throw Trouble(code: "too_large") }
     try data.write(to: file, options: [.atomic, .completeFileProtection])
     revision = UUID()
+    invalidateDraft()
     book = updated
     rooms = all
-    rows = timeline
+    library = grouped
+    rows = grouped[book.room.roomKey] ?? []
     preview = nil
   }
-  func select(_ room: Room) {
-    attempt {
+  func select(_ room: Room) -> Bool {
+    guard !sending else {
+      message = "正在等待回覆，完成後可切換房間。"
+      return false
+    }
+    do {
+      let previous = book.room.roomKey
+      let draft = Draft(input: input, kind: kind, local: local, reply: replyIDs, old: old, work: work)
       var next = book
       next.room = room
-      let timeline = try next.apply("view")
       if !rooms.contains(room) { try commit(next, rooms: rooms + [room]) }
-      rows = timeline
-      book = next
-      preview = nil
+      #if os(iOS)
+        if !locked { UserDefaults.standard.set(room.roomKey, forKey: "recentRoom") }
+      #endif
+      if previous != room.roomKey {
+        draftStack[previous] = draft
+        work = false
+        reset()
+        if let prior = draftStack.removeValue(forKey: room.roomKey) {
+          input = prior.input
+          kind = prior.kind
+          local = prior.local
+          replyIDs = prior.reply
+          old = prior.old
+          work = prior.work
+        }
+      }
+      invalidateDraft()
       focus = nil
-      old = []
-      replyIDs = []
+      book = next
+      rows = library[room.roomKey] ?? []
+      return true
+    } catch {
+      message = error.localizedDescription
+      return false
     }
   }
   func reset() {
+    invalidateDraft()
     input = ""
     kind = "note"
     local = false
     focus = nil
     old = []
     replyIDs = []
-    source = nil
   }
-  func discard(_ url: URL) throws {
-    try FileManager.default.removeItem(at: url)
-    if source == url { reset() }
+  func discard(_ item: Incoming) throws {
+    guard !locked, inbox.contains(where: { $0.id == item.id }) else { throw Trouble(code: "storage") }
+    try FileManager.default.removeItem(at: item.id)
     refresh()
   }
-  func capture(_ text: String, from url: URL? = nil) {
-    reset()
-    input = text
-    source = url
-    if privateLink(input) {
-      kind = "bookmark"
-      local = true
+  func suggestion(_ text: String) -> (Room, String)? {
+    let projects = rooms.filter { $0.project == book.room.project && $0.topic == nil }.map {
+      ["id": $0.id, "allowed": true, "aliases": [$0.name], "keywords": [$0.name, $0.title]] as Object
     }
-    let projects = rooms.map {
-      ["id": $0.id, "allowed": $0.project == book.room.project, "aliases": [$0.name], "keywords": [$0.title, $0.name]]
-        as Object
-    }
-    if let result = try? book.call("suggest", ["text": input, "projects": projects]),
-      let hit = result.list("suggestions").first,
-      let r = rooms.first(where: { $0.id == hit.str("id") })
-    {
-      if result.str("selected") == r.id { select(r) }
-      message = "「\(hit.str("why"))」可能屬於 \(r.label)，請核對房間。尚未收錄。"
+    guard let hit = (try? book.call("suggest", ["text": text, "projects": projects]))?.list("suggestions").first,
+      let room = rooms.first(where: { $0.project == book.room.project && $0.id == hit.str("id") && $0.topic == nil })
+    else { return nil }
+    return (room, hit.str("why"))
+  }
+  func accept(_ item: Incoming, in room: Room) {
+    attempt {
+      guard let text = item.body, rooms.contains(room), inbox.contains(where: { $0.id == item.id }),
+        Incoming(item.id).body == text
+      else { throw Trouble(code: "storage") }
+      var next = book
+      next.room = room
+      let bookmark = privateLink(text)
+      _ = try next.add(text, kind: bookmark ? "bookmark" : "note", source: bookmark ? "link" : "owner", local: true)
+      next.room = book.room
+      try commit(next)
+      do { try discard(item) } catch { message = "已收錄，暫存尚未移除。請捨棄該筆，避免重複收錄。" }
     }
   }
   func save() {
@@ -154,12 +264,12 @@ struct Preview: Identifiable {
         input, kind: bookmark ? "bookmark" : kind, source: bookmark ? "link" : "owner",
         refs: replyIDs, old: kind == "decision" && !bookmark ? old : [], local: local)
       try commit(n)
-      if let source { try discard(source) }
       reset()
-      focus = id
+      jump(id)
     }
   }
   func sample() {
+    guard input.isEmpty, rows.isEmpty else { return }
     attempt {
       var n = book
       let a = try n.add("週五上線", kind: "decision")
@@ -176,19 +286,34 @@ struct Preview: Identifiable {
       _ = try n.apply(id == nil ? "clear" : "delete", ["confirmed": true, "id": id ?? ""])
       if id == nil { n.room = .first }
       try commit(n, rooms: id == nil ? [.first] : nil)
-      reset()
       pack = nil
-      if id == nil {
+      if let id {
+        if old.contains(id) || replyIDs.contains(id) {
+          old = []
+          replyIDs = []
+          kind = "note"
+        }
+        if focus == id { focus = nil }
+      } else {
+        reset()
+        work = false
+        draftStack.removeAll()
         request = UUID()
         loading = false
         delay = nil
         wipeID = UUID()
-        for key in ["letter", "round", "warm", "recentRoom"] { UserDefaults.standard.removeObject(forKey: key) }
         var failed = false
-        do { try Access.clear() } catch { failed = true }
+        #if os(iOS)
+          for key in ["letter", "round", "warm", "recentRoom"] { UserDefaults.standard.removeObject(forKey: key) }
+          do { try Access.clear() } catch { failed = true }
+        #endif
         do {
           let files = FileManager.default
-          guard let shared = files.containerURL(forSecurityApplicationGroupIdentifier: "group.dev.parley.app")
+          for url in try files.contentsOfDirectory(at: localFolder, includingPropertiesForKeys: nil)
+          where url.pathExtension == "parleyin" {
+            do { try files.removeItem(at: url) } catch { failed = true }
+          }
+          guard let shared = sharedFolder
           else { throw Trouble(code: "partial_clear") }
           for url in try files.contentsOfDirectory(at: shared, includingPropertiesForKeys: nil)
           where url.pathExtension == "parleyin" {
@@ -210,9 +335,11 @@ struct Preview: Identifiable {
       _ = try n.apply("import", ["packet": try String(contentsOf: url, encoding: .utf8)])
       var all = rooms
       for e in n.state?.list("events") ?? []
-      where !all.contains(where: { $0.id == e.str("room") && $0.project == e.str("project") }) {
+      where !all.contains(where: { $0.roomKey == e.roomKey }) {
         all.append(
-          Room(project: e.str("project"), title: "匯入資料", id: e.str("room"), name: e.str("room")))
+          Room(
+            project: e.str("project"), title: "匯入資料", id: e.str("room"), name: e.str("room"),
+            topic: e.str("topic") == "main" ? nil : e.str("topic")))
       }
       try commit(n, rooms: all)
       message = "匯入完成。外來原句只留本機，不會自動當成定案。"
@@ -229,13 +356,22 @@ struct Preview: Identifiable {
         throw Trouble(code: "empty")
       }
       if !["local", "export"].contains(destination) {
-        guard !privateLink(q.str("question")) else { throw Trouble(code: "private_link") }
-        q["endpoint"] = Access.load()?.base ?? ""
+        guard question != nil || (!local && kind != "bookmark"), !privateLink(q.str("question")) else {
+          throw Trouble(code: "private_link")
+        }
+        #if os(iOS)
+          q["endpoint"] = Access.load()?.base ?? ""
+        #else
+          q["endpoint"] = ""
+        #endif
       }
       q["destination"] = destination
       q["refs"] = refs
-      q["mode"] = work ? "work" : "chat"
-      if only { q["classes"] = [String]() }
+      q["mode"] = (work || self.work) ? "work" : "chat"
+      if only {
+        q["classes"] = [String]()
+        q["refs"] = [String]()
+      }
       calculate(q)
     }
   }
@@ -243,7 +379,7 @@ struct Preview: Identifiable {
     let id = UUID()
     let snapshot = book
     let version = revision
-    let draft = input
+    let active = ticket
     request = id
     loading = true
     preview = nil
@@ -251,56 +387,88 @@ struct Preview: Identifiable {
       guard self.request == id && self.loading else { return }
       self.loading = false
       self.request = UUID()
-      if self.revision == version && self.book.room == snapshot.room && self.input == draft { self.delay = q }
+      if self.revision == version && self.book.room == snapshot.room && self.ticket == active {
+        self.delay = q
+      }
     }
     DispatchQueue.global(qos: .userInitiated).async {
       let result = Result { try snapshot.call("preview", ["query": q]) }
       DispatchQueue.main.async {
         guard self.request == id else { return }
         self.loading = false
-        guard self.revision == version, self.book.room == snapshot.room, self.input == draft else { return }
+        guard self.revision == version, self.book.room == snapshot.room, self.ticket == active
+        else { return }
         self.attempt {
           let value = try result.get()
-          self.preview = Preview(query: q, proof: value.obj("preview"), estimate: value["tokens"] as? Int ?? 0)
+          self.preview = Preview(
+            scope: active.draft, query: q, proof: value.obj("preview"), estimate: value["tokens"] as? Int ?? 0)
         }
       }
     }
   }
   func confirm(_ p: Preview) async {
-    guard p.id == preview?.id, !sending else { return }
+    guard p.id == preview?.id, p.scope == generation, p.query.str("project") == book.room.project,
+      p.query.str("room") == book.room.id, !sending
+    else { return }
     preview = nil
     do {
       let proof = try book.call(
         "approve", ["confirmed": true, "query": p.query, "preview": p.proof]
       ).obj("approved")
       if p.destination == "export" {
-        pack = Pack(p.payload.str("packet"))
+        pack = Pack(proof.obj("payload").str("packet"))
         exporting = true
         return
       }
-      guard let access = Access.load(), access.base == p.query.str("endpoint") else {
-        throw Trouble(code: "unconfigured")
-      }
-      guard !privateLink(p.query.str("question")),
-        !p.payload.list("quotes").contains(where: { privateLink($0.str("body")) })
-      else { throw Trouble(code: "private_link") }
-      let ticket = revision
-      sending = true
-      defer { sending = false }
-      let body = try await access.send(proof, to: p.destination)
-      do {
-        guard ticket == revision, book.room.id == p.query.str("room"), book.room.project == p.query.str("project")
-        else {
-          throw Trouble(code: "reconcile")
+      #if os(iOS)
+        guard let access = Access.load(), access.base == p.query.str("endpoint") else {
+          throw Trouble(code: "unconfigured")
         }
-        var next = book
-        let ask = try next.add(p.query.str("question"), kind: "ask", refs: p.query["refs"] as? [String] ?? [])
-        let reply = try next.add(
-          body, kind: "answer", author: p.destination, source: "model", parent: ask, local: privateLink(body))
-        try commit(next)
-        if input == p.query.str("question") { reset() }
-        focus = reply
-      } catch { throw Trouble(code: "reconcile") }
+        guard !privateLink(p.query.str("question")),
+          !p.payload.list("quotes").contains(where: { privateLink($0.str("body")) })
+        else { throw Trouble(code: "private_link") }
+        let ticket = revision
+        sending = true
+        defer { sending = false }
+        let body = try await access.send(proof, to: p.destination)
+        do {
+          guard ticket == revision, book.room.id == p.query.str("room"), book.room.project == p.query.str("project")
+          else {
+            throw Trouble(code: "reconcile")
+          }
+          var next = book
+          let ask = try next.add(p.query.str("question"), kind: "ask", refs: p.query["refs"] as? [String] ?? [])
+          let reply = try next.add(
+            body, kind: "answer", author: p.destination, source: "model", parent: ask, local: privateLink(body))
+          let unchanged = p.scope == generation && input == p.query.str("question")
+          try commit(next)
+          if unchanged { reset() }
+          jump(reply)
+        } catch { throw Trouble(code: "reconcile") }
+      #else
+        throw Trouble(code: "unconfigured")
+      #endif
     } catch { message = error.localizedDescription }
   }
+}
+
+struct Incoming: Identifiable {
+  let id: URL
+  let body: String?
+  init(_ url: URL) {
+    id = url
+    guard let info = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
+      info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? Int.max) <= 65536
+    else {
+      body = nil
+      return
+    }
+    body = try? String(contentsOf: url, encoding: .utf8)
+  }
+  #if !os(iOS)
+    init(id: URL, text: String) {
+      self.id = id
+      body = text
+    }
+  #endif
 }

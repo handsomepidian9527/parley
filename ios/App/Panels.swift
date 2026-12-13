@@ -1,116 +1,273 @@
 import SwiftUI
 
-struct Review: View {
-  @ObservedObject var d: Desk
-  let p: Preview
-  @Environment(\.dismiss) var dismiss
-  var body: some View {
-    let off = p.destination == "local"
-    let file = p.destination == "export"
-    let missing = (p.payload["missing"] as? [String] ?? []).count > 0
-    NavigationStack {
-      List {
-        Section("目的地") {
-          Text(file ? "Markdown · 自選檔案位置" : off ? "本機檢視，不外送" : p.destination)
-          Text(verbatim: p.query.str("question"))
-          if !off && !file {
-            Text(p.query.str("endpoint").isEmpty ? "尚未設定閘道" : p.query.str("endpoint"))
-            Text("輸入上估 \(p.estimate) tokens · 單人閘道預留最多 US$0.50，非實際扣款。")
-          }
-        }
-        Section("引用原句 · \(p.payload.list("quotes").count)") {
-          ForEach(p.payload.list("quotes"), id: \.eventID) { row in
-            VStack(alignment: .leading, spacing: 7) {
-              Text("\(row.str("author")) · \(labels[row.str("status")] ?? "")").font(.headline)
-              Text(verbatim: row.str("body"))
-              Text("選入原因：\(labels[row.str("why")] ?? "明確引用")").font(.caption)
-              Text(verbatim: row.str("path")).font(.caption2.monospaced())
-            }
-          }
-        }
-        if missing { Text("部分引用缺失或不允許分享。請先補齊，或另開只含這句的預覽。") }
-        if !off {
-          Button(file ? "確認後選擇檔案位置" : "確認送給 \(p.destination)") { Task { await d.confirm(p) } }
-            .buttonStyle(.borderedProminent).disabled(
-              missing || d.sending || (!file && p.query.str("endpoint").isEmpty))
-          if !file && (missing || !p.payload.list("quotes").isEmpty) {
-            Button("只預覽這句，不帶其他記憶") { d.prepare(p.destination, question: p.query.str("question"), only: true) }
-          }
-          Text("五分鐘內有效。取消後不會傳送，資料變動需重新預覽。").font(.caption)
-        }
-      }.navigationTitle("送出前核對").toolbar { Button("取消") { dismiss() } }
-    }.tint(ink)
+extension Preview {
+  var local: Bool { destination == "local" }
+  var file: Bool { destination == "export" }
+  var network: Bool { !local && !file }
+  var rows: [Object] { payload.list("quotes") }
+  var question: String { query.str("question") }
+  var host: String { web(query.str("endpoint"))?.host(percentEncoded: true) ?? "" }
+  var expires: Date { Date(timeIntervalSince1970: (proof["expires"] as? NSNumber)?.doubleValue ?? 0) }
+  var issue: String? {
+    if !(payload["missing"] as? [String] ?? []).isEmpty { return "有原句遺失或不能分享，請先補齊或改成只送這句。" }
+    if network && (privateLink(question) || rows.contains(where: { privateLink($0.text) })) { return "包含私人連結，不能送出。" }
+    if network && host.isEmpty { return "尚未設定個人閘道，無法送出。" }
+    return nil
   }
 }
-final class SettingsState: ObservableObject {
-  @Published var base = ""
-  @Published var token = ""
-  @Published var clear = false
-}
-struct Settings: View {
-  @ObservedObject var d: Desk
-  @Environment(\.dismiss) var dismiss
-  @AppStorage("letter") var letter = "P"
-  @AppStorage("round") var round = true
-  @AppStorage("warm") var warm = true
-  @StateObject var ui = SettingsState()
+struct ReviewContent: View {
+  @Environment(\.tones) var t
+  let p: Preview
+  func rank(_ row: Object) -> Int { row.str("why") == "explicit" ? 0 : row.status == "dissent" ? 1 : 2 }
   var body: some View {
-    NavigationStack {
-      Form {
-        Section("我的頭像") {
-          Badge()
-          TextField("顯示文字 · 最多兩字", text: $letter)
-          Toggle("圓形", isOn: $round)
-          Toggle("杏橘色", isOn: $warm)
+    VStack(alignment: .leading, spacing: 12) {
+      VStack(alignment: .leading, spacing: 10) {
+        Label(p.local ? "只在本機查看" : p.file ? "儲存到自選位置" : "即將分享給", systemImage: p.network ? "lock.shield" : "lock")
+          .font(TypeScale.caption.bold()).foregroundStyle(t.action)
+        Text(speaker(p.destination)).font(TypeScale.title)
+        if p.network {
+          Text(verbatim: p.query.str("endpoint").isEmpty ? "未連接閘道" : p.query.str("endpoint"))
+            .font(TypeScale.small).foregroundStyle(t.quiet)
+          Divider()
+          HStack {
+            Text("估計 \(p.estimate) tokens")
+            Spacer()
+            Text("預留最多 US$0.50")
+          }.font(TypeScale.caption.bold())
+          Text("試算不等於帳單。確認後，個人閘道會把問題與所列引文交給 \(speaker(p.destination))，包含作者及關聯。")
+            .font(TypeScale.caption).foregroundStyle(t.quiet).fixedSize(horizontal: false, vertical: true)
         }
-        Section("單人測試閘道") {
-          if let access = Access.load() {
-            Text(access.base)
-            Text("到期：\(access.until.formatted())")
-            Button("移除手機端憑證") {
-              d.attempt {
-                try Access.clear()
-                dismiss()
-              }
+      }.padding(16).rowHit().paper(t.wash)
+      if !p.file {
+        VStack(alignment: .leading, spacing: 7) {
+          SectionLabel(name: "你的問題")
+          Text(verbatim: p.question).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+        }
+      }
+      SectionLabel(name: p.rows.isEmpty ? "不附帶其他記憶" : "引用的原句 · \(p.rows.count) 項，向下查看完整內容")
+      ForEach(p.rows.sorted { rank($0) < rank($1) }, id: \.eventID) { row in
+        VStack(alignment: .leading, spacing: 7) {
+          HStack {
+            Text(row.author).font(TypeScale.small.bold()).foregroundStyle(t.speaker(row).1)
+            Text(labels[row.status] ?? "紀錄").font(TypeScale.caption.bold()).foregroundStyle(
+              row.status == "dissent" ? t.concern : t.quiet)
+            Spacer()
+            if row.status != row.str("why") {
+              Text(labels[row.str("why")] ?? "原句").font(TypeScale.caption).foregroundStyle(t.quiet)
             }
           }
-          TextField("https://…", text: $ui.base).textInputAutocapitalization(.never).autocorrectionDisabled()
-          SecureField("限時憑證，不是原廠 API Key", text: $ui.token)
-          Button("存入鑰匙圈 · 最長 1 小時") {
-            d.attempt {
+          Text(verbatim: row.text).fixedSize(horizontal: false, vertical: true)
+          #if os(iOS)
+            DisclosureGroup("來源識別與關聯") {
+              Text(verbatim: row.str("path"))
+              ForEach(row["links"] as? [String] ?? [], id: \.self) { k in Text(verbatim: k) }
+            }.font(TypeScale.caption).foregroundStyle(t.quiet)
+          #endif
+        }.padding(12).rowHit().paper(t.card)
+      }
+      #if os(iOS)
+        if p.file { DisclosureGroup("檢視完整匯出資料") { Text(verbatim: p.payload.str("packet")).font(TypeScale.caption) } }
+      #endif
+    }.padding(16)
+  }
+}
+
+struct ReviewControls: View {
+  @Environment(\.tones) var t
+  @ObservedObject var d: Desk
+  let p: Preview
+  let now: Date
+  var body: some View {
+    let expired = p.expires <= now
+    let blocked = expired || p.issue != nil || d.sending
+    VStack(spacing: 6) {
+      if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.concern) }
+      if p.local {
+        MainAction("完成") { d.preview = nil }
+      } else {
+        Text(expired ? "預覽已過期。請取消後重新核對。" : "5 分鐘內有效 · \(p.expires.formatted(.dateTime.hour().minute().second())) 到期")
+          .font(TypeScale.caption).foregroundStyle(t.quiet)
+        MainAction(p.file ? "確認後選擇檔案位置" : "確認送出", disabled: blocked) { Task { await d.confirm(p) } }
+        if p.network && (!p.rows.isEmpty || p.issue != nil) {
+          Button {
+            d.prepare(p.destination, question: p.question, only: true)
+          } label: {
+            Text("只送這句 · 重新預覽").font(TypeScale.small.bold()).foregroundStyle(t.action).frame(minHeight: 44)
+          }.buttonStyle(.plain).accessibilityHint("不附其他記憶，再次確認才會送出")
+        }
+      }
+    }.padding(.horizontal, 16).padding(.vertical, 8).background(t.card)
+  }
+}
+struct PolicyRow: View {
+  @Environment(\.tones) var t
+  let title: String, symbol: String
+  var body: some View {
+    HStack(spacing: 13) {
+      Image(systemName: symbol).foregroundStyle(t.action).font(TypeScale.body).frame(width: 22).accessibilityHidden(
+        true)
+      Text(title).font(TypeScale.body)
+      Spacer()
+      Image(systemName: "chevron.right").font(TypeScale.caption).foregroundStyle(t.quiet).accessibilityHidden(true)
+    }.rowHit().padding(.vertical, 5).padding(.horizontal, 15)
+  }
+}
+struct SettingsIndex: View {
+  @Environment(\.tones) var t
+  let clear: () -> Void
+  let sending: Bool
+  @ViewBuilder func route<V: View>(_ title: String, _ icon: String, @ViewBuilder next: () -> V) -> some View {
+    #if os(iOS)
+      NavigationLink(destination: next()) { PolicyRow(title: title, symbol: icon) }.buttonStyle(.plain)
+        .accessibilityLabel(title)
+    #else
+      PolicyRow(title: title, symbol: icon)
+    #endif
+  }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      VStack(alignment: .leading, spacing: 8) {
+        SectionLabel(name: "連線")
+        route("個人閘道與限時憑證", "network") {
+          #if os(iOS)
+            Credentials()
+          #else
+            EmptyView()
+          #endif
+        }.paper(t.card)
+        Text("本機整理不需連線。每次換模型都要先預覽。").font(TypeScale.caption).foregroundStyle(t.quiet).padding(.horizontal, 4)
+      }
+      VStack(alignment: .leading, spacing: 8) {
+        SectionLabel(name: "隱私與使用說明")
+        VStack(spacing: 0) {
+          ForEach(Policy.allCases) { page in
+            if page != .privacy { Divider().padding(.leading, 48) }
+            route(page.rawValue, symbol(page)) {
+              ScrollView { PolicyBody(page: page) }.background(t.card)
+                .navigationTitle(page.rawValue)
+                #if os(iOS)
+                  .navigationBarTitleDisplayMode(.inline)
+                #endif
+            }
+          }
+        }.paper(t.card)
+      }
+      VStack(alignment: .leading, spacing: 7) {
+        Button(role: .destructive, action: clear) {
+          Label("永久清除本機內容", systemImage: "trash").foregroundStyle(t.concern).rowHit().padding(.horizontal, 16).padding(
+            .vertical, 4
+          ).paper(t.card)
+        }.buttonStyle(.plain).disabled(sending).accessibilityHint("會先顯示清除範圍，確認後才清除")
+        Text("保留防復活識別碼與非內容偏好。匯出、備份及遠端副本需另行處理。").font(TypeScale.caption).foregroundStyle(t.quiet)
+      }
+    }.padding(16)
+  }
+  func symbol(_ p: Policy) -> String {
+    switch p {
+    case .privacy: return "hand.raised"
+    case .terms: return "doc.text"
+    case .minors: return "figure.2.and.child.holdinghands"
+    case .estimate: return "function"
+    case .refund: return "creditcard"
+    case .removal: return "key"
+    case .publisher: return "envelope"
+    }
+  }
+}
+
+#if os(iOS)
+  struct Review: View {
+    @Environment(\.tones) var t
+    @ObservedObject var d: Desk
+    let p: Preview
+    var body: some View {
+      NavigationStack {
+        ScrollView { ReviewContent(p: p) }.background(t.canvas)
+          .safeAreaInset(edge: .bottom) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in ReviewControls(d: d, p: p, now: context.date) }
+          }
+          .navigationTitle(p.local ? "本機記憶" : p.file ? "匯出前核對" : "送出前核對").navigationBarTitleDisplayMode(.inline)
+          .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { d.preview = nil } } }
+      }
+    }
+  }
+  final class SettingsState: ObservableObject {
+    @Published var base = ""
+    @Published var token = ""
+    @Published var clear = false
+    @Published var error: String?
+    @Published var access: Access?
+  }
+  struct Credentials: View {
+    @Environment(\.dismiss) var dismiss
+    @StateObject private var ui = SettingsState()
+    var body: some View {
+      Form {
+        if let access = ui.access {
+          Section("目前的個人閘道") {
+            Text(verbatim: access.base)
+            Text("到期：\(access.until.formatted())")
+            Button("移除手機端憑證", role: .destructive) { ui.clear = true }
+          }
+        }
+        Section("僅限個人測試") {
+          TextField("HTTPS 閘道根網址", text: $ui.base).keyboardType(.URL).textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+          SecureField("限時憑證", text: $ui.token)
+          Text("請勿輸入供應商 API Key。憑證存於此裝置的鑰匙圈，手機端最多可用 1 小時，過期不會自動刪除。請手動移除，伺服器端須另行撤銷。")
+          Button("存入鑰匙圈") {
+            do {
               try Access(base: ui.base, token: ui.token, until: Date().addingTimeInterval(3600)).save()
               ui.token = ""
               dismiss()
-            }
+            } catch { ui.error = error.localizedDescription }
           }
         }
-        Section("隱私與使用條款") {
-          ForEach(Policy.allCases) { page in
-            NavigationLink(page.rawValue) { ScrollView { PolicyBody(page: page) } }
-          }
+      }.navigationTitle("閘道與憑證").onAppear { ui.access = Access.load() }.onDisappear {
+        ui.token = ""
+        ui.access = nil
+      }
+      .alert("移除手機端憑證？", isPresented: $ui.clear) {
+        Button("取消", role: .cancel) {}
+        Button("移除", role: .destructive) {
+          do {
+            try Access.clear()
+            ui.access = nil
+            dismiss()
+          } catch { ui.error = error.localizedDescription }
         }
-        Section {
-          Button("永久清除本機內容", role: .destructive) { ui.clear = true }.disabled(d.sending)
-        }
-        Section("支持 Parley") { Text("謝謝你試用。這個版本不收款，也沒有訂閱。") }
-      }.navigationTitle("設定").toolbar { Button("完成") { dismiss() } }
-        .alert("清除本機內容與測試憑證？", isPresented: $ui.clear) {
-          Button("取消", role: .cancel) {}
-          Button("確認清除", role: .destructive) {
-            ui.token = ""
-            ui.base = ""
-            letter = "P"
-            d.remove(nil, confirmedWipe: true)
-            if d.message == nil { dismiss() }
-          }
-        } message: {
-          Text("清除房間、正文、收件與手機端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
-        }
-        .alert("設定未完成", isPresented: Binding(get: { d.message != nil }, set: { if !$0 { d.message = nil } })) {
-          Button("好") {}
-        } message: {
-          Text(d.message ?? "")
-        }
-    }.tint(ink)
+      }.alert("設定未完成", isPresented: present($ui.error), presenting: ui.error) { _ in
+        Button("好") {}
+      } message: { error in
+        Text(error)
+      }
+    }
   }
-}
+  struct Settings: View {
+    @Environment(\.tones) var t
+    @Environment(\.dismiss) var dismiss
+    @ObservedObject var d: Desk
+    @StateObject private var ui = SettingsState()
+    var body: some View {
+      NavigationStack {
+        ScrollView { SettingsIndex(clear: { ui.clear = true }, sending: d.sending) }.background(t.canvas)
+          .navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
+          .toolbar { Button("完成") { dismiss() } }
+          .alert("永久清除本機內容？", isPresented: $ui.clear) {
+            Button("取消", role: .cancel) {}
+            Button("確認清除", role: .destructive) {
+              d.remove(nil, confirmedWipe: true)
+              if d.message == nil { dismiss() }
+            }
+          } message: {
+            Text("清除房間、正文、收件與手機端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
+          }
+          .alert("清除未完成", isPresented: present($d.message), presenting: d.message) { _ in
+            Button("好") {}
+          } message: { msg in
+            Text(msg)
+          }
+      }
+    }
+  }
+#endif
