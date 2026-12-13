@@ -10,7 +10,7 @@
 
 **圖示**　[A 對位](previews/icons/A-Counterpoint.png) 已放進 App，縮小仍有輪廓；[B 留白](previews/icons/B-Margins.png) 溫暖，但像錄音鍵；[C 匯流](previews/icons/C-Confluence.png) 有人味，較像社群服務。
 
-**主版索引**　25 組淺／深色圖，含設定下半頁與加大字級對照。第一次可離線試看：「試看三句範例」只用記憶體，不代填問題、不存入房間。
+**主版索引**　26 組淺／深色圖，含設定下半頁與加大字級對照。第一次可離線試看：「試看三句範例」只用記憶體，不代填問題、不存入房間。
 
 初次開啟 [淺](previews/main/first-light.png)／[深](previews/main/first-dark.png) · 找到週五 [淺](previews/main/found-light.png)／[深](previews/main/found-dark.png) · 未連接模型 [淺](previews/main/disconnected-light.png)／[深](previews/main/disconnected-dark.png) · 改看本機 [淺](previews/main/local-light.png)／[深](previews/main/local-dark.png)
 
@@ -20,7 +20,7 @@
 | 決策與異議 [淺](previews/main/decisions-light.png)／[深](previews/main/decisions-dark.png) | 三句範例 [淺](previews/main/sample-light.png)／[深](previews/main/sample-dark.png) | 設定 [淺](previews/main/settings-light.png)／[深](previews/main/settings-dark.png) |
 | 收件匣 [淺](previews/main/inbox-light.png)／[深](previews/main/inbox-dark.png) | 模型對質 [淺](previews/main/debate-light.png)／[深](previews/main/debate-dark.png) | 隱私 [淺](previews/main/privacy-light.png)／[深](previews/main/privacy-dark.png) |
 
-**本房助手**　[角色卡](previews/main/helpers-light.png)／[深色](previews/main/helpers-dark.png) · [加大](previews/main/helpers-larger-light.png)／[深色](previews/main/helpers-larger-dark.png) · [單句核對](previews/main/helper-review-light.png)／[深色](previews/main/helper-review-dark.png) · [未連接](previews/main/helper-offline-light.png)／[深色](previews/main/helper-offline-dark.png) · [兩次模擬回覆](previews/main/helper-result-light.png)／[深色](previews/main/helper-result-dark.png)。房內按「＋助手」，可為同題指定不同審查重點，每次各自核准。不會接管個人 Dot。
+**本房助手**　[角色卡](previews/main/helpers-light.png)／[深色](previews/main/helpers-dark.png) · [加大](previews/main/helpers-larger-light.png)／[深色](previews/main/helpers-larger-dark.png) · [單句核對](previews/main/helper-review-light.png)／[深色](previews/main/helper-review-dark.png) · [未連接](previews/main/helper-offline-light.png)／[深色](previews/main/helper-offline-dark.png) · [同題模擬回覆](previews/main/helper-result-light.png)／[深色](previews/main/helper-result-dark.png) · [同題加大](previews/main/helper-result-larger-light.png)／[深色](previews/main/helper-result-larger-dark.png)。房內按「＋助手」，選自訂或兩款可修改的範本，各自核准。回覆附最近另一則同題同來源的摘要，可跳回原文。不會接管個人 Dot。
 
 **閱讀與費用**　設定下半頁 [淺](previews/main/settings-end-light.png)／[深](previews/main/settings-end-dark.png) · 方案 [淺](previews/main/plan-light.png)／[深](previews/main/plan-dark.png)。標準版保留本機與資料保護功能；[為何先試 NT$290 買斷](PRD_GAP.md)？尚未定價、未販售，模型用量另計。
 
@@ -41,5 +41,5 @@
 - [ ] 4–5 分鐘：選一個可拋棄的測試容器、安排 [iPhone 驗收](../README.md)。直接開 `ios/Parley.xcodeproj`，先試三句範例與跳回週五，再試放大字、鍵盤、系統貼上、分享與取消；不要在真資料上試清庫。簽章、實機及真實模型尚未驗證。
 
 ```zsh
-gh repo create parley --private --source=. --remote=origin --push && git push origin refs/tags/parley-ui-m{0..4} refs/tags/parley-ui-n{1..4}
+gh repo create parley --private --source=. --remote=origin --push && git push origin refs/tags/parley-ui-m{0..4} refs/tags/parley-ui-n{1..5}
 ```

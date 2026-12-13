@@ -410,11 +410,13 @@ struct Plate:View {
     try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
     let shots: [Shot]
     switch CommandLine.arguments.dropFirst().first {
+    case "--pair": shots=[.helpers,.helperResult,.settings,.settingsTail]
+    case "--pair-large": shots=[.helpers,.helperResult,.settings]
     case "--helpers": shots=[.helpers,.helperReview,.helperOffline,.helperResult,.plan,.empty,.debate]
-    case "--helpers-large": shots=[.helpers,.plan,.debate]
+    case "--helpers-large": shots=[.helpers,.helperResult,.plan,.debate]
     case "--novice": shots=Shot.novice
     case "--settings": shots=[.settings,.settingsTail,.plan]
-    case "--reading": shots=[.settings,.plan,.rooms,.review,.debate,.helpers]
+    case "--reading": shots=[.settings,.plan,.rooms,.review,.debate,.helpers,.helperResult]
     case "--targets": shots=[.rooms,.review,.local]
     case nil: shots=Shot.allCases
     default: throw CocoaError(.fileReadInvalidFileName)

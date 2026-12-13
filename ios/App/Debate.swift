@@ -13,7 +13,6 @@ struct Board: View {
       VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .top, spacing: 8) {
           Button {
-            ui.filter = ""
             if let head = heads.last { d.jump(head.eventID) } else { ui.expanded.toggle() }
           } label: {
             VStack(alignment: .leading, spacing: 6) {
@@ -38,7 +37,6 @@ struct Board: View {
           if let prior = head.replaced.first {
             let before = d.rows.first { $0.eventID == prior }
             Button {
-              ui.filter = ""
               d.jump(prior)
             } label: {
               HStack(spacing: 7) {
@@ -52,7 +50,6 @@ struct Board: View {
         if let first = issues.first {
           Divider()
           Button {
-            ui.filter = ""
             d.jump(first.eventID)
           } label: {
             HStack(spacing: 7) {
@@ -75,7 +72,6 @@ struct Board: View {
           ForEach(heads + Array(issues), id: \.eventID) { row in
             Button {
               ui.expanded = false
-              ui.filter = ""
               d.jump(row.eventID)
             } label: {
               Text("\(row.mask ? "本機 · ":"")\(row.author)：\(row.text)").font(TypeScale.small).rowHit()
@@ -131,6 +127,28 @@ struct Entry: View {
     }
     return ids.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
   }
+  // A matching answer is another point of view, not a challenge or a vote.
+  var comparison: (String, Object)? {
+    guard row.status == "answer", row.mask, row.str("source") == "model" else { return nil }
+    let asks = d.rows.filter {
+      $0.roomKey == row.roomKey && $0.status == "ask" && $0.mask && $0.str("source") == "owner"
+        && $0.text.hasPrefix("助手：")
+    }
+    guard let mine = asks.first(where: { $0.eventID == row.str("parent") }),
+      mine.related.allSatisfy({ id in d.rows.contains { $0.eventID == id && $0.roomKey == row.roomKey } })
+    else { return nil }
+    let topic = mine.text.drop { !$0.isNewline }
+    guard topic.hasPrefix("\n請獨立審查這個問題：") else { return nil }
+    var titles = [String: String]()
+    for ask in asks where ask.related == mine.related && ask.text.drop(while: { !$0.isNewline }) == topic {
+      titles[ask.eventID] = String(ask.text.prefix { !$0.isNewline })
+    }
+    for answer in d.rows.reversed() where answer.roomKey == row.roomKey && answer.status == "answer" && answer.mask {
+      guard let title = titles[answer.str("parent")], answer.str("source") == "model" else { continue }
+      if answer.author != row.author || title != titles[row.str("parent")] { return (title, answer) }
+    }
+    return nil
+  }
   var tag: String {
     if row.status == "answer"
       && links.contains(where: { id in d.rows.contains { $0.eventID == id && $0.status == "answer" } })
@@ -152,7 +170,7 @@ struct Entry: View {
       if !own {
         Image(systemName: symbol).font(TypeScale.small.bold()).foregroundStyle(color).accessibilityHidden(true)
       }
-      Text(row.author).font(TypeScale.small.weight(.semibold)).foregroundStyle(color)
+      Text(row.author).font(TypeScale.small.weight(.semibold)).foregroundStyle(color).layoutPriority(row.mask ? 1 : 0)
       Text(tag).font(TypeScale.caption.bold())
         .foregroundStyle(
           ["dissent", "conflict"].contains(row.status) ? t.concern : row.status == "current" ? t.verdict : t.quiet)
@@ -210,13 +228,16 @@ struct Entry: View {
           title: row.replaced.contains(id) ? "取代" : row.status == "dissent" ? "反駁" : "回應",
           target: d.rows.first { $0.eventID == id }
         ) {
-          ui.filter = ""
           d.jump(id)
         }
       }
       Text(verbatim: row.text).font(["current", "conflict"].contains(row.status) ? TypeScale.key : TypeScale.body)
         .foregroundStyle(row.status == "history" ? t.quiet : t.ink).lineSpacing(3).textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true).padding(.bottom, 6)
+      if let (role, peer) = comparison {
+        let label = role.count > 22 ? String(role.prefix(22)) + "…" : role
+        Quotation(title: "同題最近另一答 · \(label) ·", target: peer) { d.jump(peer.eventID) }
+      }
       if row.mask && !row.helper {
         Label(["ask", "answer"].contains(row.status) ? "紀錄不再轉送" : "只留本機", systemImage: "lock.fill").font(
           TypeScale.caption
@@ -372,6 +393,7 @@ struct DemoTimeline: View {
             }.scrollDismissesKeyboard(.interactively)
               .searchable(text: $ui.filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "找原句或作者")
           }.safeAreaInset(edge: .bottom, spacing: 0) { Composer(d: d, ui: ui) }
+            // One place to clear a stale filter before any source or result jump.
             .task(id: d.jumpID) {
               guard let target = d.focus else { return }
               let request = d.jumpID

@@ -6,16 +6,11 @@ import UniformTypeIdentifiers
   @Published var path = [Room]()
   @Published var settings = false
   @Published var importing = false
-  @Published var create = false
+  struct RoomDraft { var project = "", name = "", open = false }
+  @Published var newRoom = RoomDraft()
   struct Helper { var name = "", task = "", open = false }
   @Published var helper = Helper()
-  func startRoom(_ d: Desk) {
-    project = d.book.room.title
-    room = ""
-    create = true
-  }
-  @Published var project = ""
-  @Published var room = ""
+  func startRoom(_ d: Desk) { newRoom = RoomDraft(project: d.book.room.title, open: true) }
   @Published var search = ""
   @Published var filter = ""
   @Published var expanded = false
@@ -35,8 +30,7 @@ import UniformTypeIdentifiers
   func clear() {
     tab = 0
     path = []
-    project = ""
-    room = ""
+    newRoom = RoomDraft()
     search = ""
     filter = ""
     expanded = false
@@ -59,9 +53,8 @@ import UniformTypeIdentifiers
       d.message = "目前只留本機。請先收錄草稿，或選擇非書籤類別後自行關閉「只留本機」，再更新可分享的決定。"
       return
     }
-    d.replyIDs = []
-    d.old = []
-    if kind == "decision" { d.old = row.decisions(in: d.rows) } else { d.replyIDs = [row.eventID] }
+    d.replyIDs = kind == "decision" ? [] : [row.eventID]
+    d.old = kind == "decision" ? row.decisions(in: d.rows) : []
     d.kind = kind
     d.local = row.mask || d.local && kind != "decision"
     edit = UUID()
@@ -81,10 +74,14 @@ import UniformTypeIdentifiers
     private var t: Tones { Tones(scheme) }
     @ToolbarContentBuilder private func tools(create: Bool = false, room: Bool = false) -> some ToolbarContent {
       ToolbarItemGroup(placement: .topBarTrailing) {
-        if create {
-          Button("新增房間", systemImage: "plus") { ui.startRoom(d) }.accessibilityLabel("新增專案或房間")
+        if create { Button("新增專案或房間", systemImage: "plus") { ui.startRoom(d) } }
+        if room {
+          Menu("＋助手") {
+            Button("自訂助手") { ui.helper = .init(open: true) }
+            Button("時程風險範本") { ui.helper = .init(name: "小點", task: "找出時程風險", open: true) }
+            Button("測試覆蓋範本") { ui.helper = .init(name: "小林", task: "檢查測試覆蓋率", open: true) }
+          }.disabled(d.sending || d.loading)
         }
-        if room { Button("＋助手") { ui.helper = .init(open: true) }.disabled(d.sending || d.loading) }
         Menu("檔案", systemImage: "ellipsis.circle") {
           Button("預覽匯出「\(d.book.room.name)」", systemImage: "square.and.arrow.up") {
             d.prepare("export")
@@ -138,17 +135,17 @@ import UniformTypeIdentifiers
         } message: {
           Text("這是本機角色，不是帳號。名稱、任務和題目會一起預覽，確認後才送給你選的模型。")
         }
-        .alert("新增房間", isPresented: $ui.create) {
-          TextField("專案名稱", text: $ui.project)
-          TextField("房間名稱", text: $ui.room)
+        .alert("新增房間", isPresented: $ui.newRoom.open) {
+          TextField("專案名稱", text: $ui.newRoom.project)
+          TextField("房間名稱", text: $ui.newRoom.name)
           Button("建立") {
-            let id = d.rooms.first { $0.title == ui.project }?.project ?? UUID().uuidString
-            ui.visit(d, Room(project: id, title: ui.project, id: UUID().uuidString, name: ui.room))
+            let id = d.rooms.first { $0.title == ui.newRoom.project }?.project ?? UUID().uuidString
+            ui.visit(d, Room(project: id, title: ui.newRoom.project, id: UUID().uuidString, name: ui.newRoom.name))
           }.disabled(
-            [ui.project, ui.room].contains {
+            [ui.newRoom.project, ui.newRoom.name].contains {
               $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || $0.count > 80
             }
-              || d.rooms.contains { $0.title == ui.project && $0.name == ui.room })
+              || d.rooms.contains { $0.title == ui.newRoom.project && $0.name == ui.newRoom.name })
           Button("取消", role: .cancel) {}
         }
         .alert("刪除這句原文？", isPresented: present($ui.deleting), presenting: ui.deleting) { id in

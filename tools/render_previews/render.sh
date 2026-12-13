@@ -13,4 +13,6 @@ if [[ "$#" == 0 || "$1" == "--settings" ]]; then
   .build/parley-render --reading
 elif [[ "$1" == "--helpers" ]]; then
   .build/parley-render --helpers-large --reading
+elif [[ "$1" == "--pair" ]]; then
+  .build/parley-render --pair-large --reading
 fi

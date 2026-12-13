@@ -131,9 +131,7 @@ struct ReviewControls: View {
     VStack(spacing: 6) {
       if p.disconnected(at: now) {
         if p.query["helper"] == nil { MainAction("改看本機原句") { d.lookBack(p) } }
-        Button {
-          d.preview = nil
-        } label: {
+        Button(action: { d.preview = nil }) {
           Text("關閉").iconHit("關閉").foregroundStyle(t.action)
         }.buttonStyle(.plain)
       } else if p.local {
@@ -208,22 +206,19 @@ struct SettingsIndex: View {
       Image(systemName: "chevron.up.chevron.down").font(TypeScale.caption).foregroundStyle(t.action)
     }.rowHit().padding(.vertical, 5).padding(.horizontal, 15).paper(t.card)
   }
-  @ViewBuilder func policies(_ pages: [Policy]) -> some View {
-    ForEach(pages) { page in
-      if page != pages.first { Divider().padding(.leading, 48) }
-      route(page.rawValue, symbol(page)) {
-        ScrollView { PolicyBody(page: page) }.background(t.card)
-          .navigationTitle(page.rawValue)
-          #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-          #endif
+  @ViewBuilder func policies(_ pages: [(Policy, String)]) -> some View {
+    ForEach(pages, id: \.0) { page, icon in
+      if page != pages.first?.0 { Divider().padding(.leading, 48) }
+      route(page.rawValue, icon) {
+        ScrollView { PolicyBody(page: page) }.background(t.card).navigationTitle(page.rawValue)
       }
     }
   }
   @ViewBuilder func route<V: View>(_ title: String, _ icon: String, @ViewBuilder next: () -> V) -> some View {
     #if os(iOS)
-      NavigationLink(destination: next()) { PolicyRow(title: title, symbol: icon) }.buttonStyle(.plain)
-        .accessibilityLabel(title)
+      NavigationLink(destination: next().navigationBarTitleDisplayMode(.inline)) {
+        PolicyRow(title: title, symbol: icon)
+      }.buttonStyle(.plain).accessibilityLabel(title)
     #else
       PolicyRow(title: title, symbol: icon)
     #endif
@@ -249,13 +244,7 @@ struct SettingsIndex: View {
       }
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "連線")
-        route("個人閘道與限時憑證", "network") {
-          #if os(iOS)
-            Credentials()
-          #else
-            EmptyView()
-          #endif
-        }.paper(t.card)
+        route("個人閘道與限時憑證", "network") { Credentials() }.paper(t.card)
         Text("本機整理不需連線。每次換模型都要先預覽。").font(TypeScale.caption).foregroundStyle(t.quiet).padding(.horizontal, 4)
       }
       VStack(alignment: .leading, spacing: 8) {
@@ -263,17 +252,19 @@ struct SettingsIndex: View {
         VStack(spacing: 0) {
           route("標準版與 Pro 構想", "square.stack.3d.up") {
             ScrollView { PlanNotes() }.background(t.canvas).navigationTitle("方案比較")
-              #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-              #endif
           }
           Divider().padding(.leading, 48)
-          policies([.estimate, .refund])
+          policies([(.estimate, "function"), (.refund, "creditcard")])
         }.paper(t.card)
       }
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "隱私、條款與聯絡")
-        VStack(spacing: 0) { policies([.privacy, .terms, .minors, .removal, .publisher]) }.paper(t.card)
+        VStack(spacing: 0) {
+          policies([
+            (.privacy, "hand.raised"), (.terms, "doc.text"), (.minors, "figure.2.and.child.holdinghands"),
+            (.removal, "key"), (.publisher, "envelope"),
+          ])
+        }.paper(t.card)
       }
       VStack(alignment: .leading, spacing: 7) {
         SectionLabel(name: "資料管理")
@@ -285,17 +276,6 @@ struct SettingsIndex: View {
         Text("保留防復活識別碼與非內容偏好。匯出、備份及遠端副本需另行處理。").font(TypeScale.caption).foregroundStyle(t.quiet)
       }
     }.padding(16)
-  }
-  func symbol(_ p: Policy) -> String {
-    switch p {
-    case .privacy: return "hand.raised"
-    case .terms: return "doc.text"
-    case .minors: return "figure.2.and.child.holdinghands"
-    case .estimate: return "function"
-    case .refund: return "creditcard"
-    case .removal: return "key"
-    case .publisher: return "envelope"
-    }
   }
 }
 
@@ -394,4 +374,6 @@ struct SettingsIndex: View {
       }
     }
   }
+#else
+  typealias Credentials = EmptyView
 #endif
