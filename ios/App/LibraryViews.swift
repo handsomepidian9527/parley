@@ -20,8 +20,12 @@ struct RoomIndex: View {
         } label: {
           VStack(alignment: .leading, spacing: 10) {
             HStack {
-              Label("上次開啟 · \(previous.room.title)", systemImage: "clock.arrow.circlepath")
-                .font(TypeScale.caption.weight(.semibold)).foregroundStyle(t.action)
+              let fresh = previous.events.isEmpty && d.rooms.count == 1
+              Label(
+                "\(fresh ? "從這裡開始" : "上次開啟") · \(previous.room.title)",
+                systemImage: fresh ? "arrow.right.circle" : "clock.arrow.circlepath"
+              )
+              .font(TypeScale.caption.weight(.semibold)).foregroundStyle(t.action)
               Spacer()
               Text(previous.date).font(TypeScale.caption).foregroundStyle(t.quiet)
             }
@@ -30,7 +34,7 @@ struct RoomIndex: View {
               Spacer()
               Image(systemName: "arrow.up.right").foregroundStyle(t.action).accessibilityHidden(true)
             }
-            Text(previous.events.isEmpty ? "寫下想法，或用三句範例試試" : previous.summary)
+            Text(previous.events.isEmpty ? "寫下第一個決定，或試看三句範例" : previous.summary)
               .font(TypeScale.body).lineLimit(2)
             if !previous.dissent.isEmpty {
               Label("\(previous.dissent.count) 則異議", systemImage: "bubble.left").font(TypeScale.caption.bold())

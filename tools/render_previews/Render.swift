@@ -6,11 +6,18 @@ import SwiftUI
 
 enum Shot: String, CaseIterable {
   case rooms, empty, sample, debate, decisions, inbox, review, settings, privacy
+  case first, found, disconnected, local
+  static let novice: [Shot] = [.first,.empty,.sample,.found,.disconnected,.local]
+  var demo: Bool { self == .sample || self == .found }
+  var sheet: Bool { [.review,.disconnected,.local].contains(self) }
   var title:String {
     switch self {
-    case .rooms:return "房間"
-    case .empty:return "新想法"
-    case .sample,.debate:return "發版時程"
+    case .first,.rooms:return "房間"
+    case .empty:return Room.first.name
+    case .sample,.found:return "三句範例"
+    case .debate:return "發版時程"
+    case .disconnected:return "送出前核對"
+    case .local:return "本機記憶"
     case .decisions:return "決策與異議"
     case .inbox:return "收件匣"
     case .review:return "送出前核對"
@@ -18,8 +25,8 @@ enum Shot: String, CaseIterable {
     case .privacy:return "隱私權政策"
     }
   }
-  var tab:Int? { [.rooms,.decisions,.inbox].firstIndex(of:self) }
-  var room:Bool { [.sample,.empty,.debate].contains(self) }
+  var tab:Int? { self == .first ? 0 : [.rooms,.decisions,.inbox].firstIndex(of:self) }
+  var room:Bool { [.empty,.debate].contains(self) }
 }
 
 @MainActor struct Fixture {
@@ -27,6 +34,15 @@ enum Shot: String, CaseIterable {
   let ui=HomeState()
   let p:Preview
   init(_ shot:Shot) throws {
+    if shot.demo || shot == .first || shot == .empty {
+      p=Preview(query:[:],proof:[:],estimate:0)
+      if shot.demo {
+        d.sample()
+        guard let demo=d.demo else { throw CocoaError(.coderInvalidValue) }
+        demo.found = shot == .found
+      }
+      return
+    }
     let release=Room(project:"build",title:"產品討論",id:"ship",name:"發版時程")
     let beta=Room(project:"build",title:"產品討論",id:"beta",name:"測試名單")
     let palette=Room(project:"build",title:"產品討論",id:"color",name:"新版配色")
@@ -45,6 +61,12 @@ enum Shot: String, CaseIterable {
     q["destination"]="anthropic"
     q["endpoint"]="https://gateway.example.invalid"
     q["refs"]=[answer]
+    if shot == .disconnected || shot == .local {
+      q["destination"]=shot == .local ? "local" : "anthropic"
+      q["endpoint"]=nil
+      q["question"]="哪一天上線？當時 B 反對哪個日期？"
+      q["refs"]=[String]()
+    }
     let preview=try b.call("preview",["query":q])
     p=Preview(query:q,proof:preview.obj("preview"),estimate:preview["tokens"] as? Int ?? 0)
     let ask=try b.add(q.str("question"),kind:"ask",refs:[answer])
@@ -59,7 +81,7 @@ enum Shot: String, CaseIterable {
     _=try b.add("也要涵蓋第一次開車的人。",kind:"dissent",author:"同伴 B",source:"model",refs:[visit])
     b.room=article
     _=try b.add("保留地圖範例，精簡技術細節",kind:"note")
-    b.room = shot == .empty ? notes:release
+    b.room = release
     d.rooms=rooms
     d.book=b
     var timeline=try b.call("view",["query":NSNull()]).list("timeline")
@@ -68,9 +90,6 @@ enum Shot: String, CaseIterable {
     }
     d.library=Dictionary(grouping:timeline,by:\.roomKey)
     d.rows=d.library[b.room.roomKey] ?? []
-    if shot == .sample {d.rows=Array(d.rows.prefix(3))}
-    if shot == .empty {d.rows=[]}
-    if shot == .sample {d.input="哪一句改過了？當時 B 為什麼反對？"}
     d.inbox=[Incoming(id:URL(fileURLWithPath:"fixture-1"),text:"發版時程要留一天給驗收，週五下午可能不夠。"),
              Incoming(id:URL(fileURLWithPath:"fixture-2"),text:"https://example.org/research"),
              Incoming(id:URL(fileURLWithPath:"fixture-3"),text:"新版配色也要在戶外測試一下。")]
@@ -88,17 +107,17 @@ struct Plate:View {
         Text(shot.title).font(TypeScale.body.bold())
         HStack(spacing:16){
           if shot.room || shot == .privacy{ Image(systemName:"chevron.left").font(.title3)}
-          if shot == .review { Text("取消") }
+          if shot.sheet { Text("取消") }
           Spacer()
-          if shot == .rooms { Image(systemName:"plus") }
-          if shot == .settings { Text("完成") }
-          else if shot != .review && shot != .privacy {
+          if shot.tab == 0 { Image(systemName:"plus") }
+          if shot == .settings || shot.demo { Text("完成") }
+          else if !shot.sheet && shot != .privacy {
             Image(systemName:"ellipsis.circle")
             Image(systemName:"gearshape")
           }
         }.foregroundStyle(t.action)
       }.frame(height:44)
-      if shot == .rooms{
+      if shot.tab == 0 {
         HStack{Image(systemName:"magnifyingglass");Text("搜尋房間、專案或決定");Spacer()}
           .font(TypeScale.body).foregroundStyle(t.quiet).padding(.horizontal,12).frame(height:40).paper(t.card,14)
       }
@@ -111,11 +130,11 @@ struct Plate:View {
         tabGlyph("決策與異議","checkmark.seal",tab==1)
         tabGlyph("收件匣","tray",tab==2).overlay(alignment:.topTrailing){
           Text("\(d.inbox.count)").font(TypeScale.compact.bold()).foregroundStyle(t.onAction).frame(width:19,height:19)
-            .background(t.action,in:Circle()).padding(.trailing,37)
+            .background(t.action,in:Circle()).padding(.trailing,37).opacity(d.inbox.isEmpty ? 0:1)
         }
       }.padding(.top,8).padding(.bottom,23).background(t.card)
     } else if shot.room { Composer(d:d,ui:ui).padding(.bottom,22) }
-    else if shot == .review {ReviewControls(d:d,p:f.p,now:Date()).padding(.bottom,22)}
+    else if shot.sheet {ReviewControls(d:d,p:f.p,now:Date()).padding(.bottom,22)}
   }
   func tabGlyph(_ label:String,_ icon:String,_ selected:Bool)->some View {
     VStack(spacing:5){Image(systemName:icon).font(.system(size:21));Text(label).font(TypeScale.compact)}
@@ -123,10 +142,12 @@ struct Plate:View {
   }
   @ViewBuilder var content:some View{
     switch shot{
-    case .rooms: RoomIndex(d:d,ui:ui)
+    case .rooms,.first: RoomIndex(d:d,ui:ui)
     case .decisions: Decisions(d:d,ui:ui)
-    case .empty: EmptyRoom(d:d).padding(.horizontal,16).padding(.top,54)
-    case .sample,.debate:
+    case .empty: EmptyRoom(d:d,ui:ui).padding(.horizontal,16).padding(.top,36)
+    case .sample,.found:
+      if let demo=d.demo { DemoTimeline(example:demo,found:demo.found,reveal:{}) }
+    case .debate:
       VStack(spacing:12){
         ForEach(d.rows.reversed(),id:\.eventID){row in Entry(d:d,ui:ui,row:row)}
       }.padding(.horizontal,16).padding(.vertical,8)
@@ -136,7 +157,7 @@ struct Plate:View {
         ForEach(d.inbox){item in Envelope(d:d,ui:ui,item:item)}
       }.padding(.horizontal,16)
     case .settings: SettingsIndex(clear:{},sending:false)
-    case .review: ReviewContent(p:f.p)
+    case .review,.disconnected,.local: ReviewContent(p:f.p)
     case .privacy: PolicyBody(page:.privacy).background(t.card)
     }
   }
@@ -342,7 +363,8 @@ struct Plate:View {
     }
     let directory=URL(fileURLWithPath:"docs/previews/main")
     try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-    for shot in Shot.allCases{
+    let shots=CommandLine.arguments.dropFirst().first=="--novice" ? Shot.novice : Shot.allCases
+    for shot in shots {
       let f=try Fixture(shot)
       for mode in [ColorScheme.light,.dark] {
         let url=directory.appending(path:"\(shot.rawValue)-\(mode == .light ? "light":"dark").png")

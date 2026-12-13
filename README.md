@@ -1,6 +1,6 @@
 # Parley v0.1
 
-**[先看一頁式決策與 27 張 PNG](docs/MORNING_REVIEW.md)**　[設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+**[先看一頁式決策與 35 張 PNG](docs/MORNING_REVIEW.md)**　[設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
 
 這是閉源、離線優先的原型，資料夾名是 `parly`。從一項決定找回當時的異議，再決定是否把某幾句交給模型。手機和選用的桌面互審之間沒有背景同步。
 
@@ -8,10 +8,10 @@
 
 在隔離的測試版 iPhone 或可用的 Simulator 容器上，請用合成資料：
 
-1. 房間 → 我的筆記／想法 →「用三句範例試試」。摘要應是「改成週一上線」，B 反對的是週五。點摘要的異議，再點引文，應定位並短暫標示「週五上線」，不是週一。返回「決策與異議」也能回到原句。
-2. 範例已附上問題。在「預覽」選「本機記憶」核對，回到「＋」清空測試草稿。點「更新決定」，輸入「改成週二下午」並點「收錄」。輸入「B 為什麼反對？」後再看本機記憶，無須網路。
+1. 房間 → 我的筆記／想法 →「試看三句範例」。點「找出 B 反對的原句」，應標示「週五上線」，不是週一。按「完成」回到原本的空房；沒有自動填字，房間與總覽都沒有示範紀錄。先前版本已儲存的紀錄不會被清走。
+2. 點「寫下第一個決定」，自行輸入「週一上線」並按「收錄」，回到決策與異議核對並點回房間。若原本已有草稿，按「繼續輸入」不應改變內容與類別。「更新決定」改成週二後，再用預覽的本機記憶查看兩句。
 3. 從系統分別分享文字與網址。回 App 開收件匣，核對建議、選房再收錄；可用無敏感內容的主動貼上測試。網址只當私人書籤，開啟前需顯示 HTTPS 網域，拒絕其他協定及含帳密的網址。
-4. 從可分享的原句選「引用這句提問」，先輸入問題，再選 OpenAI 或 Anthropic 預覽。檢查內容、預留金額及接收方，按取消。未設定閘道時不能送出。等日後另行配置測試閘道，才從模型回覆點「請另一家挑戰」核對第二次預覽。
+4. 從可分享的原句選「引用這句提問」，先輸入問題，再選 OpenAI 或 Anthropic 預覽。未設定或手機憑證過期時，點「改看本機原句」；不得送出，所得是本機紀錄，不是新模型回答。若已連接測試閘道，核對內容、預留金額及接收方後按取消。等日後另行配置測試閘道，才從模型回覆點「請另一家挑戰」核對第二次預覽。
 5. 預覽匯出 Markdown 後，在另一個測試容器匯入。外來原句不能自動定案或外送。刪掉一筆再匯入舊檔，該筆不應復活。整庫清除只在可拋棄測試容器驗證，先測取消，再測二次確認。備份、匯出與遠端副本不會一併刪除。
 
 這些是**待人工操作**的步驟。測試程式已離線跑過，沒有啟動 Simulator UI 或接觸實機。
@@ -27,7 +27,7 @@ cd "$HOME/Desktop/parly"
 
 - `scripts/verify_m0.sh` 包含 Rust、治理、Swift 橋接／流程／合成 Desk 操作、XCFramework、XcodeGen 與 arm64 Simulator 乾淨編譯。合成工作區及待收件測試均在 `.build/` 內，不讀個人帳號或手機資料。
 - `Verification project:` 指向 `.build/simulator.XXXXXX/`。App 在該目錄的 `DerivedData/Build/Products/Debug-iphonesimulator/Parley.app`。`Xcode log:` 指向 `.build/logs/simulator-時間-程序編號.log`。不覆蓋原本的裝置架構或 Xcode 專案簽章選項。`scripts/check_budget.sh` 檢查格式、雙軌行數、依賴方向及完整 Cargo metadata 授權，通過才更新 `THIRD_PARTY_LICENSES.md`。
-- `bash tools/render_previews/render.sh` 重算 18 張主版圖；`bash tools/render_previews/render.sh --variants` 接著複製兩張 A 並畫四張 B／C。兩者會更新對應的版本庫圖片，時間與到期資訊會隨執行改變。需要保留原圖請在另份工作副本執行。圖檔來自 macOS SwiftUI ImageRenderer，共用主版內容；原生導航、系統貼上、輸入與部分折疊細節不等同 iOS 執行結果。
+- `bash tools/render_previews/render.sh` 重算 26 張主版圖，附加 `--novice` 只更新 12 張入門圖；`bash tools/render_previews/render.sh --variants` 接著複製兩張 A 並畫四張 B／C。兩者會更新對應的版本庫圖片，時間與到期資訊會隨執行改變。需要保留原圖請在另份工作副本執行。圖檔來自 macOS SwiftUI ImageRenderer，共用主版內容；原生導航、系統貼上、輸入與部分折疊細節不等同 iOS 執行結果。
 
 ## 人工驗收 A：iPhone 與分享面板
 

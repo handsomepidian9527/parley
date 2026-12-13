@@ -221,16 +221,117 @@ struct Entry: View {
   }
 }
 
-struct EmptyRoom: View {
-  @ObservedObject var d: Desk
-  var body: some View {
-    VStack(spacing: 12) {
-      Blank(symbol: "bubble.left.and.bubble.right", title: "第一句，想留下什麼？", detail: "先記下一句決定，再聽聽不同意見。\n收錄不會把內容送給模型。")
-      MainAction("用三句範例試試", disabled: !d.input.isEmpty, action: d.sample)
-      Text("範例會加入這間房，可逐句刪除。").font(TypeScale.caption).multilineTextAlignment(.center)
-    }.padding(.horizontal, 20)
+// The same two speech turns as the original icon, without repeating the app tile.
+struct Counterpoint: Shape {
+  func path(in r: CGRect) -> Path {
+    let scale = min(r.width, r.height) / 1024
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+      CGPoint(x: r.minX + scale * x, y: r.minY + scale * y)
+    }
+    var p = Path()
+    p.move(to: point(181, 558))
+    p.addCurve(to: point(745, 273), control1: point(138, 231), control2: point(503, 53))
+    p.addCurve(to: point(592, 430), control1: point(707, 366), control2: point(661, 405))
+    p.addLine(to: point(404, 502))
+    p.addCurve(to: point(186, 738), control1: point(310, 539), control2: point(262, 678))
+    p.addQuadCurve(to: point(174, 719), control: point(164, 751))
+    p.addQuadCurve(to: point(181, 558), control: point(194, 629))
+    p.closeSubpath()
+    return p
   }
 }
+struct EmptyRoom: View {
+  @Environment(\.tones) var t
+  @ObservedObject var d: Desk
+  @ObservedObject var ui: HomeState
+  var body: some View {
+    VStack(spacing: 12) {
+      ZStack {
+        Counterpoint().fill(t.action)
+        Counterpoint().fill(t.verdict).rotationEffect(.degrees(180))
+      }.frame(width: 68, height: 68).accessibilityHidden(true)
+      Text("第一句，想留下什麼？").font(TypeScale.title).accessibilityAddTraits(.isHeader)
+      Text("先寫下想法，按「收錄」才會儲存。\n不會自動傳給模型。")
+        .font(TypeScale.small).foregroundStyle(t.quiet).multilineTextAlignment(.center).lineSpacing(4)
+      MainAction(ui.canBegin(d) ? "寫下第一個決定" : "繼續輸入", disabled: d.loading || d.sending) {
+        ui.firstDecision(d)
+      }.padding(.top, 14)
+      Button(action: d.sample) {
+        Label("試看三句範例", systemImage: "play.circle").font(TypeScale.body.bold())
+          .foregroundStyle(t.action).frame(minHeight: 44).contentShape(Rectangle())
+      }.buttonStyle(.plain).disabled(d.loading || d.sending)
+      Text("範例只在本機顯示，不會加入房間。").font(TypeScale.caption).foregroundStyle(t.quiet)
+        .multilineTextAlignment(.center)
+    }.padding(.horizontal, 16)
+  }
+}
+
+struct DemoTimeline: View {
+  @Environment(\.tones) var t
+  @AccessibilityFocusState private var focused: String?
+  let example: Walkthrough
+  var found: Bool
+  let reveal: () -> Void
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Label("只在本機試看，不會加入房間", systemImage: "lock").font(TypeScale.caption).foregroundStyle(t.quiet)
+      Text("B 當時反對的是哪一天？").font(TypeScale.key).accessibilityAddTraits(.isHeader)
+      ForEach(example.rows.reversed(), id: \.eventID) { row in
+        let source = row.eventID == example.original
+        let marked = source && found
+        VStack(alignment: .leading, spacing: 7) {
+          HStack {
+            Text(row.author).font(TypeScale.small.bold()).foregroundStyle(row.status == "dissent" ? t.partner : t.ink)
+            Spacer()
+            Text(labels[row.status] ?? "").font(TypeScale.caption.bold()).foregroundStyle(
+              row.status == "current" ? t.verdict : row.status == "dissent" ? t.concern : t.quiet)
+          }
+          if !source {
+            Quotation(
+              title: row.status == "dissent" ? "反駁" : "取代",
+              target: example.rows.first { $0.eventID == example.original }, action: reveal)
+          }
+          Text(row.text).font(row.status == "current" ? TypeScale.key : TypeScale.body)
+          if marked {
+            Label("這才是當時反對的原句。", systemImage: "arrow.turn.up.left")
+              .font(TypeScale.caption.bold()).foregroundStyle(t.action)
+          }
+        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).paper(marked ? t.wash : t.card)
+          .overlay(RoundedRectangle(cornerRadius: 18).stroke(marked ? t.action : Color.clear, lineWidth: 2))
+          #if os(iOS)
+            .accessibilityElement(children: .contain).accessibilityFocused($focused, equals: row.eventID).id(
+              row.eventID)
+          #endif
+      }
+      MainAction(found ? "再次定位原句" : "找出 B 反對的原句", action: reveal)
+    }.padding(16)
+      .onChange(of: found) { _, value in if value { focused = example.original } }
+  }
+}
+
+#if os(iOS)
+  struct DemoPanel: View {
+    @Environment(\.dismiss) var dismiss
+    @Environment(\.tones) var t
+    @Environment(\.accessibilityReduceMotion) var reduce
+    @ObservedObject var example: Walkthrough
+    var body: some View {
+      NavigationStack {
+        ScrollViewReader { proxy in
+          ScrollView {
+            DemoTimeline(example: example, found: example.found) {
+              example.found = true
+              withAnimation(reduce ? nil : .easeInOut(duration: 0.25)) {
+                proxy.scrollTo(example.original, anchor: .center)
+              }
+            }
+          }.background(t.canvas)
+        }.navigationTitle("三句範例").navigationBarTitleDisplayMode(.inline)
+          .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+      }
+    }
+  }
+#endif
 
 #if os(iOS)
   struct CanvasRoom: View {
@@ -253,7 +354,7 @@ struct EmptyRoom: View {
               if inline { Board(d: d, ui: ui) }
               LazyVStack(alignment: .leading, spacing: 12) {
                 if d.rows.isEmpty {
-                  EmptyRoom(d: d).padding(.top, 36)
+                  EmptyRoom(d: d, ui: ui).padding(.top, 36)
                 } else if matches.isEmpty {
                   Blank(symbol: "magnifyingglass", title: "沒找到原句", detail: "清除搜尋，或改用作者名稱。")
                 }

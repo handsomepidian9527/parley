@@ -38,6 +38,14 @@ import UniformTypeIdentifiers
     link = nil
     discard = nil
   }
+  func canBegin(_ d: Desk) -> Bool {
+    d.input.isEmpty && d.kind == "note" && d.replyIDs.isEmpty && d.old.isEmpty
+  }
+  func firstDecision(_ d: Desk) {
+    guard d.rows.isEmpty, !d.sending, !d.loading else { return }
+    if canBegin(d) { d.kind = "decision" }
+    edit = UUID()
+  }
   func reply(_ d: Desk, _ row: Object, _ kind: String) {
     if kind == "decision" && d.local && !row.mask {
       d.message = "目前只留本機。請先收錄草稿，或選擇非書籤類別後自行關閉「只留本機」，再更新可分享的決定。"
@@ -117,6 +125,7 @@ import UniformTypeIdentifiers
         .onChange(of: phase) { _, next in if next == .active { d.refresh() } }
         .onChange(of: d.wipeID) { _, _ in ui.clear() }
         .sheet(isPresented: $ui.settings) { Settings(d: d).typePage(t) }
+        .sheet(item: $d.demo) { example in DemoPanel(example: example).typePage(t) }
         .sheet(item: $d.preview) { p in Review(d: d, p: p).typePage(t) }
         .fileImporter(isPresented: $ui.importing, allowedContentTypes: [Pack.markdown, .plainText]) { result in
           d.attempt { d.loadPack(try result.get()) }

@@ -7,6 +7,17 @@ import Foundation
     let d = Desk(folder: folder)
     let ui = HomeState()
     d.sample()
+    precondition(d.input.isEmpty && d.library.isEmpty && d.rows.isEmpty && d.demo?.rows.count == 3)
+    precondition(d.demo?.rows.allSatisfy(\.mask) == true && d.demo?.original == d.demo?.rows.first?.eventID)
+    d.demo = nil
+    ui.firstDecision(d)
+    d.input = "週五上線"
+    d.save()
+    precondition(d.here.heads.count == 1 && d.overview.first?.summary == "週五上線")
+    var n = d.book
+    _ = try n.add("週五太趕", kind: "dissent", refs: [d.rows[0].eventID])
+    _ = try n.add("改成週一上線", kind: "decision", old: [d.rows[0].eventID])
+    try d.commit(n)
     precondition(d.rows.map(\.status) == ["history", "dissent", "current"])
     let first = d.rows[0]
     let dissent = d.rows[1]
@@ -37,6 +48,12 @@ import Foundation
     d.save()
     precondition(d.here.heads.count == 1 && d.here.heads.first?.replaced == [current.eventID])
     d.input = "本輪交接"
+    d.prepare("openai", only: true)
+    for _ in 0..<100 where d.loading { try await Task.sleep(for: .milliseconds(20)) }
+    guard let p = d.preview, p.disconnected(at: .now), !p.canRemoveContext else { throw Trouble(code: "offline") }
+    d.lookBack(p)
+    for _ in 0..<100 where d.loading { try await Task.sleep(for: .milliseconds(20)) }
+    precondition(d.preview?.local == true && d.preview?.rows.isEmpty == false && d.input == "本輪交接")
     d.prepare("local", refs: [first.eventID], only: true)
     for _ in 0..<100 where d.loading { try await Task.sleep(for: .milliseconds(20)) }
     precondition(d.preview?.rows.isEmpty == true && d.preview?.local == true)
@@ -69,6 +86,6 @@ import Foundation
     let cleared = Desk(folder: folder)
     precondition(
       cleared.library.isEmpty && cleared.rooms == [.first] && cleared.inbox.isEmpty && restored.message == nil)
-    print("Desk: 19 checks (isolated fixture; no Keychain, App Group, provider or simulator)")
+    print("Desk: 23 checks (isolated fixture; no Keychain, App Group, provider or simulator)")
   }
 }

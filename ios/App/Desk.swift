@@ -16,10 +16,31 @@ struct Pack: FileDocument {
 struct Preview: Identifiable {
   let id = UUID()
   var scope: UUID? = nil
+  var gatewayUntil: Date? = nil
   let query: Object, proof: Object, estimate: Int
 
   var payload: Object { proof.obj("payload") }
   var destination: String { query.str("destination") }
+}
+// Private in-memory example. It cannot call a real Desk or write to a vault.
+final class Walkthrough: ObservableObject, Identifiable {
+  @Published var found = false
+  let id = UUID()
+  let rows: [Object]
+  let original: String
+  init() throws {
+    var n = Notebook(room: Room(project: "demo", title: "範例", id: "demo", name: "發版時程"))
+    let first = try n.add("週五上線", kind: "decision", author: "我（範例）", local: true)
+    _ = try n.add(
+      "週五太趕，驗收剩半天。", kind: "dissent", author: "同伴 B（範例）", source: "model",
+      refs: [first], local: true)
+    _ = try n.add("改成週一上線", kind: "decision", author: "我（範例）", old: [first], local: true)
+    rows = try n.call("view").list("timeline")
+    guard let source = rows.first(where: { $0.status == "dissent" })?.related.first,
+      source == first, rows.contains(where: { $0.eventID == source && $0.status == "history" })
+    else { throw Trouble(code: "invalid_state") }
+    original = source
+  }
 }
 @MainActor final class Desk: ObservableObject {
   @Published var rooms = [Room.first]
@@ -48,6 +69,7 @@ struct Preview: Identifiable {
   @Published var message: String?
   @Published var focus: String?
   @Published var preview: Preview?
+  @Published var demo: Walkthrough?
   @Published var pack: Pack?
   @Published var exporting = false
   @Published var sending = false
@@ -269,15 +291,8 @@ struct Preview: Identifiable {
     }
   }
   func sample() {
-    guard input.isEmpty, rows.isEmpty else { return }
-    attempt {
-      var n = book
-      let a = try n.add("週五上線", kind: "decision")
-      _ = try n.add("週五太趕，驗收剩半天。", kind: "dissent", author: "同伴 B（範例）", source: "model", refs: [a])
-      _ = try n.add("改成週一上線", kind: "decision", old: [a])
-      try commit(n)
-      input = "哪一句改過了？當時 B 為什麼反對？"
-    }
+    guard rows.isEmpty, !loading, !sending else { return }
+    attempt { demo = try Walkthrough() }
   }
   func remove(_ id: String?, confirmedWipe: Bool = false) {
     guard !sending, id != nil || confirmedWipe else { return }
@@ -298,6 +313,7 @@ struct Preview: Identifiable {
         reset()
         work = false
         draftStack.removeAll()
+        demo = nil
         request = UUID()
         loading = false
         delay = nil
@@ -400,16 +416,29 @@ struct Preview: Identifiable {
         else { return }
         self.attempt {
           let value = try result.get()
-          self.preview = Preview(
+          var result = Preview(
             scope: active.draft, query: q, proof: value.obj("preview"), estimate: value["tokens"] as? Int ?? 0)
+          #if os(iOS)
+            if result.network && !result.host.isEmpty {
+              let access = Access.load()
+              result.gatewayUntil = access?.base == q.str("endpoint") ? access?.until : .distantPast
+            }
+          #endif
+          self.preview = result
         }
       }
     }
   }
+  private func active(_ p: Preview) -> Bool {
+    p.id == preview?.id && p.scope == generation && p.query.str("project") == book.room.project
+      && p.query.str("room") == book.room.id && p.query.str("topic") == (book.room.topic ?? "main") && !sending
+  }
+  func lookBack(_ p: Preview) {
+    guard active(p), p.disconnected(at: Date()) else { return }
+    prepare("local", refs: p.query["refs"] as? [String] ?? [], question: p.question)
+  }
   func confirm(_ p: Preview) async {
-    guard p.id == preview?.id, p.scope == generation, p.query.str("project") == book.room.project,
-      p.query.str("room") == book.room.id, !sending
-    else { return }
+    guard active(p), !p.disconnected(at: Date()), p.issue == nil else { return }
     preview = nil
     do {
       let proof = try book.call(

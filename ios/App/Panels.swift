@@ -8,6 +8,12 @@ extension Preview {
   var question: String { query.str("question") }
   var host: String { web(query.str("endpoint"))?.host(percentEncoded: true) ?? "" }
   var expires: Date { Date(timeIntervalSince1970: (proof["expires"] as? NSNumber)?.doubleValue ?? 0) }
+  func disconnected(at now: Date) -> Bool {
+    network && (host.isEmpty || gatewayUntil.map { $0 <= now } == true)
+  }
+  var canRemoveContext: Bool {
+    network && (!rows.isEmpty || !(payload["missing"] as? [String] ?? []).isEmpty)
+  }
   var issue: String? {
     if !(payload["missing"] as? [String] ?? []).isEmpty { return "有原句遺失或不能分享，請先補齊或改成只送這句。" }
     if network && (privateLink(question) || rows.contains(where: { privateLink($0.text) })) { return "包含私人連結，不能送出。" }
@@ -18,13 +24,38 @@ extension Preview {
 struct ReviewContent: View {
   @Environment(\.tones) var t
   let p: Preview
+  var now = Date()
   func rank(_ row: Object) -> Int { row.str("why") == "explicit" ? 0 : row.status == "dissent" ? 1 : 2 }
   var body: some View {
+    if p.disconnected(at: now) {
+      VStack(alignment: .leading, spacing: 18) {
+        Label("尚未送出", systemImage: "lock.fill").font(TypeScale.small.bold()).foregroundStyle(t.verdict)
+        Text("目前無法連接 \(speaker(p.destination))").font(TypeScale.title).accessibilityAddTraits(.isHeader)
+        Text("還沒有可用的個人閘道，或憑證已過期。這次內容仍在手機，沒有交給模型。")
+          .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 8) {
+          Text("你的問題").font(TypeScale.caption.bold()).foregroundStyle(t.quiet)
+          Text(verbatim: p.question).fixedSize(horizontal: false, vertical: true)
+        }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
+        Label("不用連線也能查看房間裡的原句，不會產生新回答。", systemImage: "text.quote")
+          .font(TypeScale.small).foregroundStyle(t.ink)
+        Text("需要模型時，到「設定」→「個人閘道與限時憑證」，設定好再重新預覽。")
+          .font(TypeScale.caption).foregroundStyle(t.quiet)
+      }.padding(20)
+    } else {
+      detail
+    }
+  }
+  var detail: some View {
     VStack(alignment: .leading, spacing: 12) {
       VStack(alignment: .leading, spacing: 10) {
         Label(p.local ? "只在本機查看" : p.file ? "儲存到自選位置" : "即將分享給", systemImage: p.network ? "lock.shield" : "lock")
           .font(TypeScale.caption.bold()).foregroundStyle(t.action)
         Text(speaker(p.destination)).font(TypeScale.title)
+        if p.local {
+          Text("這些是房間裡的既有紀錄，沒有請模型產生新回答。")
+            .font(TypeScale.small).foregroundStyle(t.quiet)
+        }
         if p.network {
           Text(verbatim: p.query.str("endpoint").isEmpty ? "未連接閘道" : p.query.str("endpoint"))
             .font(TypeScale.small).foregroundStyle(t.quiet)
@@ -81,14 +112,22 @@ struct ReviewControls: View {
     let expired = p.expires <= now
     let blocked = expired || p.issue != nil || d.sending
     VStack(spacing: 6) {
-      if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.concern) }
-      if p.local {
+      if p.disconnected(at: now) {
+        MainAction("改看本機原句") { d.lookBack(p) }
+        Button {
+          d.preview = nil
+        } label: {
+          Text("關閉").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).foregroundStyle(t.action)
+        }.buttonStyle(.plain)
+      } else if p.local {
+        if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.concern) }
         MainAction("完成") { d.preview = nil }
       } else {
+        if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.concern) }
         Text(expired ? "預覽已過期。請取消後重新核對。" : "5 分鐘內有效 · \(p.expires.formatted(.dateTime.hour().minute().second())) 到期")
           .font(TypeScale.caption).foregroundStyle(t.quiet)
         MainAction(p.file ? "確認後選擇檔案位置" : "確認送出", disabled: blocked) { Task { await d.confirm(p) } }
-        if p.network && (!p.rows.isEmpty || p.issue != nil) {
+        if p.canRemoveContext {
           Button {
             d.prepare(p.destination, question: p.question, only: true)
           } label: {
@@ -182,12 +221,12 @@ struct SettingsIndex: View {
     let p: Preview
     var body: some View {
       NavigationStack {
-        ScrollView { ReviewContent(p: p) }.background(t.canvas)
-          .safeAreaInset(edge: .bottom) {
-            TimelineView(.periodic(from: .now, by: 1)) { context in ReviewControls(d: d, p: p, now: context.date) }
-          }
-          .navigationTitle(p.local ? "本機記憶" : p.file ? "匯出前核對" : "送出前核對").navigationBarTitleDisplayMode(.inline)
-          .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { d.preview = nil } } }
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+          ScrollView { ReviewContent(p: p, now: context.date) }.background(t.canvas)
+            .safeAreaInset(edge: .bottom) { ReviewControls(d: d, p: p, now: context.date) }
+        }
+        .navigationTitle(p.local ? "本機記憶" : p.file ? "匯出前核對" : "送出前核對").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { d.preview = nil } } }
       }
     }
   }
