@@ -363,7 +363,13 @@ struct Plate:View {
     }
     let directory=URL(fileURLWithPath:"docs/previews/main")
     try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
-    let shots=CommandLine.arguments.dropFirst().first=="--novice" ? Shot.novice : Shot.allCases
+    let shots: [Shot]
+    switch CommandLine.arguments.dropFirst().first {
+    case "--novice": shots=Shot.novice
+    case "--targets": shots=[.rooms,.review,.local]
+    case nil: shots=Shot.allCases
+    default: throw CocoaError(.fileReadInvalidFileName)
+    }
     for shot in shots {
       let f=try Fixture(shot)
       for mode in [ColorScheme.light,.dark] {

@@ -1,5 +1,28 @@
 import SwiftUI
 
+extension Overview {
+  var dissentCue: String? {
+    guard dissent.count == 1, let row = dissent.first, row.roomKey == id, row.str("visibility") == "share",
+      row.related.count == 1, row.str("parent").isEmpty, row.replaced.isEmpty,
+      let key = row.related.first, !key.isEmpty
+    else { return nil }
+    let matches = events.filter { $0.eventID == key }
+    guard matches.count == 1, let target = matches.first, target.roomKey == id, target.str("visibility") == "share",
+      let cue = target.decisionCue
+    else { return nil }
+    return "\(row.author) \(cue)"
+  }
+}
+
+extension Dictionary where Key == String, Value == Any {
+  var decisionCue: String? {
+    guard str("kind") == "decision", ["current", "conflict", "history"].contains(status),
+      !text.isEmpty, text.utf8.count <= 72, !text.contains(where: \.isNewline), !privateLink(text)
+    else { return nil }
+    return "針對「\(text)」"
+  }
+}
+
 struct RoomIndex: View {
   @Environment(\.tones) var t
   @ObservedObject var d: Desk
@@ -37,8 +60,9 @@ struct RoomIndex: View {
             Text(previous.events.isEmpty ? "寫下第一個決定，或試看三句範例" : previous.summary)
               .font(TypeScale.body).lineLimit(2)
             if !previous.dissent.isEmpty {
-              Label("\(previous.dissent.count) 則異議", systemImage: "bubble.left").font(TypeScale.caption.bold())
-                .foregroundStyle(t.quiet)
+              let note = previous.dissentCue.map { " · " + $0 } ?? ""
+              Label("\(previous.dissent.count) 則異議\(note)", systemImage: "bubble.left").font(TypeScale.caption.bold())
+                .foregroundStyle(t.quiet).lineLimit(2)
             }
           }.padding(18).paper(t.wash, 22)
         }.buttonStyle(.plain)
@@ -66,6 +90,9 @@ struct RoomIndex: View {
                   Text(verbatim: item.summary).font(TypeScale.small).foregroundStyle(
                     item.heads.count > 1 ? t.concern : t.quiet
                   ).lineLimit(2)
+                  if let cue = item.dissentCue {
+                    Text(verbatim: cue).font(TypeScale.caption.bold()).foregroundStyle(t.concern).lineLimit(2)
+                  }
                 }.rowHit().padding(16)
               }.buttonStyle(.plain)
             }

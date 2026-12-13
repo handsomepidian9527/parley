@@ -1,5 +1,12 @@
 驗證結果只寫實際執行過的結果；程式已寫但未實測的項目一律標明未驗證
 
+## [2026-12-14] 異議定位 N2｜在房間與核對頁分清「反對週五」和「現行週一」
+
+只新增顯示註記。房間清單僅在同一專案、房間、議題有唯一明確、雙方可分享的短決定時加註。核對面板只查該次 payload.quotes 內實際存在的 links；不補查資料庫、猜測缺失目標或改核准內容。三位審查員各比對房間、送出前核對及本機記憶的六張原圖與六張新版，無阻斷項。`bash tools/render_previews/render.sh --targets` 重畫上述六張。
+
+- `.build/target-probe.1ZWDBM/results.txt`：額外隔離案例 53 項（房間 17，local、openai 預覽、export 各 12），確認同名異房、跨議題、私密、缺項、多目標與重複 ID 的保守回退，以及核准物件序列化前後不變。沒有向任何服務送出。
+- `.build/logs/full-RxqsGA`：Rust 12/12、Python 5/5、Swift 4／10（含 14 組連結）／11／17／23，授權 46/46，非 UI 2300/2300，UI 2371/2500。隔離與既有專案分別用新 DerivedData 編譯，均 0 compiler warnings/errors（`.build/logs/simulator-20261213T172303-89812.log`、`.build/direct.ePA1u5/build.log`）。服務層各有 3 WARN／16 ERROR、3 WARN／17 ERROR。僅主機靜態視圖，沿用上一輪未驗項，未實測 Simulator 或真機。
+
 ## [2026-12-14] 入門修補 N1｜範例不落盤、未設定模型時看本機原句
 
 - 修補前以隔離資料重現：試用寫入三句並代填問題，按更新後該問題仍是決定草稿；無閘道預覽從 3 句改成 0 句後，「只送這句」仍重複出現。見 `.build/ux-probe.S8Wv4A/observed.txt`。

@@ -11,6 +11,18 @@ extension Preview {
   func disconnected(at now: Date) -> Bool {
     network && (host.isEmpty || gatewayUntil.map { $0 <= now } == true)
   }
+  // Resolve only the quoted packet. Missing or ambiguous links must not reveal a vault record.
+  func dissentCue(for id: String) -> String? {
+    guard !id.isEmpty, (payload["missing"] as? [String])?.isEmpty == true,
+      payload.roomKey == query.roomKey, payload.str("destination") == destination
+    else { return nil }
+    let sources = rows.filter { $0.eventID == id }
+    guard sources.count == 1, let row = sources.first, row.status == "dissent", row.str("kind") == "dissent",
+      let links = row["links"] as? [String], links.count == 1, let key = links.first, !key.isEmpty
+    else { return nil }
+    let targets = rows.filter { $0.eventID == key }
+    return targets.count == 1 ? targets.first?.decisionCue : nil
+  }
   var canRemoveContext: Bool {
     network && (!rows.isEmpty || !(payload["missing"] as? [String] ?? []).isEmpty)
   }
@@ -80,8 +92,10 @@ struct ReviewContent: View {
         VStack(alignment: .leading, spacing: 7) {
           HStack {
             Text(row.author).font(TypeScale.small.bold()).foregroundStyle(t.speaker(row).1)
-            Text(labels[row.status] ?? "紀錄").font(TypeScale.caption.bold()).foregroundStyle(
-              row.status == "dissent" ? t.concern : t.quiet)
+            let label = labels[row.status] ?? "紀錄"
+            let cue = row.status == "dissent" ? p.dissentCue(for: row.eventID) : nil
+            Text(verbatim: label + (cue.map { " · " + $0 } ?? "")).font(TypeScale.caption.bold())
+              .foregroundStyle(row.status == "dissent" ? t.concern : t.quiet)
             Spacer()
             if row.status != row.str("why") {
               Text(labels[row.str("why")] ?? "原句").font(TypeScale.caption).foregroundStyle(t.quiet)

@@ -35,5 +35,5 @@
 - [ ] 4–5 分鐘：選一個可拋棄的測試容器、安排 [iPhone 驗收](../README.md)。直接開 `ios/Parley.xcodeproj`，先試三句範例與跳回週五，再試放大字、鍵盤、系統貼上、分享與取消；不要在真資料上試清庫。簽章、實機及真實模型尚未驗證。
 
 ```zsh
-gh repo create parley --private --source=. --remote=origin --push && git push origin refs/tags/parley-ui-m{0..4} refs/tags/parley-ui-n1
+gh repo create parley --private --source=. --remote=origin --push && git push origin refs/tags/parley-ui-m{0..4} refs/tags/parley-ui-n{1..2}
 ```
