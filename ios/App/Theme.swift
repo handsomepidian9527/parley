@@ -11,12 +11,27 @@ enum TypeScale {
     static let title = Font.title2.bold(), key = Font.title3.bold(), body = Font.body
     static let small = Font.subheadline, caption = Font.footnote, compact = Font.caption
   #else
-    // Match the iPhone default point sizes in the native macOS image renderer.
-    static let title = Font.system(size: 22, weight: .bold), key = Font.system(size: 20, weight: .bold),
-      body = Font.system(size: 17)
-    static let small = Font.system(size: 15), caption = Font.system(size: 13), compact = Font.system(size: 12)
+    // Fixed approximations for the macOS renderer, not native iOS Dynamic Type measurements.
+    static let previewLarge = CommandLine.arguments.contains("--reading")
+    static let title = Font.system(size: previewLarge ? 24 : 22, weight: .bold)
+    static let key = Font.system(size: previewLarge ? 22 : 20, weight: .bold),
+      body = Font.system(size: previewLarge ? 19 : 17)
+    static let small = Font.system(size: previewLarge ? 17 : 15)
+    static let caption = Font.system(size: previewLarge ? 15 : 13), compact = Font.system(size: previewLarge ? 14 : 12)
   #endif
 }
+struct ReadingSize: ViewModifier {
+  static let key = "largerReadingText"
+  #if os(iOS)
+    @AppStorage(ReadingSize.key) private var larger = false
+  #else
+    var larger = TypeScale.previewLarge
+  #endif
+  func body(content: Content) -> some View {
+    content.dynamicTypeSize((larger ? DynamicTypeSize.xLarge : .xSmall)...)
+  }
+}
+
 struct Tones {
   let scheme: ColorScheme
   init(_ scheme: ColorScheme = .light) { self.scheme = scheme }
@@ -64,7 +79,7 @@ extension View {
   }
   func typePage(_ tones: Tones) -> some View {
     environment(\.tones, tones).tint(tones.action).foregroundStyle(tones.ink)
-      .font(TypeScale.body).background(tones.canvas)
+      .font(TypeScale.body).background(tones.canvas).modifier(ReadingSize())
   }
 }
 struct MainAction: View {

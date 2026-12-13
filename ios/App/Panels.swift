@@ -165,10 +165,58 @@ struct PolicyRow: View {
     }.rowHit().padding(.vertical, 5).padding(.horizontal, 15)
   }
 }
+struct PlanNotes: View {
+  @Environment(\.tones) var t
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Label("方案草案 · 目前沒有販售", systemImage: "info.circle").font(TypeScale.small.bold()).foregroundStyle(t.action)
+      VStack(alignment: .leading, spacing: 10) {
+        Text("標準版 · 免費").font(TypeScale.key).accessibilityAddTraits(.isHeader)
+        Text("本機收錄、搜尋、回看原句與異議、匯出和刪除。")
+        Text("閱讀字級、隱私保護與送出前核對，兩種方案都保留。").font(TypeScale.small).foregroundStyle(t.quiet)
+      }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
+      VStack(alignment: .leading, spacing: 10) {
+        Text("Pro · 規劃中").font(TypeScale.key).accessibilityAddTraits(.isHeader)
+        Text("考慮一次買斷 NT$290，尚未定價。").font(TypeScale.small.bold()).foregroundStyle(t.action)
+        Text("構想是把多間房的決定整理成簡報，對照不同輪次的意見，並重用自己的審查範本。這些功能尚未提供。")
+      }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
+      Text("模型費用另計").font(TypeScale.body.bold()).accessibilityAddTraits(.isHeader)
+      Text("兩種方案都不含模型用量。連接個人閘道後，服務商可能另行收費。預覽的估算與預留額不是帳單上限。")
+        .font(TypeScale.small).foregroundStyle(t.quiet)
+    }.lineSpacing(3).padding(16)
+  }
+}
+
 struct SettingsIndex: View {
   @Environment(\.tones) var t
   let clear: () -> Void
   let sending: Bool
+  #if os(iOS)
+    @AppStorage(ReadingSize.key) private var larger = false
+  #else
+    var larger: Bool { TypeScale.previewLarge }
+  #endif
+  var reading: some View {
+    HStack(spacing: 12) {
+      Image(systemName: "textformat.size").foregroundStyle(t.action).accessibilityHidden(true)
+      Text("文字大小")
+      Spacer()
+      Text(larger ? "加大" : "跟隨系統").foregroundStyle(t.action)
+      Image(systemName: "chevron.up.chevron.down").font(TypeScale.caption).foregroundStyle(t.action)
+    }.rowHit().padding(.vertical, 5).padding(.horizontal, 15).paper(t.card)
+  }
+  @ViewBuilder func policies(_ pages: [Policy]) -> some View {
+    ForEach(pages) { page in
+      if page != pages.first { Divider().padding(.leading, 48) }
+      route(page.rawValue, symbol(page)) {
+        ScrollView { PolicyBody(page: page) }.background(t.card)
+          .navigationTitle(page.rawValue)
+          #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+          #endif
+      }
+    }
+  }
   @ViewBuilder func route<V: View>(_ title: String, _ icon: String, @ViewBuilder next: () -> V) -> some View {
     #if os(iOS)
       NavigationLink(destination: next()) { PolicyRow(title: title, symbol: icon) }.buttonStyle(.plain)
@@ -179,6 +227,23 @@ struct SettingsIndex: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
+      VStack(alignment: .leading, spacing: 8) {
+        SectionLabel(name: "閱讀")
+        #if os(iOS)
+          Menu {
+            Picker("文字大小", selection: $larger) {
+              Text("跟隨系統").tag(false)
+              Text("加大").tag(true)
+            }
+          } label: {
+            reading
+          }
+          .accessibilityLabel("文字大小").accessibilityValue(larger ? "加大" : "跟隨系統")
+        #else
+          reading
+        #endif
+        Text("加大只提高最小字級，保留系統的更大文字。").font(TypeScale.caption).foregroundStyle(t.quiet)
+      }
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "連線")
         route("個人閘道與限時憑證", "network") {
@@ -191,21 +256,24 @@ struct SettingsIndex: View {
         Text("本機整理不需連線。每次換模型都要先預覽。").font(TypeScale.caption).foregroundStyle(t.quiet).padding(.horizontal, 4)
       }
       VStack(alignment: .leading, spacing: 8) {
-        SectionLabel(name: "隱私與使用說明")
+        SectionLabel(name: "方案與費用")
         VStack(spacing: 0) {
-          ForEach(Policy.allCases) { page in
-            if page != .privacy { Divider().padding(.leading, 48) }
-            route(page.rawValue, symbol(page)) {
-              ScrollView { PolicyBody(page: page) }.background(t.card)
-                .navigationTitle(page.rawValue)
-                #if os(iOS)
-                  .navigationBarTitleDisplayMode(.inline)
-                #endif
-            }
+          route("標準版與 Pro 構想", "square.stack.3d.up") {
+            ScrollView { PlanNotes() }.background(t.canvas).navigationTitle("方案比較")
+              #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+              #endif
           }
+          Divider().padding(.leading, 48)
+          policies([.estimate, .refund])
         }.paper(t.card)
       }
+      VStack(alignment: .leading, spacing: 8) {
+        SectionLabel(name: "隱私、條款與聯絡")
+        VStack(spacing: 0) { policies([.privacy, .terms, .minors, .removal, .publisher]) }.paper(t.card)
+      }
       VStack(alignment: .leading, spacing: 7) {
+        SectionLabel(name: "資料管理")
         Button(role: .destructive, action: clear) {
           Label("永久清除本機內容", systemImage: "trash").foregroundStyle(t.concern).rowHit().padding(.horizontal, 16).padding(
             .vertical, 4

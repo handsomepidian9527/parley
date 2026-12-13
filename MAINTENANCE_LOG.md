@@ -1,5 +1,12 @@
 驗證結果只寫實際執行過的結果；程式已寫但未實測的項目一律標明未驗證
 
+## [2026-12-14] 閱讀與費用 N3｜字級偏好、設定分組、方案草案
+
+- [清晨索引](docs/MORNING_REVIEW.md) 已收齊 49/49：3 圖示、40 主版、6 變體。`bash tools/render_previews/render.sh --settings` 更新 16 張設定、方案與加大對照。三位審查員各檢視 16 張主機渲染，未提阻斷項；[產品差距與定價假設](docs/PRD_GAP.md) 另複核。設定保留七頁說明、獨立清除區和兩次確認。NT$290 是一次買斷構想，尚無 Pro 功能、銷售或內購。
+- 跟隨系統／加大用同一個本機偏好，調高 Dynamic Type 下限，不設上限。`.build/layout.giXiZj/results.txt` 以合成內容檢查：兩模式各 12 個 SwiftUI 環境字級，24/24 相符（含 accessibility5）；設定、方案、房間清單、對質單卡、輸入列、預覽 × 320／393 pt × 一般／accessibility3 分支 × 兩模式，48/48 外框未超寬。**這是 macOS 主機檢查**，視覺對照用固定字階增加 2 pt，不能證明 iPhone 內文無截斷或設定實際保存成功。
+- `.build/logs/full-lY45KG`：Rust 12/12、Python 5/5、Swift 橋接 4、流程 10（含 14 組連結）、隱私 11、閘道狀態 17、Desk 23。非 UI 2300/2300、UI 2452/2500、C ABI 81/160；依賴方向及 46 項外部授權通過。12 題指標包證據全數命中，1,000 事件 × 30 批次入庫／對齊 p95 37.371／2.900 ms，非手機延遲或模型準確率。
+- 隔離 XcodeGen `.build/logs/simulator-20261213T172737-90825.log`、現有 `ios/Parley.xcodeproj` 的 `.build/direct.iuXqBL/build.log` 均全新 arm64 Simulator 免簽章編譯成功，0 編譯警告／錯誤。兩層的 App 與 Share 隱私清單可解析；既有專案的多場景旗標 false，擴充顯示名稱 Parley。系統服務層另有 2 WARN／11 ERROR、3 WARN／18 ERROR。未執行 Simulator UI、真機、VoiceOver、Keychain、真實閘道、付費 API、登入、TestFlight、上架或遠端發布。請依 [README](README.md) 在可拋棄的測試環境手動驗收。
+
 ## [2026-12-14] 異議定位 N2｜在房間與核對頁分清「反對週五」和「現行週一」
 
 只新增顯示註記。房間清單僅在同一專案、房間、議題有唯一明確、雙方可分享的短決定時加註。核對面板只查該次 payload.quotes 內實際存在的 links；不補查資料庫、猜測缺失目標或改核准內容。三位審查員各比對房間、送出前核對及本機記憶的六張原圖與六張新版，無阻斷項。`bash tools/render_previews/render.sh --targets` 重畫上述六張。

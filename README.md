@@ -1,6 +1,6 @@
 # Parley v0.1
 
-**[先看一頁式決策與 35 張 PNG](docs/MORNING_REVIEW.md)**　[設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+**[先看一頁式決策與 49 張 PNG](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
 
 這是閉源、離線優先的原型，資料夾名是 `parly`。從一項決定找回當時的異議，再決定是否把某幾句交給模型。手機和選用的桌面互審之間沒有背景同步。
 
@@ -27,7 +27,7 @@ cd "$HOME/Desktop/parly"
 
 - `scripts/verify_m0.sh` 包含 Rust、治理、Swift 橋接／流程／合成 Desk 操作、XCFramework、XcodeGen 與 arm64 Simulator 乾淨編譯。合成工作區及待收件測試均在 `.build/` 內，不讀個人帳號或手機資料。
 - `Verification project:` 指向 `.build/simulator.XXXXXX/`。App 在該目錄的 `DerivedData/Build/Products/Debug-iphonesimulator/Parley.app`。`Xcode log:` 指向 `.build/logs/simulator-時間-程序編號.log`。不覆蓋原本的裝置架構或 Xcode 專案簽章選項。`scripts/check_budget.sh` 檢查格式、雙軌行數、依賴方向及完整 Cargo metadata 授權，通過才更新 `THIRD_PARTY_LICENSES.md`。
-- `bash tools/render_previews/render.sh` 重算 26 張主版圖，附加 `--novice` 只更新 12 張入門圖；`bash tools/render_previews/render.sh --variants` 接著複製兩張 A 並畫四張 B／C。兩者會更新對應的版本庫圖片，時間與到期資訊會隨執行改變。需要保留原圖請在另份工作副本執行。圖檔來自 macOS SwiftUI ImageRenderer，共用主版內容；原生導航、系統貼上、輸入與部分折疊細節不等同 iOS 執行結果。
+- `bash tools/render_previews/render.sh` 重算 40 張主版圖。`--novice` 只更新 12 張入門圖，`--settings` 更新設定、方案及加大字級共 16 張，`--targets` 更新 6 張異議對象指引；`bash tools/render_previews/render.sh --variants` 接著複製兩張 A 並畫四張 B／C。兩者會更新對應的版本庫圖片，時間與到期資訊會隨執行改變。需要保留原圖請在另份工作副本執行。圖檔來自 macOS SwiftUI ImageRenderer，共用主版內容；原生導航、系統貼上、輸入與部分折疊細節不等同 iOS 執行結果。
 
 ## 人工驗收 A：iPhone 與分享面板
 
@@ -35,6 +35,12 @@ cd "$HOME/Desktop/parly"
 2. 這台 Mac 的現有 XCFramework 同時列有 ios-arm64 與 ios-arm64-simulator。若已有可用裝置架構，**無須重建或重新產生原專案**。在新副本初次建置時，才由本人確認工具與目標已備妥後，依 `scripts/build_xcframework.sh` 的 PARLEY_DEVICE=1 模式打包，再於副本的 ios 目錄以 XcodeGen 產生專案；重新產生可能覆蓋手選 Team。Git 不含簽章身份、已生成專案及 XCFramework。
 3. 本人核對 Parley 與 ParleyShare 使用同一 Development Team、兩個可用 Bundle ID、相同 App Group。若 `group.dev.parley.app` 不適用，將 `ios/Shared.entitlements`、`ios/App/Desk.swift` 與 `ios/Share/ShareController.swift` 的群組字串一併調整。
 4. 選本人測試裝置後再 Run。手動試文字／網址收件、重啟、飛航模式收錄與檔案交換。沒有驗證真機安裝、App Group 權限、Keychain、簽章或 TestFlight。
+
+**新設定驗收（不需閘道、不需嘗試付款）**
+
+- [ ] 房內留一段未收錄的假草稿，開啟「只留本機」。設定 → 閱讀 → 文字大小 → 加大；回原房核對內容、分類、引用及本機選擇都還在。查看設定、房內、範例與本機預覽；正常系統字級下正文應變大。原生分享擴充維持系統字級。
+- [ ] 先處理合成草稿，再重開 App，確認加大仍保留。系統改為更大的輔助使用字級，兩個模式都不應縮小文字；試窄螢幕、鍵盤及橫向，確認選單、朗讀、核對與取消能完整操作。最後還原系統和 App 原設定。
+- [ ] 設定 → 方案與費用 → 標準版與 Pro 構想。確認免費權利、尚未提供的功能、試探價與模型另計清楚，沒有購買或恢復購買入口。再檢查費用、退款與隱私／條款／未成年／刪除／開發者七頁；捲到底能找到資料管理。不要對真資料操作清除。
 
 ## 人工驗收 B：單人測試閘道
 

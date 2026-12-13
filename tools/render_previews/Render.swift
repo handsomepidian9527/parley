@@ -6,7 +6,7 @@ import SwiftUI
 
 enum Shot: String, CaseIterable {
   case rooms, empty, sample, debate, decisions, inbox, review, settings, privacy
-  case first, found, disconnected, local
+  case first, found, disconnected, local, plan, settingsTail = "settings-end"
   static let novice: [Shot] = [.first,.empty,.sample,.found,.disconnected,.local]
   var demo: Bool { self == .sample || self == .found }
   var sheet: Bool { [.review,.disconnected,.local].contains(self) }
@@ -21,7 +21,8 @@ enum Shot: String, CaseIterable {
     case .decisions:return "決策與異議"
     case .inbox:return "收件匣"
     case .review:return "送出前核對"
-    case .settings:return "設定"
+    case .settings,.settingsTail:return "設定"
+    case .plan:return "方案比較"
     case .privacy:return "隱私權政策"
     }
   }
@@ -106,12 +107,12 @@ struct Plate:View {
       ZStack {
         Text(shot.title).font(TypeScale.body.bold())
         HStack(spacing:16){
-          if shot.room || shot == .privacy{ Image(systemName:"chevron.left").font(.title3)}
+          if shot.room || shot == .privacy || shot == .plan { Image(systemName:"chevron.left").font(.title3)}
           if shot.sheet { Text("取消") }
           Spacer()
           if shot.tab == 0 { Image(systemName:"plus") }
-          if shot == .settings || shot.demo { Text("完成") }
-          else if !shot.sheet && shot != .privacy {
+          if shot == .settings || shot == .settingsTail || shot.demo { Text("完成") }
+          else if !shot.sheet && shot != .privacy && shot != .plan {
             Image(systemName:"ellipsis.circle")
             Image(systemName:"gearshape")
           }
@@ -156,7 +157,8 @@ struct Plate:View {
         InboxLead(d:d)
         ForEach(d.inbox){item in Envelope(d:d,ui:ui,item:item)}
       }.padding(.horizontal,16)
-    case .settings: SettingsIndex(clear:{},sending:false)
+    case .settings,.settingsTail: SettingsIndex(clear:{},sending:false)
+    case .plan: PlanNotes()
     case .review,.disconnected,.local: ReviewContent(p:f.p)
     case .privacy: PolicyBody(page:.privacy).background(t.card)
     }
@@ -167,7 +169,7 @@ struct Plate:View {
       if shot.room {Board(d:d,ui:ui)}
       GeometryReader{g in
         content.frame(width:g.size.width).fixedSize(horizontal:false,vertical:true)
-          .frame(width:g.size.width,height:g.size.height,alignment:.top).clipped()
+          .frame(width:g.size.width,height:g.size.height,alignment:shot == .settingsTail ? .bottom : .top).clipped()
       }
       bottom
     }.frame(width:393,height:852).typePage(t)
@@ -366,6 +368,8 @@ struct Plate:View {
     let shots: [Shot]
     switch CommandLine.arguments.dropFirst().first {
     case "--novice": shots=Shot.novice
+    case "--settings": shots=[.settings,.settingsTail,.plan]
+    case "--reading": shots=[.settings,.plan,.rooms,.review,.debate]
     case "--targets": shots=[.rooms,.review,.local]
     case nil: shots=Shot.allCases
     default: throw CocoaError(.fileReadInvalidFileName)
@@ -373,7 +377,8 @@ struct Plate:View {
     for shot in shots {
       let f=try Fixture(shot)
       for mode in [ColorScheme.light,.dark] {
-        let url=directory.appending(path:"\(shot.rawValue)-\(mode == .light ? "light":"dark").png")
+        let name=shot.rawValue+(TypeScale.previewLarge ? "-larger" : "")
+        let url=directory.appending(path:"\(name)-\(mode == .light ? "light":"dark").png")
         try write(Plate(shot:shot,f:f,t:Tones(mode)),to:url)
       }
     }

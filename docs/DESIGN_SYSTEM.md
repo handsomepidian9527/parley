@@ -23,6 +23,7 @@
 ## 尺度與構圖
 
 - 字階：頁面採原生 inline title；重點決議 title3 / titleLarge，正文 body / bodyLarge，作者 subheadline.semibold / titleSmall，時間 caption / labelMedium。iOS 使用系統字型與 Dynamic Type，Android 用 sp，不捆綁字體。
+- 設定 → 閱讀 → 文字大小：預設跟隨系統；「加大」透過 [SwiftUI 字級範圍](https://developer.apple.com/documentation/swiftui/view/dynamictypesize%28_%3A%29-26aj0) 只將下限提高到 `xLarge`，不封頂、不疊加。涵蓋主畫面、房內、設定、範例與預覽；分享擴充及系統控制項沿用系統行為。只在 App 偏好保存布林值，不加入案件或匯出資料。
 - 4 / 8 / 12 / 16 / 20 / 24 / 32 pt（Android dp）。左右 16、卡片內 14–16、段落間 16–20；主要卡片連續圓角 20、引文 12、膠囊限小狀態。圖形約 16–22pt，操作區 iOS 至少 44pt、Android 48dp。無障礙字級允許分行與上下重排，勿縮字塞進一排。
 - 角色：本人靠右，拍板升為全寬決議；OpenAI 藍、Anthropic 陶紅、同伴紫、外來紀錄中性，搭配不同符號與全名。不是拿供應商商標當頭像。歷史用明文「已取代」；異議必帶對象，立場不可由顏色推斷。
 - 內容用實底，輸入層用 regularMaterial，降低透明度時實底；留原生安全區給鍵盤與分頁，降低動態時不強制捲動動畫。只有明確操作才觸發回饋。

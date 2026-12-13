@@ -10,7 +10,7 @@
 
 **圖示**　[A 對位](previews/icons/A-Counterpoint.png) 已放進 App，縮小仍有輪廓；[B 留白](previews/icons/B-Margins.png) 溫暖，但像錄音鍵；[C 匯流](previews/icons/C-Confluence.png) 有人味，較像社群服務。
 
-**主版索引**　13 個畫面各兩張。第一次可離線試看：「試看三句範例」只用記憶體，不代填問題、不存入房間。
+**主版索引**　20 組淺／深色圖，含設定下半頁與加大字級對照。第一次可離線試看：「試看三句範例」只用記憶體，不代填問題、不存入房間。
 
 初次開啟 [淺](previews/main/first-light.png)／[深](previews/main/first-dark.png) · 找到週五 [淺](previews/main/found-light.png)／[深](previews/main/found-dark.png) · 未連接模型 [淺](previews/main/disconnected-light.png)／[深](previews/main/disconnected-dark.png) · 改看本機 [淺](previews/main/local-light.png)／[深](previews/main/local-dark.png)
 
@@ -20,7 +20,11 @@
 | 決策與異議 [淺](previews/main/decisions-light.png)／[深](previews/main/decisions-dark.png) | 三句範例 [淺](previews/main/sample-light.png)／[深](previews/main/sample-dark.png) | 設定 [淺](previews/main/settings-light.png)／[深](previews/main/settings-dark.png) |
 | 收件匣 [淺](previews/main/inbox-light.png)／[深](previews/main/inbox-dark.png) | 模型對質 [淺](previews/main/debate-light.png)／[深](previews/main/debate-dark.png) | 隱私 [淺](previews/main/privacy-light.png)／[深](previews/main/privacy-dark.png) |
 
-版面為 393×852 pt @2x，以合成範例在 Mac 的 SwiftUI ImageRenderer 渲染，**不是 iOS 截圖**。A 與主版對質圖相同；原生導覽、貼上與輸入控制為近似呈現，部分摺疊細節僅在 iOS 提供。B、C 只有排版試作，App 內無切換開關。模型文字與時間均為示意。
+**閱讀與費用**　設定下半頁 [淺](previews/main/settings-end-light.png)／[深](previews/main/settings-end-dark.png) · 方案 [淺](previews/main/plan-light.png)／[深](previews/main/plan-dark.png)。標準版保留本機與資料保護功能；[為何先試 NT$290 買斷](PRD_GAP.md)？尚未定價、未販售，模型用量另計。
+
+**加大對照**　設定 [淺](previews/main/settings-larger-light.png)／[深](previews/main/settings-larger-dark.png) · 方案 [淺](previews/main/plan-larger-light.png)／[深](previews/main/plan-larger-dark.png) · 房間 [淺](previews/main/rooms-larger-light.png)／[深](previews/main/rooms-larger-dark.png) · 對質 [淺](previews/main/debate-larger-light.png)／[深](previews/main/debate-larger-dark.png) · 預覽 [淺](previews/main/review-larger-light.png)／[深](previews/main/review-larger-dark.png)
+
+版面為 393×852 pt @2x，以合成範例在 Mac 的 SwiftUI ImageRenderer 渲染，**不是 iOS 截圖**。加大圖以主機固定字階各增 2 pt 近似呈現；App 用原生 Dynamic Type 下限，不限制更大的輔助字級。A 與主版對質圖相同；原生導覽、貼上與輸入控制為近似呈現，部分摺疊細節僅在 iOS 提供。B、C 只有排版試作，App 內無切換開關。模型文字與時間均為示意。
 
 **文案二選一**（[更多選項](BRAND_PROPOSALS.md)）
 
@@ -35,5 +39,5 @@
 - [ ] 4–5 分鐘：選一個可拋棄的測試容器、安排 [iPhone 驗收](../README.md)。直接開 `ios/Parley.xcodeproj`，先試三句範例與跳回週五，再試放大字、鍵盤、系統貼上、分享與取消；不要在真資料上試清庫。簽章、實機及真實模型尚未驗證。
 
 ```zsh
-gh repo create parley --private --source=. --remote=origin --push && git push origin refs/tags/parley-ui-m{0..4} refs/tags/parley-ui-n{1..2}
+gh repo create parley --private --source=. --remote=origin --push && git push origin refs/tags/parley-ui-m{0..4} refs/tags/parley-ui-n{1..3}
 ```
