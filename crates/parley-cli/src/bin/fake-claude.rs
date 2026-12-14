@@ -3,6 +3,10 @@ use std::{
     io::{self, Read},
 };
 fn main() {
+    assert_eq!(
+        env::args().skip(1).collect::<Vec<_>>(),
+        ["-p", "--tools", "", "--no-session-persistence", "--output-format", "text"]
+    );
     let profile = env::var("CLAUDE_CONFIG_DIR").unwrap();
     assert_eq!(env::var("HOME").unwrap(), profile);
     let mut prompt = String::new();

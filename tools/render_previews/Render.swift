@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--native","--lines","--tools"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -497,7 +497,7 @@ struct Plate:View {
   let out=URL(fileURLWithPath:"docs/previews/native")
   try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)
   let folder=URL(fileURLWithPath:".build/plates-\(UUID())")
-  let d=Desk(folder:folder), ui=HomeState()
+  var d=Desk(folder:folder), ui=HomeState()
   let room=Room(project:"studio",title:"課間專題",id:"release",name:"上線前夜")
   var team=Team(members:Array(Member.catalog.prefix(3)))
   team.members[0].look=AvatarSpec(shape:0,palette:1,eyes:1,accessory:1)
@@ -540,6 +540,35 @@ struct Plate:View {
     let url=out.appending(path:"\(wide ? "mac":"phone")-\(name)-\(scheme == .light ? "light":"dark").png")
     try data.write(to:url,options:.atomic)
     print(url.lastPathComponent,data.count)
+  }
+  if CommandLine.arguments.contains("--tools"){
+    let sample=try MacTools(URL.currentDirectory().appending(path:"target/debug/parley-group"))
+    d=sample.d;ui=sample.ui
+    try d.confirmProfiles()
+    let good=d.profiles
+    for name in ["tools","blocked"]{
+      if name=="blocked"{d.profiles.edit(.claudeB,folder:true,path:good.home[.claudeA]!)}
+      for scheme in [ColorScheme.light,.dark]{
+        try plate(VStack(spacing:0){SheetTitle(name:"連接模型 · 本機工具與雙分身"){};ProfileEditor(d:d)},name,true,scheme,true)
+      }
+    }
+    d.profiles=good
+    let code=try sample.patch(),editor=ToolForm()
+    editor.path=sample.repo.path;editor.selected=code;editor.held=d.ticket
+    for scheme in [ColorScheme.light,.dark]{
+      try plate(PatchPanel(d:d,ui:ui,form:editor),"changes",true,scheme,true)
+    }
+    let pair=try sample.ready(code)
+    for scheme in [ColorScheme.light,.dark]{
+      try plate(NativePlate(d:d,ui:ui,wide:true),"attached",true,scheme)
+      try plate(BatchPane(d:d,batch:pair),"code-review",true,scheme,true)
+    }
+    await d.dispatch(pair)
+    guard d.register.reports.count==2, d.message==nil else{throw Trouble(code:"no_results")}
+    for scheme in [ColorScheme.light,.dark]{
+      try plate(NativePlate(d:d,ui:ui,wide:true),"code-results",true,scheme)
+    }
+    return
   }
   if CommandLine.arguments.contains("--lines"){
     let space=Room(project:"studio",title:"課間專題",id:"private",name:"校園導航")

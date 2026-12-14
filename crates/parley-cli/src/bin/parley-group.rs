@@ -1,4 +1,6 @@
-//! Foreground, single-lane adapter helper for the local Mac build. No workspace or diff reader.
+//! Separate local preview mode never starts an adapter. Dispatch accepts only one approved lane.
+#[path = "../diff.rs"]
+mod diff;
 use parley_adapter_agy::Agy;
 use parley_adapter_claude::Claude;
 use parley_adapter_kit::{Adapter, Job};
@@ -23,6 +25,15 @@ fn main() -> R<()> {
     io::stdin().take(32769).read_to_string(&mut buf).map_err(|_| "input")?;
     check(buf.len() <= 32768, "input")?;
     let v = parse(&buf)?;
+    if std::env::args().nth(1).as_deref() == Some("--preview-local") {
+        exact(&v, "root rootId")?;
+        let root = checked(&v, "root", true)?;
+        let package = diff::diff(&root)?;
+        checked(&v, "root", true)?;
+        print!("{package}");
+        return Ok(());
+    }
+    check(std::env::args_os().len() == 1, "arguments")?;
     let binary = checked(&v, "binary", false)?;
     let config = checked(&v, "home", true)?;
     let cwd = std::env::current_dir().map_err(|_| "cwd")?;

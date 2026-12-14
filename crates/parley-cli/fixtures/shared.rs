@@ -4,6 +4,19 @@ pub fn review(id: &str, prompt: &str) -> String {
     let store = cwd.parent().unwrap();
     assert_eq!(fs::read_dir(&cwd).unwrap().count(), 0);
     assert!(!prompt.contains("DO_NOT_SEND"));
+    let diff = prompt.contains("turns * 25");
+    let pair = diff && prompt.contains("這次改動會影響哪些人？");
+    if diff {
+        assert!(
+            prompt.contains("F1.swift")
+                && !prompt.contains("scoring.swift")
+                && prompt.contains("先比較步行距離與轉彎次數")
+        );
+        for (lane, note) in [("A", "先確認 25 的依據"), ("B", "比較多走 30 公尺的影響"), ("G", "補一條零轉彎的案例")]
+        {
+            assert_eq!(prompt.contains(note), lane == id);
+        }
+    }
     let echo = prompt.contains("R1:PRIVATE_ECHO");
     if echo {
         for lane in ["A", "B", "G"] {
@@ -12,7 +25,15 @@ pub fn review(id: &str, prompt: &str) -> String {
     }
     fs::write(store.join(id), b"ready").unwrap();
     for _ in 0..200 {
-        if ["A", "B", "G"].iter().all(|k| store.join(k).is_file()) {
+        if store.join("A").is_file() && store.join("B").is_file() && (pair || store.join("G").is_file()) {
+            if diff {
+                return match id {
+                    "A" => "模擬審查：先記下每次轉彎加 25 公尺的理由。",
+                    "B" => "模擬審查：多走 30 公尺、少一次轉彎，分數反而多 5。",
+                    _ => "模擬審查：補一個沒有轉彎的基準案例。",
+                }
+                .into();
+            }
             if echo {
                 return format!("PRIVATE_FIXTURE_{id}");
             }

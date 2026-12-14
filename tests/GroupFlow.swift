@@ -187,6 +187,7 @@ import UniformTypeIdentifiers
       team.members[i].engine = engine
     }
     try d.replaceTeam(team)
+    try d.confirmProfiles()
     d.address(nil)
     d.input = "評估 Desk.swift。"
     d.submit()

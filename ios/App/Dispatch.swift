@@ -242,9 +242,11 @@ extension Desk {
     #endif
     return GroupDraft(
       team: team, to: selection,
-      text: question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "請報到，簡述你在這一輪的工作。" : question,
+      text: question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        ? (codeReview == nil ? "請報到，簡述你在這一輪的工作。" : "請獨立檢查這段變更，指出風險與具體建議。") : question,
       refs: refs,
-      ticket: ticket, access: account, bindings: bindings, relay: relay, direct: line, omitNotes: omit ?? moved)
+      ticket: ticket, access: account, bindings: bindings, relay: relay, direct: line, omitNotes: omit ?? moved,
+      review: codeReview)
   }
   func submit() {
     guard !sending, !loading else { return }
@@ -257,6 +259,13 @@ extension Desk {
         message = error.localizedDescription
         return
       }
+    }
+    if codeReview != nil
+      && (!waking || mentions.isEmpty
+        || !team.members.filter({ mentions.contains($0.id) }).allSatisfy({ $0.engine.cli || $0.engine == .mock }))
+    {
+      message = "請在共用議室點名本機工具或模擬席位。若只想記事，先移除 Git 摘錄。"
+      return
     }
     if !waking {
       save()
@@ -284,6 +293,22 @@ extension Desk {
     guard batch === consent, !sending else { return }
     batch = nil
     do {
+      #if os(macOS)
+        if let patch = consent.draft.review {
+          let runner = profiles
+          let held = ticket
+          loading = true
+          let current = await Task.detached { try? runner.review(patch.root, in: patch.room) }.value
+          guard held == ticket else { return }
+          loading = false
+          guard current == patch, codeReview == patch else {
+            codeReview = nil
+            consent.cancel()
+            message = "工作區或變更內容已變動。未派送，請重新預覽。"
+            return
+          }
+        }
+      #endif
       let routes = try consent.consume(
         current: currentDraft(choice: consent.draft.relay?.choice, omit: consent.draft.omitNotes), in: book,
         roster: register)
@@ -357,7 +382,7 @@ extension Desk {
             // Only the built-in fixed script can ignore its own prior public examples.
             let direct = prepared.direct != nil
             let guarded =
-              direct
+              direct || prepared.review != nil
               || lane.pocket.notes.contains { note in
                 guard lane.member.engine == .mock, !note.kept, let id = note.source,
                   let origin = register.reports[id], origin.member.engine == .mock, origin.protected == false
@@ -380,11 +405,11 @@ extension Desk {
               reserve: lane.reserve, elapsed: ms,
               mock: simulated, expires: consent.expires, quotes: lane.quotes.map(\.eventID),
               forwarded: prepared.relay?.ids, revision: prepared.team.revision, protected: guarded,
-              noteCount: lane.pocket.notes.count)
+              noteCount: lane.pocket.notes.count, reviewHash: prepared.review?.hash)
             var pocket = try updated.pocket(prepared.ticket.room, lane.member.id)
             if guarded { pocket.posts.append(PrivatePost(id: id, text: text, receipt: receipt, fromRoom: !direct)) }
             if !lane.pocket.notes.isEmpty { pocket.engineChanged = nil }
-            pocket.summarize(text, source: id)
+            pocket.summarize(text, source: id, localOnly: prepared.review != nil)
             updated.store(pocket)
             if !direct { updated.reports[id] = receipt }
             try commit(next, roster: updated)
@@ -406,29 +431,109 @@ extension Desk {
     #else
       let fixture = true
     #endif
-    func binding(_ key: Engine) throws -> String {
+    var pins = [Engine: String]()
+    var verified = false
+    static let tools: [Engine] = [.claudeA, .claudeB, .agy]
+    mutating func restore(_ url: URL) {
+      guard let data = try? Data(contentsOf: url), data.count <= 65536,
+        let saved = try? JSONDecoder().decode([Engine: String].self, from: data), !saved.isEmpty,
+        saved.keys.allSatisfy(\.cli)
+      else { return }
+      for (engine, stamp) in saved {
+        guard let item = try? JSONSerialization.jsonObject(with: Data(stamp.utf8)) as? Object,
+          item.str("profile") == engine.rawValue
+        else { return }
+        binary[engine] = item.str("binary")
+        home[engine] = item.str("home")
+      }
+      pins = saved
+      verified = false
+    }
+    mutating func edit(_ engine: Engine, folder: Bool, path: String) {
+      verified = false
+      let value = path.isEmpty ? nil : path
+      if folder {
+        home[engine] = value
+      } else if engine == .agy {
+        binary[engine] = value
+      } else {
+        binary[.claudeA] = value
+        binary[.claudeB] = value
+      }
+    }
+    static func stamp(_ value: String, directory: Bool) throws -> String {
+      let fm = FileManager.default
+      guard value.hasPrefix("/"), value != "/", value.utf8.count <= 4096, !value.contains(where: \.isNewline),
+        URL(fileURLWithPath: value).resolvingSymlinksInPath().path == value,
+        let info = try? fm.attributesOfItem(atPath: value),
+        info[.type] as? FileAttributeType == (directory ? .typeDirectory : .typeRegular),
+        let dev = info[.systemNumber] as? NSNumber, let ino = info[.systemFileNumber] as? NSNumber
+      else { throw Trouble(code: "profile") }
+      return "\(dev):\(ino)"
+    }
+    static func separate(_ path: String, from root: String) -> Bool {
+      let a = path.precomposedStringWithCanonicalMapping.lowercased()
+      let b = root.precomposedStringWithCanonicalMapping.lowercased()
+      return a != b && !a.hasPrefix(b + "/") && !b.hasPrefix(a + "/")
+    }
+    func sample(_ key: Engine) throws -> String {
       guard let path = binary[key], let root = home[key], key.cli else { throw Trouble(code: "profile") }
       let fm = FileManager.default
-      func stamp(_ value: String, directory: Bool) throws -> String {
-        let url = URL(fileURLWithPath: value).resolvingSymlinksInPath()
-        guard value.hasPrefix("/"), url.path == value, value != "/", let info = try? fm.attributesOfItem(atPath: value),
-          info[.type] as? FileAttributeType == (directory ? .typeDirectory : .typeRegular),
-          let dev = info[.systemNumber] as? NSNumber, let ino = info[.systemFileNumber] as? NSNumber
-        else { throw Trouble(code: "profile") }
-        return "\(dev):\(ino)"
+      let homeID = try Self.stamp(root, directory: true)
+      for (other, dir) in home where other != key {
+        guard Self.separate(dir, from: root), try Self.stamp(dir, directory: true) != homeID else {
+          throw Trouble(code: "overlap")
+        }
       }
-      let homeID = try stamp(root, directory: true)
-      for (other, value) in home where other != key {
-        guard try stamp(value, directory: true) != homeID, !root.hasPrefix(value + "/"), !value.hasPrefix(root + "/")
-        else { throw Trouble(code: "profile") }
-      }
-      guard fm.isExecutableFile(atPath: path), fm.isExecutableFile(atPath: helper.path), !path.hasPrefix(root + "/")
+      guard binary.values.allSatisfy({ Self.separate($0, from: root) }), Self.separate(folder.path, from: root),
+        fm.isExecutableFile(atPath: path), fm.isExecutableFile(atPath: helper.path)
       else { throw Trouble(code: "profile") }
       return String(
         decoding: try sortedData([
-          "profile": key.rawValue, "binary": path, "home": root, "binaryId": try stamp(path, directory: false),
-          "homeId": homeID,
+          "profile": key.rawValue, "binary": path, "home": root,
+          "binaryId": try Self.stamp(path, directory: false), "homeId": homeID,
         ]), as: UTF8.self)
+    }
+    func health(_ key: Engine) -> String {
+      if home[key] == nil && pins[key] == nil { return "未設定" }
+      do {
+        let probe = try sample(key)
+        guard let anchor = pins[key] else { return "尚未核對" }
+        guard anchor == probe else { return "路徑或身分改變 · 已凍結" }
+        return verified ? "已就緒 · unverified" : "請重新核對 · unverified"
+      } catch let issue as Trouble where issue.code == "overlap" { return "路徑重複或相含 · 拒絕" } catch {
+        return "目錄缺失、改指或不可用 · 已凍結"
+      }
+    }
+    mutating func confirm() throws {
+      guard !home.isEmpty, home.keys.allSatisfy(\.cli), Set(pins.keys).isSubset(of: Set(home.keys)) else {
+        throw Trouble(code: "profile")
+      }
+      var current = [Engine: String]()
+      for key in home.keys {
+        let value = try sample(key)
+        guard pins[key].map({ $0 == value }) != false else { throw Trouble(code: "profile") }
+        current[key] = value
+      }
+      pins = current
+      verified = true
+    }
+    func binding(_ key: Engine) throws -> String {
+      guard key != .agy || fixture else { throw Trouble(code: "profile") }
+      guard verified, let anchor = pins[key], try sample(key) == anchor else { throw Trouble(code: "profile") }
+      return anchor
+    }
+    func review(_ path: String, in room: String) throws -> CodeReview {
+      let stamp = try Self.stamp(path, directory: true)
+      guard home.values.allSatisfy({ Self.separate($0, from: path) }),
+        binary.values.allSatisfy({ Self.separate($0, from: path) }), Self.separate(folder.path, from: path)
+      else { throw Trouble(code: "overlap") }
+      let bytes = try run(["root": path, "rootId": stamp], at: helper.deletingLastPathComponent(), preview: true)
+      let review = CodeReview(room: room, root: path, rootID: stamp, bytes: bytes)
+      guard review.summary?.files.isEmpty == false, !privateLink(review.text),
+        try Self.stamp(path, directory: true) == stamp
+      else { throw Trouble(code: "hidden") }
+      return review
     }
     func call(_ lane: Lane) throws -> String {
       guard try binding(lane.member.engine) == lane.target,
@@ -440,7 +545,15 @@ extension Desk {
       guard !Task.isCancelled else { throw Trouble(code: "expired") }
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       try FileManager.default.createDirectory(at: current, withIntermediateDirectories: false)
+      let result = try run(data, at: current)
+      guard try binding(lane.member.engine) == lane.target, let body = String(data: result, encoding: .utf8),
+        !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      else { throw Trouble(code: "reconcile") }
+      return body
+    }
+    private func run(_ data: Object, at current: URL, preview: Bool = false) throws -> Data {
       let process = Process()
+      if preview { process.arguments = ["--preview-local"] }
       let input = Pipe()
       let output = Pipe()
       process.executableURL = helper
@@ -454,11 +567,10 @@ extension Desk {
       try input.fileHandleForWriting.close()
       let result = output.fileHandleForReading.readDataToEndOfFile()
       process.waitUntilExit()
-      guard process.terminationStatus == 0, !result.isEmpty, result.count <= 65536,
-        try binding(lane.member.engine) == lane.target,
-        let body = String(data: result, encoding: .utf8)
-      else { throw Trouble(code: "reconcile") }
-      return body
+      guard process.terminationStatus == 0, !result.isEmpty, result.count <= (preview ? 4096 : 65536) else {
+        throw Trouble(code: preview ? "hidden" : "reconcile")
+      }
+      return result
     }
   }
 #endif

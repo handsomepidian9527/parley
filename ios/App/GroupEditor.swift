@@ -293,6 +293,9 @@ struct GroupEditor: View {
               ) {
                 ForEach(engines.filter { $0 != .codex }, id: \.self) { e in Text(e.label).tag(e) }
               }
+              if m.engine == .agy {
+                Text("AGY 僅檢查綁定。無法保證關閉自動工具，正式派送已停用。").font(TypeScale.caption).foregroundStyle(t.quiet)
+              }
             #else
               Label("立體夥伴工坊", systemImage: "paintpalette").foregroundStyle(t.action).rowHit()
               LabeledContent("引擎", value: m.engine.label)
@@ -394,29 +397,186 @@ struct GroupEditor: View {
     }
   }
 }
-#if PARLEY_MAC
+#if os(macOS)
+  @MainActor final class ToolForm: ObservableObject {
+    @Published var clearing = false
+    @Published var choosing = false
+    @Published var reading = false
+    @Published var feedback = ""
+    @Published var path = ""
+    @Published var selected: CodeReview?
+    @Published var held: Desk.PasteTicket?
+  }
   struct ProfileEditor: View {
     @ObservedObject var d: Desk
     @Environment(\.tones) var t
+    @StateObject private var form = ToolForm()
     func path(_ e: Engine, _ dir: Bool) -> Binding<String> {
       Binding(
         get: { (dir ? d.profiles.home[e] : d.profiles.binary[e]) ?? "" },
-        set: { v in
-          let path = v.isEmpty ? nil : v
-          if dir { d.profiles.home[e] = path } else { d.profiles.binary[e] = path }
+        set: { text in
+          d.profiles.edit(e, folder: dir, path: text)
+          form.feedback = ""
         })
     }
+    @ViewBuilder func field(_ title: String, _ e: Engine, _ dir: Bool = false) -> some View {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(title).font(TypeScale.caption).foregroundStyle(t.quiet)
+        #if PARLEY_MAC
+          TextField("絕對路徑", text: path(e, dir), prompt: Text("絕對路徑").foregroundColor(t.quiet)).textFieldStyle(.plain)
+        #else
+          let value = path(e, dir).wrappedValue
+          Text(verbatim: value.isEmpty ? "絕對路徑 · 尚未設定" : "測試用 / " + URL(fileURLWithPath: value).lastPathComponent)
+            .foregroundStyle(value.isEmpty ? t.quiet : t.ink)
+        #endif
+        Divider()
+      }
+    }
+    @ViewBuilder func state(_ e: Engine) -> some View {
+      let info = d.profiles.health(e)
+      HStack(alignment: .firstTextBaseline, spacing: 6) {
+        Image(systemName: info.hasPrefix("已就緒") ? "checkmark.circle" : "info.circle")
+        Text(e.label + " · " + info)
+      }.font(TypeScale.caption).foregroundStyle(t.quiet)
+    }
+    @ViewBuilder func health(_ e: Engine) -> some View {
+      #if PARLEY_MAC
+        TimelineView(.periodic(from: .now, by: 2)) { _ in state(e) }
+      #else
+        state(e)
+      #endif
+    }
     var body: some View {
-      Form {
-        Text("僅在本次開啟期間使用。指定你信任的程式及各自獨立的設定目錄，可能使用已登入的付費帳號。路徑不同不代表身分已隔離。請使用已限制工具的環境。")
-        ForEach([Engine.claudeA, .claudeB, .agy], id: \.self) { engine in
-          Section(engine.label) {
-            TextField("程式絕對路徑", text: path(engine, false))
-            TextField("獨立設定目錄", text: path(engine, true))
+      VStack(spacing: 0) {
+        Viewport {
+          VStack(alignment: .leading, spacing: 14) {
+            Text("請自行登入官方 CLI，再填入信任的本機路徑。CLI 在 Mac 啟動，核准內容仍會交給供應商。").font(TypeScale.small).lineSpacing(4)
+            VStack(alignment: .leading, spacing: 9) {
+              Label("Claude Code", systemImage: "rectangle.on.rectangle").font(TypeScale.body.bold())
+              field("claude 執行檔 · A／B 共用", .claudeA)
+              field("分身 A · CLAUDE_CONFIG_DIR", .claudeA, true)
+              health(.claudeA)
+              field("分身 B · CLAUDE_CONFIG_DIR", .claudeB, true)
+              health(.claudeB)
+            }.padding(15).rowHit().paper(t.card)
+            VStack(alignment: .leading, spacing: 9) {
+              Label("Antigravity CLI", systemImage: "terminal").font(TypeScale.body.bold())
+              field("agy 執行檔", .agy)
+              field("獨立 HOME · Google 登入由本人在官方工具處理", .agy, true)
+              health(.agy)
+              Text("僅驗路徑。無法排除自動工具，AGY 正式派送已關閉。").font(TypeScale.caption).foregroundStyle(t.quiet)
+            }.padding(15).rowHit().paper(t.card)
+            Text("不讀取憑證，不驗證登入或餘額。HOME 不保證分開鑰匙圈或 OAuth。CLI 訂閱或 API 額度以官方工具為準。").font(TypeScale.caption)
+              .foregroundStyle(t.quiet).lineSpacing(3)
+            Text("路徑與識別只存本機，重開需再核對。改指後先確認來源再清除舊綁定；僅用已限制工具的環境。").font(TypeScale.caption).foregroundStyle(
+              t.quiet)
+          }.padding(16)
+        }
+        if !form.feedback.isEmpty { Text(form.feedback).font(TypeScale.caption) }
+        HStack(spacing: 14) {
+          Button("清除綁定") { form.clearing = true }.frame(minHeight: 44)
+          Spacer()
+          Button {
+            do {
+              try d.confirmProfiles()
+              form.feedback = "本次路徑已核對。可在管理席位選用。"
+            } catch { form.feedback = "尚未就緒。請檢查路徑與目錄是否重複、相含或改指。" }
+          } label: {
+            Text("核對綁定").miniPrimary(t)
+          }
+        }.padding(.horizontal, 16).padding(.vertical, 8).buttonStyle(.plain).frost(t.canvas)
+      }.disabled(d.sending || d.loading).navigationTitle("連接模型 · 本機工具與雙分身")
+        .alert("清除本機綁定？不會刪除工具、設定目錄或登出。", isPresented: $form.clearing) {
+          Button("取消", role: .cancel) {}
+          Button("清除綁定", role: .destructive) {
+            do {
+              try d.clearProfiles()
+              form.feedback = "已清除"
+            } catch { form.feedback = "本機設定未完整清除。" }
           }
         }
-        Button("清除本次設定") { d.profiles = Profiles() }.disabled(d.sending)
-      }.padding(20).disabled(d.sending).navigationTitle("本機工具")
+    }
+  }
+  struct PatchPanel: View {
+    @ObservedObject var d: Desk
+    @ObservedObject var ui: HomeState
+    @StateObject var form = ToolForm()
+    @Environment(\.tones) var t
+    func read() async {
+      guard !form.reading, !d.sending, d.line == nil else { return }
+      form.reading = true
+      form.feedback = ""
+      form.selected = nil
+      let held = d.ticket
+      let runner = d.profiles
+      let root = form.path
+      let result = await Task.detached { try? runner.review(root, in: held.room) }.value
+      form.reading = false
+      guard held == d.ticket, root == form.path, let result else {
+        form.feedback = "無可用摘錄。請選本機 Git 根目錄，檢查 HEAD、重新導向、篩選器或資料量。未派送。"
+        return
+      }
+      form.selected = result
+      form.held = held
+    }
+    var body: some View {
+      VStack(spacing: 0) {
+        SheetTitle(name: "本機工作區", caption: "取消") { ui.openPatch = false }
+        Viewport {
+          VStack(alignment: .leading, spacing: 15) {
+            Text("只比對 HEAD 已追蹤的文字程式碼。檔名以別名顯示，但原文仍可能含路徑或敏感資料，請逐行核對。").font(TypeScale.small).lineSpacing(4)
+            HStack {
+              Button {
+                form.choosing = true
+              } label: {
+                Label(form.path.isEmpty ? "選擇 Git 專案" : "換專案", systemImage: "folder").minorAction(t)
+              }
+              if !form.path.isEmpty {
+                Text(verbatim: URL(fileURLWithPath: form.path).lastPathComponent).font(TypeScale.small)
+              }
+              Spacer()
+              Button {
+                Task { await read() }
+              } label: {
+                Text(form.reading ? "讀取中…" : "預覽本機安全變更").minorAction(t)
+              }.disabled(form.path.isEmpty || form.reading)
+            }.buttonStyle(.plain)
+            if !form.feedback.isEmpty { Text(form.feedback).foregroundStyle(t.quiet) }
+            if let candidate = form.selected {
+              PatchText(code: candidate)
+            } else {
+              Label("排除 .env、金鑰、二進位、建置檔與符號連結。每檔最多摘錄 620 字。", systemImage: "lock").font(TypeScale.caption)
+                .foregroundStyle(t.quiet)
+            }
+          }.padding(18)
+        }
+        VStack(spacing: 8) {
+          Text("只附到本輪。點名本機工具或模擬席位後，仍須核對才會送出。").font(TypeScale.caption).foregroundStyle(t.quiet)
+          MainAction("附加這份摘錄", disabled: form.selected == nil || form.held != d.ticket || d.sending) {
+            if let code = form.selected, form.held == d.ticket, code.room == d.book.room.roomKey, d.line == nil,
+              !d.sending
+            {
+              d.codeReview = code
+              ui.openPatch = false
+            }
+          }
+        }.padding(14).frost(t.canvas)
+      }.background(t.canvas)
+        #if PARLEY_MAC
+          .fileImporter(isPresented: $form.choosing, allowedContentTypes: [.folder]) { result in
+            guard let url = try? result.get(), url.isFileURL else { return }
+            form.path = url.path
+            form.selected = nil
+            form.feedback = ""
+          }
+          .onAppear {
+            if let code = d.codeReview {
+              form.path = code.root
+              form.selected = code
+              form.held = d.ticket
+            }
+          }
+        #endif
     }
   }
 #endif

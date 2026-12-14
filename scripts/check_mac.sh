@@ -18,3 +18,7 @@ contents="$b/Build/Products/Debug/ParleyMac.app/Contents"
 test -x "$contents/Helpers/parley-group"
 test -x "$contents/MacOS/ParleyMac"
 plutil -lint "$contents/Resources/PrivacyInfo.xcprivacy"
+
+cargo build --offline --locked -p parley-cli --bin fake-claude --bin fake-agy
+xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/*.swift tests/{MacTools,R2Flow}.swift target/debug/libparley_ffi.a -o .build/mac-review-check
+.build/mac-review-check "$contents/Helpers/parley-group"

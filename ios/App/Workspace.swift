@@ -870,6 +870,13 @@ struct MessageBar: View {
   @Environment(\.tones) var t
   @FocusState private var typing: Bool
 
+  var wideReview: Bool {
+    #if PARLEY_MAC
+      return true
+    #else
+      return d.codeReview != nil
+    #endif
+  }
   var mode: String {
     if d.waking {
       if d.typedRecipients { return "確認點名" }
@@ -970,6 +977,25 @@ struct MessageBar: View {
             }
           }.font(TypeScale.caption.bold()).foregroundStyle(t.action)
         }
+        #if os(macOS)
+          if wideReview, let code = d.codeReview {
+            HStack {
+              Button {
+                ui.openPatch = true
+              } label: {
+                Label(
+                  "本輪 Git · \(code.summary?.files.count ?? 0) 檔 · " + String(code.hash.prefix(8)),
+                  systemImage: "doc.text.magnifyingglass"
+                ).font(TypeScale.caption).rowHit()
+              }
+              Button {
+                d.codeReview = nil
+              } label: {
+                Image(systemName: "xmark").iconHit("移除 Git 摘錄")
+              }
+            }.buttonStyle(.plain)
+          }
+        #endif
         let hint = "寫下觀點，或輸入 @ 點名席位…"
         #if os(iOS) || PARLEY_MAC
           TextField(
@@ -1030,6 +1056,17 @@ struct MessageBar: View {
           } label: {
             Image(systemName: "paperclip").iconHit("附加原句")
           }.disabled(!d.old.isEmpty || reason != nil)
+          #if os(macOS)
+            if wideReview && d.codeReview == nil {
+              Button {
+                ui.openPatch = true
+              } label: {
+                Label("Git", systemImage: "point.3.connected.trianglepath.dotted").font(TypeScale.caption).frame(
+                  minWidth: 52, minHeight: 44
+                ).contentShape(Rectangle())
+              }.help("預覽本機 Git 變更").disabled(d.local || d.work || d.kind != "note" || !d.old.isEmpty)
+            }
+          #endif
           Spacer(minLength: 0)
           Button {
             typing = false

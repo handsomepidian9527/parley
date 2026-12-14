@@ -209,6 +209,38 @@ struct PickQuote: View {
   }
 }
 func reserveLabel(_ amount: Int) -> String { String(format: "US$%.2f", Double(amount) / 1_000_000) }
+struct PatchText: View {
+  let code: CodeReview
+  @Environment(\.tones) var t
+  var body: some View {
+    if let summary = code.summary {
+      VStack(alignment: .leading, spacing: 12) {
+        Label("本輪 Git 摘錄 · \(summary.files.count) 檔", systemImage: "doc.text.magnifyingglass").font(
+          TypeScale.body.bold())
+        Text(verbatim: "HEAD  " + summary.baseline).font(TypeScale.caption.monospaced()).foregroundStyle(t.quiet)
+          .textSelection(.enabled)
+        ForEach(summary.files) { file in
+          VStack(alignment: .leading, spacing: 8) {
+            HStack {
+              Text(verbatim: file.alias).font(TypeScale.small.bold())
+              Spacer()
+              Text("+\(file.added)    −\(file.removed)").font(TypeScale.caption.monospaced())
+            }
+            Text(verbatim: file.snippet).font(TypeScale.caption.monospaced()).lineSpacing(4).fixedSize(
+              horizontal: false, vertical: true
+            ).textSelection(.enabled)
+            Text(verbatim: "差異指紋  " + file.version).font(TypeScale.micro.monospaced()).foregroundStyle(t.quiet)
+          }.padding(14).rowHit().paper(t.card)
+        }
+        Text("只供審查，不執行程式或工具。統計涵蓋整份差異，每檔最多 620 字。").font(TypeScale.caption).foregroundStyle(t.quiet)
+        Text(verbatim: "SHA-256  " + code.hash).font(TypeScale.micro.monospaced()).foregroundStyle(t.quiet)
+        #if PARLEY_MAC
+          DisclosureGroup("查看送出摘錄完整 JSON") { Text(verbatim: code.text).textSelection(.enabled) }.font(TypeScale.caption)
+        #endif
+      }
+    }
+  }
+}
 struct BatchPane: View {
   @ObservedObject var d: Desk
   let batch: Batch
@@ -226,16 +258,18 @@ struct BatchPane: View {
           VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
               Text("\(count) 席 · 約 \(batch.tokens) tokens").font(TypeScale.key)
-              Text("閘道總預留上限 " + reserveLabel(batch.reserve)).font(TypeScale.body.bold()).foregroundStyle(t.action)
+              Text(cli && batch.reserve == 0 ? "使用本機 CLI · 費用另計" : "閘道總預留上限 " + reserveLabel(batch.reserve)).font(
+                TypeScale.body.bold()
+              ).foregroundStyle(t.action)
               Text(
                 cli
-                  ? "CLI 設定檔不保證登入身分，可能另行計費，無法預估實際上限。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。只轉述本人勾選或指定的發言。"
+                  ? "CLI 在 Mac 啟動，核准內容會傳給供應商。登入身分未驗，無法預估實際上限。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。只轉述本人勾選或指定的發言。"
               )
               .font(TypeScale.caption).foregroundStyle(t.quiet)
             }.padding(12).rowHit().paper(t.card)
             let relay = batch.draft.relay
             let includes = relay?.choice == .previous
-            if relay == nil || includes, !d.previous.isEmpty {
+            if batch.draft.review == nil, relay == nil || includes, !d.previous.isEmpty {
               Button {
                 d.relay(includes ? nil : .previous, replacing: batch)
               } label: {
@@ -296,12 +330,13 @@ struct BatchPane: View {
                         #endif
                       }
                       Text(
-                        verbatim: lane.target + " · \(lane.tokens) tokens · "
+                        verbatim: Batch.auditTarget(lane.target, lane.member.engine) + " · \(lane.tokens) tokens · "
                           + (lane.member.engine.cli ? "另計" : reserveLabel(lane.reserve))
                       )
                       .font(TypeScale.caption).foregroundStyle(t.quiet)
                       #if os(iOS) || PARLEY_MAC
                         DisclosureGroup("核對完整內容與摘要") {
+                          if lane.member.engine.cli { Text(verbatim: "本機路徑，不外送：" + lane.target) }
                           Text(verbatim: String(decoding: (try? sortedData(lane.proof)) ?? Data(), as: UTF8.self))
                             .textSelection(.enabled)
                         }.font(TypeScale.caption)
@@ -312,6 +347,9 @@ struct BatchPane: View {
               }.frame(maxWidth: .infinity, alignment: .leading)
               Divider()
               VStack(alignment: .leading, spacing: 12) {
+                if batch.draft.review != nil {
+                  Text("共用原句與 Git 摘錄 · 下捲看完整內容").font(TypeScale.caption).foregroundStyle(t.quiet)
+                }
                 let evidence = batch.lanes.first?.quotes ?? []
                 let quotes = evidence.filter { $0.status == "current" } + evidence.filter { $0.status != "current" }
                 Text("全席共享記憶 · \(quotes.count)").font(TypeScale.small.bold()).foregroundStyle(t.action)
@@ -332,6 +370,10 @@ struct BatchPane: View {
                       .foregroundStyle(t.quiet)
                     }
                   }
+                }
+                if let code = batch.draft.review {
+                  Divider()
+                  PatchText(code: code)
                 }
               }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -374,6 +416,9 @@ struct AuditPane: View {
             Text(
               "約 \(r.estimates) tokens · " + (r.member.engine.cli ? "CLI 費用另計" : "閘道預留上限 " + reserveLabel(r.reserve))
             ).font(TypeScale.small.bold())
+            if let code = r.reviewHash {
+              Text(verbatim: "Git 摘錄 SHA-256  " + code).font(TypeScale.caption.monospaced()).foregroundStyle(t.quiet)
+            }
             if let count = r.noteCount { Text("已核准本席私有筆記 \(count) 則").font(TypeScale.caption) }
             let parent = row.str("parent")
             Quotation(title: "本輪提問", target: d.rows.first { $0.eventID == parent }) {

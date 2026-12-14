@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor final class HomeState: ObservableObject {
+  @Published var openPatch = false
   @Published var pocketOpen = false
   func enter(_ d: Desk, _ room: Room, _ id: String) {
     guard !d.sending, d.roster(room).members.contains(where: { $0.id == id }) else { return }
@@ -84,6 +85,7 @@ import UniformTypeIdentifiers
     if let target { d.jump(target) }
   }
   func clear() {
+    openPatch = false
     pocketOpen = false
     tab = 0
     path = []
@@ -225,6 +227,9 @@ extension View {
             PocketPanel(d: d, ui: ui, seat: seat, key: pocket.key).id(pocket.key).typePage(t).fittedSheet(500)
           }
         }
+        #if PARLEY_MAC
+          .sheet(isPresented: $ui.openPatch) { PatchPanel(d: d, ui: ui).typePage(t).fittedSheet(665) }
+        #endif
         .sheet(isPresented: $ui.creation) { GroupEditor(d: d, ui: ui).typePage(t).fittedSheet(525) }
         .sheet(isPresented: $ui.attaching) { PickQuote(d: d, ui: ui).typePage(t).fittedSheet() }
         .sheet(isPresented: present($ui.report)) {

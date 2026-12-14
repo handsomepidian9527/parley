@@ -248,9 +248,9 @@ struct SettingsIndex: View {
         SectionLabel(name: "連線")
         route("個人閘道與限時憑證", "network") { Credentials() }.paper(t.card)
         #if PARLEY_MAC
-          if let desk { route("本機工具與隔離設定檔", "terminal") { ProfileEditor(d: desk) }.paper(t.card) }
+          if let desk { route("連接模型 · 本機工具與雙分身", "terminal") { ProfileEditor(d: desk) }.paper(t.card) }
         #elseif os(macOS)
-          if desktopPreview { PolicyRow(title: "本機工具與隔離設定檔", symbol: "terminal").paper(t.card) }
+          if desktopPreview { PolicyRow(title: "連接模型 · 本機工具與雙分身", symbol: "terminal").paper(t.card) }
         #endif
         Text("本機整理不需連線。每次換模型都要先預覽。").font(TypeScale.caption).foregroundStyle(t.quiet).padding(.horizontal, 4)
       }

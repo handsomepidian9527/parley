@@ -113,8 +113,23 @@ final class Walkthrough: ObservableObject, Identifiable {
   @Published var message: String?
   @Published var focus: String?
   @Published var preview: Preview?
+  @Published var codeReview: CodeReview? { didSet { invalidateDraft() } }
   #if os(macOS)
-    @Published var profiles = Profiles()
+    @Published var profiles = Profiles() { didSet { invalidateDraft() } }
+    var localPins: URL { localFolder.appending(path: "parley-tools-v1.json") }
+    func confirmProfiles() throws {
+      guard !sending, !locked else { throw Trouble(code: "profile") }
+      var next = profiles
+      try next.confirm()
+      try FileManager.default.createDirectory(at: localFolder, withIntermediateDirectories: true)
+      try JSONEncoder().encode(next.pins).write(to: localPins, options: [.atomic, .completeFileProtection])
+      profiles = next
+    }
+    func clearProfiles() throws {
+      guard !sending else { throw Trouble(code: "profile") }
+      profiles = Profiles()
+      if FileManager.default.fileExists(atPath: localPins.path) { try FileManager.default.removeItem(at: localPins) }
+    }
   #endif
   @Published var register = Register()
   @Published var batch: Batch?
@@ -169,7 +184,10 @@ final class Walkthrough: ObservableObject, Identifiable {
     init(folder: URL? = nil) {
       file = (folder ?? URL(fileURLWithPath: ".build/read-only-preview")).appending(path: "parley.json")
       locked = folder == nil
-      if !locked { restore() }
+      if !locked {
+        restore()
+        profiles.restore(localPins)
+      }
     }
   #endif
   private func restore() {
@@ -274,6 +292,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     }
     do {
       let previous = book.room.roomKey
+      codeReview = nil
       line = nil
       let draft = Draft(
         input: input, kind: kind, local: local, reply: replyIDs, old: old, work: work, to: mentions, wake: wake,
@@ -316,6 +335,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     }
   }
   func reset() {
+    codeReview = nil
     invalidateDraft()
     mentions = []
     background = false
@@ -442,6 +462,9 @@ final class Walkthrough: ObservableObject, Identifiable {
         delay = nil
         wipeID = UUID()
         var failed = false
+        #if os(macOS)
+          do { try clearProfiles() } catch { failed = true }
+        #endif
         #if os(iOS) || PARLEY_MAC
           for key in ["letter", "round", "warm", "recentRoom"] { UserDefaults.standard.removeObject(forKey: key) }
           do { try Access.clear() } catch { failed = true }
