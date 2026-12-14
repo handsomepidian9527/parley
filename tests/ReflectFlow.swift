@@ -11,17 +11,13 @@ import Foundation
       try d.keepNote(d.compartment!.key, text: "TRACE_PRIVATE")
       let (key, note) = (d.compartment!.key, d.compartment!.notes[0].id)
       let history = { d.history(key, noteID: note) }
-      d.privateInput = "QUERY_PRIVATE"
-      d.submit()
-      let cancelled = d.batch!
+      let cancelled = try d.testCard("QUERY_PRIVATE")
       precondition(history().isEmpty && cancelled.lanes[0].pocket.notes.map(\.id) == [note])
       d.relay(nil, replacing: cancelled, omit: true)
       await d.dispatch(cancelled)
       await d.dispatch(d.batch!)
       precondition(history().isEmpty && d.compartment!.posts.count == 2)
-      d.privateInput = "CONFIRM_PRIVATE"
-      d.submit()
-      let accepted = d.batch!
+      let accepted = try d.testCard("CONFIRM_PRIVATE")
       await d.dispatch(accepted)
       await d.dispatch(accepted)
       precondition(history().map(\.request) == [accepted.lanes[0].id] && history()[0].direct)

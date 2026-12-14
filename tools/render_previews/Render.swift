@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines","--tools","--reflect"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--native","--lines","--tools","--reflect","--dot-handoff"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -529,7 +529,7 @@ struct Plate:View {
       t.canvas
       if wide && sheet {
         NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))
-        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:(["backlinks","history","readback"].contains(name) ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
+        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:(["backlinks","history","readback"].contains(name) || name.hasPrefix("dot-") ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
       .environment(\.locale,Locale(identifier:"zh_Hant_TW"))
@@ -581,7 +581,8 @@ struct Plate:View {
     return
   }
   let reflect=CommandLine.arguments.contains("--reflect")
-  if reflect || CommandLine.arguments.contains("--lines"){
+  let dot=CommandLine.arguments.contains("--dot-handoff")
+  if reflect || dot || CommandLine.arguments.contains("--lines"){
     let space=Room(project:"studio",title:"課間專題",id:"private",name:"校園導航")
     var a=team.members[0],b=team.members[1]
     a.name="模擬.演算法分析";a.duty="比較步行距離與轉彎次數。"
@@ -595,6 +596,20 @@ struct Plate:View {
     ui.enter(d,space,b.id)
     try d.keepNote(d.compartment!.key,text:"現場先問：第一個路口往哪走？")
     ui.enter(d,space,a.id)
+    if dot {
+      let key=d.compartment!.key, editor=PocketEditor()
+      let raw = #"{"v":1,"kind":"handoff","note":"試走時，分開記錄轉彎次數與多走的距離。"}"#
+      for name in ["dot-line","dot-input","dot-preview","dot-saved"]{
+        if name=="dot-input"{editor.text=raw}
+        if name=="dot-saved"{try d.confirmDot(d.previewDot(key,raw:raw),raw:raw);editor.text=""}
+        for wide in [false,true] {for scheme in [ColorScheme.light,.dark] {
+          if name=="dot-preview"{try d.previewDot(key,raw:raw)}
+          if name=="dot-line" {try plate(NativePlate(d:d,ui:ui,wide:wide),name,wide,scheme)}
+          else {try plate(DotPanel(d:d,key:key,editor:editor),name,wide,scheme,true)}
+        }}
+      }
+      return
+    }
     try d.keepNote(d.compartment!.key,text:"比較多走 30 公尺能否少轉兩次。")
     d.privateInput="幫我列出試走要量的指標。"
     d.submit()

@@ -1123,6 +1123,7 @@ struct DirectLinks: View {
   }
 }
 @MainActor final class PocketEditor: ObservableObject {
+  @Published var dotOpen = false
   @Published var opened: String?
   @Published var selected: String?
   @Published var copied = false
@@ -1150,12 +1151,21 @@ struct DirectLine: View {
           Label("口袋 \(pocket.notes.count)", systemImage: "tray").miniPrimary(t)
         }
       }
-      Button {
-        ui.visit(d, d.book.room)
-      } label: {
-        Label("回共用議室", systemImage: "arrow.turn.up.left").font(TypeScale.caption.weight(.medium)).frame(minHeight: 44)
-      }
-      .disabled(d.sending)
+      HStack {
+        Button {
+          ui.visit(d, d.book.room)
+        } label: {
+          Label("回共用議室", systemImage: "arrow.turn.up.left").frame(minHeight: 44)
+        }
+        Spacer()
+        Button {
+          editor.dotOpen = true
+        } label: {
+          Label("Dot 交接", systemImage: "tray.and.arrow.down").frame(minHeight: 44)
+        }.sheet(isPresented: $editor.dotOpen) {
+          DotPanel(d: d, key: pocket.key).typePage(t).fittedSheet(500)
+        }
+      }.font(TypeScale.caption.weight(.medium)).disabled(d.sending)
     }.padding(.horizontal, 16).padding(.top, 10)
   }
   func copy() {
@@ -1430,5 +1440,107 @@ struct PocketPanel: View {
         }
       }
     }.background(t.canvas).buttonStyle(.plain)
+  }
+}
+
+struct DotPanel: View {
+  @ObservedObject var d: Desk
+  let key: String
+  @StateObject var editor = PocketEditor()
+  @Environment(\.tones) var t
+  @Environment(\.dismiss) var dismiss
+  func act(_ f: () throws -> Void) {
+    do {
+      try f()
+      editor.error = ""
+    } catch { editor.error = error.localizedDescription }
+  }
+  @ViewBuilder var input: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      if let draft = d.dotDraft, draft.key == key {
+        Text("核對後只加入這條專線").font(TypeScale.small.bold())
+        Text(verbatim: draft.text).font(TypeScale.body).lineSpacing(5)
+        Text("有效至 " + draft.until.formatted(date: .omitted, time: .standard)).font(TypeScale.caption).foregroundStyle(
+          t.quiet)
+        HStack {
+          Button {
+            d.cancelDot()
+          } label: {
+            Text("返回修改").minorAction(t)
+          }
+          Spacer()
+          Button {
+            act {
+              try d.confirmDot(draft, raw: editor.text)
+              editor.text = ""
+            }
+          } label: {
+            Text("確認加入本機").miniPrimary(t)
+          }
+        }
+      } else {
+        #if os(iOS) || PARLEY_MAC
+          TextField("手動輸入或貼上短文", text: $editor.text, axis: .vertical)
+            .textFieldStyle(.plain).lineLimit(2...5).autocorrectionDisabled().onChange(of: editor.text) { _, _ in
+              d.cancelDot()
+            }
+        #else
+          Text(verbatim: editor.text.isEmpty ? "手動輸入或貼上短文" : editor.text).foregroundStyle(t.quiet)
+        #endif
+        Text("單行最多 120 字，不含連結或點名。也可貼上 v1 JSON：").font(TypeScale.caption).foregroundStyle(t.quiet)
+        Text(verbatim: #"{"v":1,"kind":"handoff","note":"下一步"}"#).font(TypeScale.caption.monospaced())
+        Button {
+          act { try d.previewDot(key, raw: editor.text) }
+        } label: {
+          Text("預覽交接").miniPrimary(t)
+        }
+        .disabled(editor.text.isEmpty)
+      }
+    }.padding(15).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      SheetTitle(name: "本機交接") { dismiss() }
+      Viewport {
+        if let p = d.compartment, p.key == key, let seat = d.member {
+          VStack(alignment: .leading, spacing: 16) {
+            HStack {
+              Face(member: seat, size: 44)
+              VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: d.book.room.label).font(TypeScale.caption).foregroundStyle(t.quiet)
+                Text(verbatim: seat.name).font(TypeScale.key)
+              }
+            }
+            Text("手動加入的 Dot 交接 · 未驗證來源").font(TypeScale.small.bold())
+            Text("沒有連接 Dot。只留在本機，不加入對話、筆記或模型請求。請勿貼入密碼或個資。")
+              .font(TypeScale.small).foregroundStyle(t.quiet).lineSpacing(4)
+            input
+            if !editor.error.isEmpty { Text(editor.error).font(TypeScale.small) }
+            if d.dotDraft == nil {
+              ForEach(d.dotNotes(key)) { item in
+                VStack(alignment: .leading, spacing: 8) {
+                  Text(verbatim: item.text).lineSpacing(5)
+                  Button {
+                    editor.removing = item.id.uuidString
+                  } label: {
+                    Text("刪除交接").minorAction(t)
+                  }
+                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
+              }
+            }
+          }.padding(18)
+        }
+      }
+    }.background(t.canvas).buttonStyle(.plain).onDisappear { if d.dotDraft?.key == key { d.cancelDot() } }
+      .alert(
+        "刪除此專線的這則本機交接？",
+        isPresented: Binding(get: { editor.removing != nil }, set: { if !$0 { editor.removing = nil } }),
+        presenting: editor.removing
+      ) { value in
+        Button("取消", role: .cancel) {}
+        Button("刪除", role: .destructive) {
+          if let id = UUID(uuidString: value) { act { try d.deleteDot(key, id: id, confirmed: true) } }
+        }
+      }
   }
 }

@@ -143,6 +143,7 @@ struct NoteTrace: Codable, Identifiable {
   var noteIDs: [String]
 }
 struct Pocket: Codable {
+  var dot: [DotNote]?
   var traces: [NoteTrace]?
   mutating func trimTraces(removing ask: String? = nil) {
     guard var items = traces else { return }

@@ -163,6 +163,7 @@ final class Walkthrough: ObservableObject, Identifiable {
       if FileManager.default.fileExists(atPath: localPins.path) { try FileManager.default.removeItem(at: localPins) }
     }
   #endif
+  @Published private(set) var dotDraft: DotDraft?
   @Published var register = Register()
   @Published var batch: Batch?
   @Published var mentions = [String]() { didSet { if mentions != oldValue { invalidateDraft() } } }
@@ -191,6 +192,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     }
   }
   private func invalidateDraft() {
+    dotDraft = nil
     generation = UUID()
     batch?.cancel()
     batch = nil
@@ -707,4 +709,71 @@ struct Incoming: Identifiable {
       body = text
     }
   #endif
+}
+
+// Untrusted text only. Never enters the conversational posts, note selector or batch.
+struct DotNote: Codable, Identifiable {
+  let id: UUID
+  let text: String
+}
+struct DotDraft: Identifiable {
+  let id = UUID(), until = Date().addingTimeInterval(300)
+  let key: String, raw: String, text: String, ticket: Desk.PasteTicket, seat: Member, revision: UUID
+  private struct Envelope: Decodable { let v: Int, kind: String, note: String }
+  static func parse(_ raw: String) throws -> String {
+    let bad = Trouble(code: "bad_dot")
+    guard raw.utf8.count <= 2048 else { throw bad }
+    var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if value.hasPrefix("{") {
+      // Exactly three fields, any order; Decodable also requires every key. No duplicate or loose JSON.
+      let field = #"(?:\"v\"\s*:\s*1|\"kind\"\s*:\s*\"handoff\"|\"note\"\s*:\s*\"(?:[^\"\\]|\\.)*\")"#
+      let pattern = #"\A\{\s*"# + field + #"(?:\s*,\s*"# + field + #"){2}\s*\}\z"#
+      guard value.range(of: pattern, options: .regularExpression) != nil,
+        let item = try? JSONDecoder().decode(Envelope.self, from: Data(value.utf8)), item.v == 1, item.kind == "handoff"
+      else { throw bad }
+      value = item.note.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    let blocked = #"(?i)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}{}@\[\]\\/]|^\s*(?:[a-z][a-z0-9+.-]*:|[">]|send to |route to )"#
+    guard !value.isEmpty, value.count <= 120, value.utf8.count <= 512, !privateLink(value),
+      value.range(of: blocked, options: .regularExpression) == nil
+    else { throw bad }
+    return value
+  }
+}
+extension Desk {
+  func dotNotes(_ key: String) -> [DotNote] {
+    guard let p = compartment, p.key == key, p.archiveName == nil else { return [] }
+    return p.dot ?? []
+  }
+  func cancelDot() { dotDraft = nil }
+  @discardableResult func previewDot(_ key: String, raw: String) throws -> DotDraft {
+    cancelDot()
+    guard let seat = member, let p = compartment, p.key == key, p.archiveName == nil,
+      !loading, !sending, batch == nil
+    else { throw Trouble(code: "approval_invalid") }
+    let text = try DotDraft.parse(raw)
+    guard !dotNotes(key).contains(where: { $0.text == text }) else { throw Trouble(code: "dot_repeat") }
+    let draft = DotDraft(key: key, raw: raw, text: text, ticket: ticket, seat: seat, revision: team.revision)
+    dotDraft = draft
+    return draft
+  }
+  func confirmDot(_ draft: DotDraft, raw: String, now: Date = .now) throws {
+    defer { cancelDot() }
+    guard let held = dotDraft, held.id == draft.id, held.raw.utf8.elementsEqual(raw.utf8), now < held.until,
+      held.ticket == ticket, held.seat == member, held.revision == team.revision, batch == nil, !loading
+    else { throw Trouble(code: "approval_invalid") }
+    try changePocket(held.key) { p in
+      guard p.archiveName == nil, p.dot?.contains(where: { $0.text == held.text }) != true else {
+        throw Trouble(code: "dot_repeat")
+      }
+      p.dot = [DotNote(id: held.id, text: held.text)] + (p.dot ?? [])
+    }
+  }
+  func deleteDot(_ key: String, id: UUID, confirmed: Bool) throws {
+    guard confirmed, dotNotes(key).contains(where: { $0.id == id }) else { throw Trouble(code: "approval_invalid") }
+    try changePocket(key) { p in
+      p.dot?.removeAll { $0.id == id }
+      if p.dot?.isEmpty == true { p.dot = nil }
+    }
+  }
 }

@@ -123,8 +123,6 @@ import Foundation
     precondition((try? x.patch()) == nil)
     try d.clearProfiles()
     precondition(!fm.fileExists(atPath: d.localPins.path))
-    print(
-      "R2 PASS: Mac helper via Desk + Rust, fake Claude A/B; bundled AGY rejected. Separate fixture helper: A/B/AGY; isolated stdin, changed pin, deleted/redirected directory, stale HEAD diff, canceled and replayed approvals blocked, filters rejected."
-    )
+    print("R2 PASS: bundled helper, fake Claude A/B, AGY blocked; fixture A/B/G, Git, pins, approvals, isolation.")
   }
 }

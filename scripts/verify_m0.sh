@@ -8,19 +8,17 @@ cargo test --offline --locked --workspace -- --nocapture
 scripts/check_budget.sh
 cargo build --offline --locked -p parley-ffi
 cargo build --offline --locked --bins -p parley-cli
-xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/Bridge.swift tests/BridgeSmoke.swift \
-  target/debug/libparley_ffi.a -o .build/bridge-smoke
-.build/bridge-smoke
-xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/{Bridge,Records}.swift tests/PhoneFlow.swift target/debug/libparley_ffi.a -o .build/phone-flow
-.build/phone-flow
-xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/{Bridge,Records,Gateway}.swift tests/GatewayFlow.swift target/debug/libparley_ffi.a -o .build/gateway-flow
-.build/gateway-flow
-xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/*.swift tests/DeskFlow.swift \
-  target/debug/libparley_ffi.a -o .build/desk-flow
-.build/desk-flow
-xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/*.swift tests/{GroupFlow,ReflectFlow}.swift \
-  target/debug/libparley_ffi.a -o .build/group-flow
-.build/group-flow
+flow() {
+  local bin=".build/$1"
+  shift
+  xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include "$@" target/debug/libparley_ffi.a -o "$bin"
+  "$bin"
+}
+flow bridge-smoke ios/App/Bridge.swift tests/BridgeSmoke.swift
+flow phone-flow ios/App/{Bridge,Records}.swift tests/PhoneFlow.swift
+flow gateway-flow ios/App/{Bridge,Records,Gateway}.swift tests/GatewayFlow.swift
+flow desk-flow ios/App/*.swift tests/DeskFlow.swift
+flow group-flow ios/App/*.swift tests/{GroupFlow,ReflectFlow,DotHandoffFlow}.swift
 # Isolate generated simulator project: preserve the user's signing choices and device slice.
 build=$(mktemp -d "$PWD/.build/simulator.XXXXXX")
 echo "Verification project: $build"

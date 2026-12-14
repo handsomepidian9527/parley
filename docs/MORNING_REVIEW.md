@@ -1,4 +1,25 @@
-# Parley｜從一則筆記回看當次核對
+# Parley｜手動加入 Dot 交接
+
+**議室 → 1:1 專線 → Dot 交接**。手動貼入短文或下面的 v1 JSON。先按「預覽交接」，核對議室、席位和將保存的完整正文，再按「確認加入本機」。返回修改、關閉、換席或過五分鐘都要重新預覽。[本人短驗收](USER_SMOKE_TEST.md)
+
+```json
+{"v":1,"kind":"handoff","note":"試走時，分開記錄轉彎次數與多走的距離。"}
+```
+
+- 這是**未驗證的手動來源**。沒有連接個人 Dot，也不會替你執行指令、讀取對話或自動派送。用系統操作貼上，不主動讀剪貼簿。別貼入密碼、個資或敏感資料。
+- 輸入上限 2,048 UTF-8 bytes；去頭尾空白後的正文限單行 1–120 字、512 bytes。JSON 只接受範例中的三個欄位，不接受目標席位等額外欄位。點名、網址及部分控制或指令格式會被拒絕；格式檢查不等於完整內容審查。
+- 確認只保存**本席獨立本機交接**，不進兩則草稿、私有筆記核對紀錄、模型請求、共享記憶、複製摘要或匯出。同一專線仍存在的相同正文不再新增。回到同一入口查看；按「刪除交接」後需再次確認。移出席位時隨舊專線封存，不交給同名新席；清除封存專線會連同其中的交接一起清除。
+
+| 操作 | Mac | iPhone |
+|---|---|---|
+| 1:1 入口 | [淺](previews/native/mac-dot-line-light.png)／[深](previews/native/mac-dot-line-dark.png) | [淺](previews/native/phone-dot-line-light.png)／[深](previews/native/phone-dot-line-dark.png) |
+| 手動貼入 | [淺](previews/native/mac-dot-input-light.png)／[深](previews/native/mac-dot-input-dark.png) | [淺](previews/native/phone-dot-input-light.png)／[深](previews/native/phone-dot-input-dark.png) |
+| 核對目的地與短文 | [淺](previews/native/mac-dot-preview-light.png)／[深](previews/native/mac-dot-preview-dark.png) | [淺](previews/native/phone-dot-preview-light.png)／[深](previews/native/phone-dot-preview-dark.png) |
+| 本機查看／刪除 | [淺](previews/native/mac-dot-saved-light.png)／[深](previews/native/mac-dot-saved-dark.png) | [淺](previews/native/phone-dot-saved-light.png)／[深](previews/native/phone-dot-saved-dark.png) |
+
+`bash tools/render_previews/render.sh --dot-handoff` 使用本機合成議室與共用 SwiftUI 畫面。此為靜態渲染，輸入框與系統外框為示意；不代表已在真機操作、測試鍵盤、VoiceOver 或連接 Dot。
+
+## 從一則筆記回看當次核對
 
 開啟 **1:1 專線 → 口袋**，找到「曾附於 N 次核對」。展開後，從新到舊列出核對時間、專線或共用議室、當時引擎及批次短碼。按其中一筆，只讀當時的提問與本席回覆；不會重送。次數指本人確認附上，不代表模型已收件或採納。
 

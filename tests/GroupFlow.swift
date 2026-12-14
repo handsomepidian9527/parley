@@ -3,11 +3,32 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension Desk {
+  func testCard(_ question: String? = nil) throws -> Batch {
+    if let question { if line == nil { input = question } else { privateInput = question } }
+    submit()
+    guard let batch else { throw Trouble(code: "missing_preview") }
+    return batch
+  }
+  func testRelay(_ choice: RelayChoice?, replacing prior: Batch? = nil, omit: Bool? = nil) throws -> Batch {
+    relay(choice, replacing: prior, omit: omit)
+    guard let batch else { throw Trouble(code: "missing_relay") }
+    return batch
+  }
+  func testExport() throws -> String {
+    var q = book.query
+    q["question"] = "驗證"
+    q["destination"] = "export"
+    return String(decoding: try sortedData(book.call("preview", ["query": q])), as: UTF8.self)
+  }
+}
 @main struct GroupFlow {
+  @MainActor static func fixture(_ name: String) -> (URL, Desk, HomeState) {
+    let root = URL.currentDirectory().appending(path: ".build/\(name)-\(UUID())").resolvingSymlinksInPath()
+    return (root, Desk(folder: root), HomeState())
+  }
   @MainActor static func native() throws {
-    let folder = URL.currentDirectory().appending(path: ".build/chamber-\(UUID())")
-    let d = Desk(folder: folder)
-    let ui = HomeState()
+    let (folder, d, ui) = fixture("chamber")
     let pane = MemoryPane(d: d, ui: ui)
     var state = d.book
     let old = try state.add("週五", kind: "decision")
@@ -54,8 +75,7 @@ import UniformTypeIdentifiers
     precondition(d.candidates.count == 1)
     d.address(d.candidates.first!)
     precondition(!d.completing && d.input.isEmpty && d.mentions.count == 1)
-    d.submit()
-    guard let approved = d.batch else { throw Trouble(code: "preview") }
+    let approved = try d.testCard()
     let ids = approved.lanes[0].quotes.map(\.eventID)
     precondition(ids.contains(reason) && ids.contains(current) && !ids.contains(secret))
     var team = d.team
@@ -89,9 +109,7 @@ import UniformTypeIdentifiers
     print("Native: 20 checks; isolated snapshots, decisions, mentions, portrait identity and filter reset.")
   }
   @MainActor static func interaction() throws {
-    let folder = URL.currentDirectory().appending(path: ".build/scenario-\(UUID())")
-    let d = Desk(folder: folder)
-    let ui = HomeState()
+    let (_, d, ui) = fixture("scenario")
     try d.replaceTeam(Team(members: Array(Member.catalog.prefix(3))))
     var group = d.team
     group.leader = group.members.last?.id
@@ -148,9 +166,8 @@ import UniformTypeIdentifiers
     print("Group interaction: 11 checks; mentions, explicit target, long generated names and conflict scope.")
   }
   @MainActor static func workflow() async throws {
-    let root = URL.currentDirectory().appending(path: ".build/group-\(UUID().uuidString)").resolvingSymlinksInPath()
+    let (root, d, ui) = fixture("group")
     let bin = URL.currentDirectory().appending(path: "target/debug").resolvingSymlinksInPath()
-    let d = Desk(folder: root)
     try d.replaceTeam(Team(members: Array(Member.catalog.prefix(3))))
     d.typed("@總控")
     precondition(d.candidates.map(\.name) == ["總控工程師"])
@@ -158,18 +175,15 @@ import UniformTypeIdentifiers
     precondition(d.input.isEmpty && d.mentions == [d.team.members.last!.id])
     d.reset()
     d.typed("@所有人")
-    d.submit()
-    guard let cancelled = d.batch else { throw Trouble(code: "members") }
+    let cancelled = try d.testCard()
     d.batch = nil
     await d.dispatch(cancelled)
     precondition(d.rows.isEmpty)
-    d.submit()
-    guard let first = d.batch else { throw Trouble(code: "members") }
+    let first = try d.testCard()
     d.input = "變更"
     await d.dispatch(first)
     precondition(d.rows.isEmpty && d.batch == nil)
-    d.submit()
-    guard let batch = d.batch else { throw Trouble(code: "members") }
+    let batch = try d.testCard()
     await d.dispatch(batch)
     precondition(d.rows.map(\.status) == ["ask", "answer", "answer", "answer"] && d.rows.allSatisfy(\.mask))
     precondition(d.register.reports.count == 3 && d.register.reports.values.allSatisfy { $0.mock && $0.elapsed > 200 })
@@ -189,9 +203,7 @@ import UniformTypeIdentifiers
     try d.replaceTeam(team)
     try d.confirmProfiles()
     d.address(nil)
-    d.input = "評估 Desk.swift。"
-    d.submit()
-    guard let proposal = d.batch else { throw Trouble(code: "profile") }
+    let proposal = try d.testCard("評估 Desk.swift。")
     let good = d.profiles.home[.claudeA]
     d.profiles.home[.claudeA] = d.profiles.home[.claudeB]
     await d.dispatch(proposal)
@@ -199,8 +211,7 @@ import UniformTypeIdentifiers
     d.message = nil
     d.profiles.home[.claudeA] = good
     d.submit()
-    d.relay(nil, replacing: d.batch, omit: true)
-    guard let ready = d.batch else { throw Trouble(code: "profile") }
+    let ready = try d.testRelay(nil, replacing: d.batch, omit: true)
     await d.dispatch(ready)
     guard d.message == nil else { throw Trouble(code: "reconcile") }
     precondition(
@@ -214,7 +225,6 @@ import UniformTypeIdentifiers
       !saved.contains("binaryId") && !saved.contains("homeId") && !saved.contains("fake-claude")
         && !saved.contains("fake-agy"))
     precondition((try? d.profiles.call(ready.lanes[0])) == nil)
-    let ui = HomeState()
     for (m, key) in zip(team.members, ["A", "B", "G"]) {
       ui.enter(d, .first, m.id)
       try d.keepNote(d.compartment!.key, text: "PRIVATE_FIXTURE_" + key)
@@ -225,8 +235,7 @@ import UniformTypeIdentifiers
     d.address(nil)
     d.submit()
     precondition(d.batch?.draft.omitNotes == true && d.batch?.lanes.allSatisfy { $0.pocket.notes.isEmpty } == true)
-    d.relay(nil, replacing: d.batch, omit: false)
-    guard let echo = d.batch else { throw Trouble(code: "profile") }
+    let echo = try d.testRelay(nil, replacing: d.batch, omit: false)
     await d.dispatch(echo)
     guard d.message == nil else { throw Trouble(code: "reconcile") }
     precondition(d.rows.count == 12 && d.previous.isEmpty && !d.handoff.contains("PRIVATE_FIXTURE"))
@@ -241,14 +250,9 @@ import UniformTypeIdentifiers
     let stream = String(decoding: try sortedData(d.book.state!), as: UTF8.self)
     let reports = String(decoding: try JSONEncoder().encode(d.register.reports), as: UTF8.self)
     precondition(!stream.contains("PRIVATE_FIXTURE") && !reports.contains("PRIVATE_FIXTURE"))
-    var q = d.book.query
-    q["question"] = "驗證"
-    q["destination"] = "export"
-    let bundle = String(decoding: try sortedData(d.book.call("preview", ["query": q])), as: UTF8.self)
+    let bundle = try d.testExport()
     precondition(!bundle.contains("PRIVATE_FIXTURE"))
-    print(
-      "R1 Echo: 3 real adapter processes with fake-claude A/B + fake-agy, private markers checked on stdin, local answers isolated."
-    )
+    print("R1 Echo: actual Rust adapters, isolated stdin and local answers for fake A/B/G passed.")
     team.leader = team.members.last?.id
     try d.replaceTeam(team)
     d.input = "預設"
@@ -259,12 +263,15 @@ import UniformTypeIdentifiers
     precondition(d.batch == nil && d.rows.last?.status == "note")
     d.remove(nil, confirmedWipe: true)
     precondition(Desk(folder: root).register.reports.isEmpty && d.register.teams.isEmpty)
-    print(
-      "Group runtime: 16 checks; 3 simulated, 3 concurrent actual Rust adapters with fake A/B/G binaries; no network.")
+    print("Group runtime: 16 checks: 3 simulations, 3 Rust routes to fake A/B/G, offline.")
+  }
+  @MainActor static func render(_ spec: AvatarSpec) throws -> Data {
+    let image = ImageRenderer(content: Sculpture(spec: spec, size: 48))
+    guard let raw = image.cgImage?.dataProvider?.data else { throw Trouble(code: "image") }
+    return raw as Data
   }
   @MainActor static func n3() async throws {
-    let root = URL.currentDirectory().appending(path: ".build/n3-\(UUID())")
-    let d = Desk(folder: root)
+    let (root, d, _) = fixture("n3")
     try d.replaceTeam(Team(members: Array(Member.catalog.prefix(3))))
     var team = d.team
     let ids = team.members.map(\.id)
@@ -275,12 +282,7 @@ import UniformTypeIdentifiers
     var all = Set<AvatarSpec>()
     for s in 0...5 { for p in 0...5 { for e in 0...3 { all.insert(AvatarSpec(shape: s, palette: p, eyes: e)) } } }
     precondition(all.count == 144 && all.allSatisfy(\.valid))
-    var samples = Set<Data>()
-    for spec in all {
-      let image = ImageRenderer(content: Sculpture(spec: spec, size: 48))
-      guard let raw = image.cgImage?.dataProvider?.data else { throw Trouble(code: "image") }
-      samples.insert(raw as Data)
-    }
+    let samples = try Set(all.map(render))
     precondition(samples.count == 144)
     precondition(!AvatarSpec(shape: 6, palette: 0, eyes: 0).valid && !AvatarSpec(shape: 1, palette: 0, eyes: 4).valid)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -321,9 +323,7 @@ import UniformTypeIdentifiers
     _ = try n.add("不外送", kind: "note", local: true)
     try d.commit(n)
     let topic = "原本問題不應夾帶"
-    d.input = topic
-    d.submit()
-    guard let first = d.batch else { throw Trouble(code: "host") }
+    let first = try d.testCard(topic)
     let packet = String(decoding: try sortedData(first.lanes[0].wire), as: UTF8.self)
     precondition(
       first.lanes.count == 1 && first.lanes[0].member.id == ids[2] && !packet.contains(key)
@@ -338,14 +338,12 @@ import UniformTypeIdentifiers
     precondition(d.batch == nil && d.input == "保留")
     d.reset()
     d.message = nil
-    d.relay(action)
-    let cancelled = d.batch!
+    let cancelled = try d.testRelay(action)
     cancelled.cancel()
     await d.dispatch(cancelled)
     precondition(d.rows.count == 6 && d.register.reports.count == 1)
     d.message = nil
-    d.relay(action)
-    guard let hand = d.batch else { throw Trouble(code: "handoff") }
+    let hand = try d.testRelay(action)
     precondition(
       hand.lanes.count == 2 && Set(hand.lanes.map(\.id)).count == 2 && Set(hand.lanes.map(\.digest)).count == 2)
     precondition(
@@ -359,12 +357,9 @@ import UniformTypeIdentifiers
     precondition(d.register.reports.count == 3 && d.previous.count == 2 && d.batch == nil)
     let a = d.rows.first { d.register.reports[$0.eventID]?.member.id == ids[0] }!
     precondition(d.register.reports[a.eventID]?.forwarded == [host.eventID])
-    d.input = "收斂"
-    d.submit()
-    let plain = d.batch!
+    let plain = try d.testCard("收斂")
     precondition(plain.draft.relay == nil && !plain.lanes[0].payload.str("question").contains(a.text))
-    d.relay(.previous, replacing: plain)
-    guard let included = d.batch else { throw Trouble(code: "previous") }
+    let included = try d.testRelay(.previous, replacing: plain)
     precondition(included.id != plain.id && included.tokens > plain.tokens && included.draft.relay?.ids == d.previous)
     precondition(
       included.lanes[0].payload.str("question").contains(a.text)
@@ -375,8 +370,7 @@ import UniformTypeIdentifiers
     precondition(d.batch?.draft.relay == nil && d.input == "收斂" && d.batch?.id != plain.id)
     d.reset()
     let rebuttal = RelayChoice.respond(a.eventID, [ids[1]])
-    d.relay(rebuttal)
-    let review = d.batch!
+    let review = try d.testRelay(rebuttal)
     precondition(
       review.lanes.count == 1 && review.lanes[0].payload.str("question").contains(a.text)
         && review.lanes[0].member.id == ids[1])
@@ -384,8 +378,7 @@ import UniformTypeIdentifiers
     let b = d.rows.last!.eventID
     precondition(d.register.reports[b]?.forwarded == [a.eventID] && d.rows.last!.mask)
     let close = RelayChoice.respond(b, [ids[2]])
-    d.relay(close)
-    let final = d.batch!
+    let final = try d.testRelay(close)
     await d.dispatch(final)
     let reopened = Desk(folder: root)
     precondition(
@@ -397,18 +390,13 @@ import UniformTypeIdentifiers
       d.rows.contains { $0.eventID == finalRow.eventID } && d.previous.isEmpty && Desk(folder: root).previous.isEmpty)
     d.remove(finalRow.eventID)
     precondition(d.previous.isEmpty && Desk(folder: root).previous.isEmpty)
-    var q = d.book.query
-    q["question"] = "驗證"
-    q["destination"] = "export"
-    let export = String(decoding: try sortedData(d.book.call("preview", ["query": q])), as: UTF8.self)
+    let export = try d.testExport()
     precondition(
       !export.contains(key) && !export.contains(host.text) && !export.contains(a.text) && !export.contains(topic))
-    d.relay(close)
-    let expired = d.batch!
+    let expired = try d.testRelay(close)
     precondition((try? expired.consume(current: expired.draft, in: d.book, now: .distantFuture)) == nil)
     d.reset()
-    d.relay(rebuttal)
-    let stale = d.batch!
+    let stale = try d.testRelay(rebuttal)
     d.input = "新問題"
     await d.dispatch(stale)
     precondition(d.batch == nil && d.register.reports.count == 4 && d.input == "新問題")
@@ -445,8 +433,7 @@ import UniformTypeIdentifiers
     d.relay(.respond(oversized, [ids[0]]))
     precondition(d.batch == nil && d.message == Trouble(code: "narrow_topic").localizedDescription)
     d.message = nil
-    d.relay(rebuttal)
-    let deleted = d.batch!
+    let deleted = try d.testRelay(rebuttal)
     d.remove(a.eventID)
     await d.dispatch(deleted)
     precondition(
@@ -458,9 +445,7 @@ import UniformTypeIdentifiers
     precondition(d.proposed(host.eventID).isEmpty)
     d.remove(nil, confirmedWipe: true)
     precondition(Desk(folder: root).register.portraits?.isEmpty != false && d.register.reports.isEmpty)
-    print(
-      "N3: 47 checks passed; 144 distinct 48pt renders, redrawn local JPEG and PNG, handoff, rebuttal, private source, expiry and wipe."
-    )
+    print("N3: 47 checks: 144 renders, JPEG + PNG, handoff, rebuttal, private source, expiry and wipe.")
   }
   @MainActor static func n4() throws {
     let key = UUID().uuidString
@@ -472,9 +457,7 @@ import UniformTypeIdentifiers
       let spec = AvatarSpec(shape: n / 96, palette: n / 16 % 6, eyes: n / 4 % 4, accessory: n % 4)
       let restored = try JSONDecoder().decode(AvatarSpec.self, from: JSONEncoder().encode(spec))
       precondition(restored.valid && restored == spec)
-      let image = ImageRenderer(content: Sculpture(spec: spec, size: 48))
-      guard let raw = image.cgImage?.dataProvider?.data else { throw Trouble(code: "image") }
-      unique.insert(raw as Data)
+      unique.insert(try render(spec))
     }
     precondition(unique.count == 576)
     precondition(!AvatarSpec(shape: 2, palette: 0, eyes: 0, accessory: 4).valid)
@@ -501,9 +484,7 @@ import UniformTypeIdentifiers
     print("N4: legacy avatar+picture, 576 distinct 48pt renders with round trips, 100 blink/tilt cycles, 3 poses.")
   }
   @MainActor static func r1Routes() throws {
-    let root = URL.currentDirectory().appending(path: ".build/r1names-\(UUID())")
-    let opened = Desk(folder: root)
-    let ui = HomeState()
+    let (root, opened, ui) = fixture("r1names")
     let input = SetupForm()
     input.name = "校園導航"
     input.add(Member(name: "A", duty: "路徑比較"))
@@ -523,9 +504,7 @@ import UniformTypeIdentifiers
     reopen.refreshNames()
     precondition(reopen.team.members[0].name == "Anthropic.校園導航" && reopen.team.members[1].name == "自訂姓名")
     ui.enter(d, .first, a)
-    d.privateInput = "核對投影"
-    d.submit()
-    let old = d.batch!
+    let old = try d.testCard("核對投影")
     try d.replaceTeam(reopen.team)
     precondition(d.batch == nil && (try? old.consume(current: old.draft, in: d.book, roster: d.register)) == nil)
     let moved = try d.currentDraft()
@@ -543,8 +522,7 @@ import UniformTypeIdentifiers
     let why = try data.add("補上依據", kind: "dissent", refs: [note])
     let diff = try data.add("不該只看一項", kind: "dissent", refs: [pin])
     try d.commit(data)
-    d.submit()
-    let direct = d.batch!
+    let direct = try d.testCard()
     precondition(direct.draft.omitNotes && !direct.lanes[0].payload.str("question").contains("ONLY_OLD_ENGINE"))
     let expected = Set([note, pin, why, diff])
     precondition(Set(direct.lanes[0].quotes.map(\.eventID)) == expected && direct.draft.refs.isEmpty)
@@ -552,9 +530,7 @@ import UniformTypeIdentifiers
     precondition(d.batch?.lanes[0].payload.str("question").contains("ONLY_OLD_ENGINE") == true)
     ui.visit(d, .first)
     d.address(nil)
-    d.input = "我們怎麼看"
-    d.submit()
-    let publicCard = d.batch!
+    let publicCard = try d.testCard("我們怎麼看")
     let lanes = try publicCard.consume(current: d.currentDraft(), in: d.book, roster: d.register)
     precondition(
       lanes.count == 2 && lanes.allSatisfy { Set($0.quotes.map(\.eventID)) == expected && $0.pocket.notes.isEmpty })
@@ -562,14 +538,10 @@ import UniformTypeIdentifiers
     let sensitive = try hidden.add("不轉送", kind: "note", local: true)
     _ = try hidden.add("隱藏關聯", kind: "dissent", refs: [sensitive])
     precondition((try? Batch(publicCard.draft, in: hidden, roster: d.register)) == nil)
-    print(
-      "R1 routing: retained auto names and custom names, binding change, public note+pin dependencies only, no missing/private bypass."
-    )
+    print("R1 routing: automatic + custom names, rebind, public note/pin only, missing/private blocked.")
   }
   @MainActor static func r1() async throws {
-    let root = URL.currentDirectory().appending(path: ".build/r1-\(UUID())")
-    let d = Desk(folder: root)
-    let ui = HomeState()
+    let (root, d, ui) = fixture("r1")
     let form = SetupForm()
     form.name = "演算法分析"
     form.add(Member(name: "試用", duty: "驗證", engine: .claudeA))
@@ -595,9 +567,7 @@ import UniformTypeIdentifiers
     d.receive("遲到貼文", with: ticket)
     let keyA = d.compartment!.key
     try d.keepNote(keyA, text: "MEMO_A")
-    d.privateInput = "@所有人 PRIVATE_ASK_A"
-    d.submit()
-    let card = d.batch!
+    let card = try d.testCard("@所有人 PRIVATE_ASK_A")
     precondition(card.lanes.map(\.member.id) == [a] && card.lanes[0].payload.str("question").contains("MEMO_A"))
     ui.enter(d, .first, b)
     precondition(d.privateInput.isEmpty && d.compartment?.notes.isEmpty == true && d.batch == nil)
@@ -609,8 +579,7 @@ import UniformTypeIdentifiers
     d.privateInput = "PRIVATE_ASK_B"
     ui.enter(d, .first, a)
     precondition(d.privateInput == "@所有人 PRIVATE_ASK_A")
-    d.submit()
-    await d.dispatch(d.batch!)
+    await d.dispatch(try d.testCard())
     let draft = d.compartment!.notes.last!
     precondition(!draft.kept && draft.text.count == 120 && d.compartment?.posts.count == 2 && d.rows.count == 6)
     try d.reviseNote(keyA, id: draft.id, keep: true)
@@ -623,10 +592,8 @@ import UniformTypeIdentifiers
     precondition(
       d.input == "共享草稿" && !d.handoff.contains("PRIVATE") && !d.handoff.contains("MEMO") && d.handoff.contains("週一分批")
         && !d.handoff.contains("保密"))
-    d.address(names.members[0])
-    d.address(names.members[1])
-    d.submit()
-    let mixed = d.batch!
+    for seat in names.members.prefix(2) { d.address(seat) }
+    let mixed = try d.testCard()
     precondition(mixed.lanes.count == 2)
     for (i, lane) in mixed.lanes.enumerated() {
       let packet = String(decoding: try sortedData(lane.wire), as: UTF8.self)
@@ -639,23 +606,18 @@ import UniformTypeIdentifiers
         + lane.quotes.reduce(0) { $0 + PocketSlice.estimate($1.text) + PocketSlice.estimate($1.str("author")) }
       precondition(lane.tokens == expected && lane.pocket.tokens > 0)
     }
-    d.relay(nil, replacing: mixed, omit: true)
-    let plain = d.batch!
+    let plain = try d.testRelay(nil, replacing: mixed, omit: true)
     precondition(plain.id != mixed.id && plain.tokens + mixed.lanes.reduce(0) { $0 + $1.pocket.tokens } == mixed.tokens)
-    d.relay(nil, replacing: plain, omit: false)
+    let stale = try d.testRelay(nil, replacing: plain, omit: false)
     var tampered = d.register
     tampered.pockets?[keyB]?.notes.removeAll()
-    let stale = d.batch!
     var renamedRoster = d.register
     renamedRoster.teams[d.book.room.roomKey]?.members[1].name = "不應通過"
     precondition((try? Batch(stale.draft, in: d.book, roster: renamedRoster)) == nil)
     precondition((try? stale.consume(current: stale.draft, in: d.book, roster: tampered)) == nil)
     d.reset()
-    d.address(names.members[0])
-    d.address(names.members[1])
-    d.input = "同步確認"
-    d.submit()
-    let authorized = d.batch!
+    for seat in names.members.prefix(2) { d.address(seat) }
+    let authorized = try d.testCard("同步確認")
     await d.dispatch(authorized)
     precondition(
       d.rows.count == 9 && d.previous.isEmpty && d.register.reports.values.allSatisfy { $0.protected == true })
@@ -663,10 +625,7 @@ import UniformTypeIdentifiers
     precondition((try? d.statement(answerA.eventID)) == nil && d.proposed(answerA.eventID).isEmpty)
     ui.quote(d, answerA, decision: true)
     precondition(d.input.isEmpty && d.replyIDs.isEmpty)
-    var q = d.book.query
-    q["question"] = "驗證"
-    q["destination"] = "export"
-    let out = String(decoding: try sortedData(d.book.call("preview", ["query": q])), as: UTF8.self)
+    let out = try d.testExport()
     let audit = String(decoding: try JSONEncoder().encode(d.register.reports), as: UTF8.self)
     precondition(!out.contains("MEMO") && !out.contains("PRIVATE") && !audit.contains("MEMO") && d.inbox.isEmpty)
     d.remove(answerA.eventID)
@@ -706,9 +665,7 @@ import UniformTypeIdentifiers
     precondition(Desk(folder: root).archives.isEmpty && restored.register.pockets?[keyA] == nil)
     restored.remove(nil, confirmedWipe: true)
     precondition(Desk(folder: root).register.pockets == nil && restored.lineDrafts.isEmpty)
-    print(
-      "R1: scoped private lines, isolated lane bytes, token cap, note lifecycle, stale consent, export and wipe passed."
-    )
+    print("R1: direct scope, private lanes, budget, note lifecycle, stale consent, export and wipe passed.")
   }
   @MainActor static func main() async throws {
     var n = Notebook()
@@ -768,5 +725,6 @@ import UniformTypeIdentifiers
     try r1Routes()
     try await r1()
     try await reflect()
+    try await dotHandoff()
   }
 }

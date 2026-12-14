@@ -33,7 +33,7 @@ extension Desk {
           p.engineChanged = true
           next.store(p)
         }
-      } else if !p.notes.isEmpty || !p.posts.isEmpty || lineDrafts[p.key]?.isEmpty == false {
+      } else if !p.notes.isEmpty || !p.posts.isEmpty || p.dot?.isEmpty == false || lineDrafts[p.key]?.isEmpty == false {
         p.archiveName = old.name
         next.store(p)
       }

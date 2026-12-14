@@ -77,6 +77,8 @@ struct Trouble: LocalizedError {
     case "too_large": return "這次寫入會超過本機容量限制，原檔仍保留。請先匯出。 "
     case "private_link": return "網址只作私人書籤，不會交給模型。請先移除連結。"
     case "partial_clear": return "本機內容已清空，但收件匣或鑰匙圈尚未完整移除。請確認 App Group 及解鎖狀態後再試。"
+    case "bad_dot": return "請用 1–120 字單行短文或指定的 v1 JSON，移除網址、點名和指令格式。"
+    case "dot_repeat": return "本專線已經有這則交接，未重複加入。"
     case "empty": return "請先輸入想保留的一句話。"
     case "storage": return "無法讀取本機資料，為保留原檔，已暫停寫入。"
     case "blocked": return "閘道已拒絕這次要求。請核對模式、供應商、憑證與預算。"
