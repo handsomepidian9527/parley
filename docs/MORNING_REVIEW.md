@@ -1,14 +1,20 @@
-# Parley｜立體夥伴與跨席辯論
+# Parley｜N4 霧瓷工坊與議室
 
 **這一版不需要帳號。** 在這台 Mac 開 `mac/ParleyMac.xcodeproj` 或 `ios/Parley.xcodeproj`。兩個 App 各有本機資料，沒有跨裝置同步。先用「想法」的三個模擬席位，或在「開新議室」依序挑主題、入席角色和討論節奏。下列劇本可用來試操作，[建置與限制](../README.md) 和 [實測紀錄](../MAINTENANCE_LOG.md) 分開列出。
 
-## N3｜先試工坊，再走一輪接力
+## N4｜先看兩個地方
+
+1. **比較同一段對話。** [手機淺色](previews/native/phone-crosstalk-light.png) 和 [Mac 深色](previews/native/mac-crosstalk-dark.png)：人名旁辨認「模擬」，淡灰引線標明正在回應誰。下方的秒數與引文數是「引文與核准」入口；主持人提出分工時，按黑／白「核對並點名」只打開核對卡，不是直接派送。對照 N3 可在專案內用 `(set -C; git show parley-native-n3:docs/previews/native/mac-crosstalk-dark.png > .build/n3-compare.png)`，前提是輸出檔尚不存在；其他 51 張同名舊圖也保存在該標記，不必切換工作樹。
+2. **試一個有表情的夥伴。** 進[工坊](previews/native/phone-studio-light.png)，先挑卵石、海鹽霧藍、專注平視、細圓框，點頭像、換配件、輕拖，Mac 另試移入及移出。回到前頁確認儲存，再去工具列找它。等三席模擬回覆，核對等待中、剛回覆及待機狀態。打開系統「減少動態效果」重試，此時不應有浮動、眨眼、眼神跟隨或彈跳。
+3. **這些證據能證明什麼。** 工坊 576 組逐一做過本機像素檢查。下方待機、眨眼、思考取自同一套 SwiftUI 姿態函式的固定時刻，是三張靜態圖，不是影片、真 3D 引擎或實機動畫驗證。分頁、旋轉、背景靜止、動態耗電及實際手感仍請在裝置上看。
+
+## 手動劇本｜再走一輪接力
 
 **不用登入，三席全部選「模擬」。** 建議從一間新的測試議室開始，選代碼審查員、前端設計師、總控工程師。模擬使用固定台詞，能驗收名單、轉述、核准和回查，不是 AI 推論。
 
-1. **捏一個夥伴。** 「開新議室」→「入席角色」→ 展開一席 →「立體夥伴工坊」。或從工具列「3 席」→「增減席位」進入。選形體、釉色與神態，可任意組合或「隨機捏一個」。若選「本機圖片」，用一張可公開的測試 PNG 或 JPEG；只留去除中繼資料的縮圖，不動原檔。不確定就取消，沒儲存不會改變議室。
+1. **捏一個夥伴。** 「開新議室」→「入席角色」→ 展開一席 →「立體夥伴工坊」。或從工具列「3 席」→「增減席位」進入。選形體、釉色、神態與配件，可任意組合或「隨機捏一個」。若選「本機圖片」，用一張可公開的測試 PNG 或 JPEG；只留去除中繼資料的縮圖，不動原檔。不確定就取消，沒儲存不會改變議室。
 2. **由主持人提案。** 「討論節奏」指定總控工程師主持。寫「週一上線，如何分工？」→ ↑。先確認只送主持人一席，再核對模擬標記與 US$0.00。主持人應提出兩個明確的名字；此時還沒送給其他人。
-3. **試取消。** 點「依主持建議點名：…（先核對）」查看[接力核對卡](previews/native/phone-relay-light.png)。看清楚這次交給兩席的主持原文與共同引文。先取消，應該沒有新紀錄。再點一次，重新核對後才並行派送。若看不到按鈕，先檢查當時與現在的主持人、席位版本和明確的 @ 名稱。
+3. **試取消。** 點「核對並點名」查看[接力核對卡](previews/native/phone-relay-light.png)。看清楚這次交給兩席的主持原文與共同引文。先取消，應該沒有新紀錄。再點一次，重新核對後才並行派送。若看不到按鈕，先檢查當時與現在的主持人、席位版本和明確的 @ 名稱。
 4. **讓另一席反駁。** 代碼審查員回覆下方 →「請其他席位回應」（一般未轉述的回覆在「⋯」內）→ 前端設計師 → 核對，應只列一席。確認後點回覆上方的「回應 代碼審查員」，應跳到該則發言。用同樣方式再請總控收斂，核對後可在[交叉對話](previews/native/mac-crosstalk-light.png)和「引文與核准」看到兩次轉述各自的來源。
 5. **上一輪是選配。** 另外輸入 `@代碼審查員 請列出還沒解決的風險`。在核對卡先看預設不附上輪；再勾「帶入上一輪席位原話」，檢查完整人名、原話、估算及每路目的地。取消勾選後應回到不附原話的**新一批**核對。若選取內容含私人網址、已失效或過大，會中止核對，不裁掉部分發言再送。
 6. **手動驗收。** 另驗檔案挑選、移除縮圖、重新開啟、啟用減少動態效果時等待中的頭像是否完全靜止、超大字級和 VoiceOver。僅以假資料進行，請勿接上真實帳號。
@@ -22,11 +28,14 @@
 5. **以理由另立決定。** 點「以此理由另立新決定」，先檢閱依據，再自行寫新主張。預設不取代舊決定；只可明選相同可見範圍的現行決定。只有明確按 ↑ 收錄才寫入，不自動採納、解決異議或送給模型。只留本機的反對理由不可當作可外送草稿。
 6. **裝置驗收留給本人。** 實際檢查視窗收合、快捷鍵、iPad 旋轉、軟鍵盤、選單、VoiceOver、超大字級、主動貼上、原生分享與 Markdown 往返。用可拋棄的測試資料試取消和清除，不涉及真實帳號或付款。
 
-## 原生版 52 張｜先看淺色，再切深色
+## 原生版 64 張｜先看淺色，再切深色
 
 | 畫面 | iPhone 393×852 | Mac 1280×800 |
 |---|---|---|
 | 立體夥伴工坊 | [淺](previews/native/phone-studio-light.png)／[深](previews/native/phone-studio-dark.png) | [淺](previews/native/mac-studio-light.png)／[深](previews/native/mac-studio-dark.png) |
+| 待機定格 | [淺](previews/native/phone-idle-light.png)／[深](previews/native/phone-idle-dark.png) | [淺](previews/native/mac-idle-light.png)／[深](previews/native/mac-idle-dark.png) |
+| 眨眼定格 | [淺](previews/native/phone-blink-light.png)／[深](previews/native/phone-blink-dark.png) | [淺](previews/native/mac-blink-light.png)／[深](previews/native/mac-blink-dark.png) |
+| 思考定格 | [淺](previews/native/phone-thinking-light.png)／[深](previews/native/phone-thinking-dark.png) | [淺](previews/native/mac-thinking-light.png)／[深](previews/native/mac-thinking-dark.png) |
 | 跨席反駁與主持接力 | [淺](previews/native/phone-crosstalk-light.png)／[深](previews/native/phone-crosstalk-dark.png) | [淺](previews/native/mac-crosstalk-light.png)／[深](previews/native/mac-crosstalk-dark.png) |
 | 單次轉述核對 | [淺](previews/native/phone-relay-light.png)／[深](previews/native/phone-relay-dark.png) | [淺](previews/native/mac-relay-light.png)／[深](previews/native/mac-relay-dark.png) |
 | 主議室 | [淺](previews/native/phone-room-light.png)／[深](previews/native/phone-room-dark.png) | [淺](previews/native/mac-room-light.png)／[深](previews/native/mac-room-dark.png) |
@@ -67,7 +76,7 @@
 
 ## 歷史對照｜M1–N5 的圖示、版型與 61 張原圖
 
-以下是群聊改版前的設計紀錄，保留供回顧。舊的卡片式房間與「＋助手」操作不再是現版入口。請以本頁頂部的議室劇本和 52 張圖為準。
+以下是群聊改版前的設計紀錄，保留供回顧。舊的卡片式房間與「＋助手」操作不再是現版入口。請以本頁頂部的議室劇本和 64 張圖為準。
 
 **建議：A 對位圖示＋A 日常版。** 先看 [對質畫面](previews/main/debate-light.png)，不往下捲，試著說出哪一天上線、B 反對哪一天、兩個模型各擔心什麼。若你更想立刻比較兩家的取捨，才把 C 帶進下一輪。這是試看題，不是已做過的使用者測試。
 

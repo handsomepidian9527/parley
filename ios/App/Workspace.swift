@@ -81,13 +81,14 @@ struct Clay: Shape {
 }
 struct ClayLight: View {
   let palette: Int
+  // Wide diffuse softbox, a cool occlusion band, then the tabletop's reflected light.
   static let pigments = [
-    [0xFFFDF7, 0xEDE9E6, 0xB4B4CA, 0x777D98, 0xDCD5E3],
-    [0xECF8FF, 0xA5D6FF, 0x568AE8, 0x304EAB, 0x7399D6],
-    [0xEAFFF1, 0x8EE6C7, 0x35AB9C, 0x146879, 0x79DCE1],
-    [0xFFF7DC, 0xFFCCA1, 0xEC8264, 0xAE454B, 0xFFC193],
-    [0xFFF4FF, 0xDBC7FF, 0xA286E6, 0x5E4AAB, 0xBEADFC],
-    [0xD5E0F6, 0x9DA9BD, 0x626D8F, 0x2A314B, 0x898FAF],
+    [0xFFFFFF, 0xF6F6F4, 0xD8DBE0, 0xA6ACB8, 0xD6D9DE],
+    [0xE7EEF0, 0xCAD7DE, 0xA0B3BF, 0x748996, 0xB0BFC7],
+    [0xE9EEE6, 0xCDD8CB, 0x9FAFA1, 0x74877D, 0xB2BDB2],
+    [0xF5EBE2, 0xE6D3C3, 0xCCAC94, 0x9E7C68, 0xD4BBA7],
+    [0xEEEAF0, 0xD5D0DC, 0xADA7BB, 0x827B93, 0xC2BCC9],
+    [0x8B8D91, 0x606269, 0x393B41, 0x1F2026, 0x505158],
   ]
   var body: some View {
     GeometryReader { geo in
@@ -95,100 +96,248 @@ struct ClayLight: View {
       let c = Self.pigments[palette].map { Tones().pair($0, $0) }
       RadialGradient(
         stops: [
-          .init(color: c[0], location: 0), .init(color: c[1], location: 0.38),
-          .init(color: c[2], location: 0.68), .init(color: c[3], location: 0.87), .init(color: c[4], location: 1),
+          .init(color: c[0], location: 0), .init(color: c[1], location: 0.33),
+          .init(color: c[2], location: 0.62), .init(color: c[3], location: 0.84), .init(color: c[4], location: 1),
         ],
-        center: UnitPoint(x: 0.31, y: 0.24), startRadius: 0, endRadius: w * 0.83)
+        center: UnitPoint(x: 0.35, y: 0.254), startRadius: 0, endRadius: w * 0.78
+      )
+      .overlay {
+        RadialGradient(
+          colors: [.white.opacity(0.19), .clear], center: UnitPoint(x: 0.16, y: 0.67), startRadius: 0,
+          endRadius: w * 0.32)
+      }
+      .overlay {
+        LinearGradient(
+          stops: [
+            .init(color: .clear, location: 0.65), .init(color: .black.opacity(0.085), location: 0.83),
+            .init(color: .white.opacity(0.19), location: 0.95),
+          ], startPoint: .top, endPoint: .bottom)
+      }
+    }
+  }
+}
+
+struct Glance: Equatable {
+  var lift = 0.0, openness = 1.0, angle = 0.0, scan = 0.0, glow = 0.0
+  static func blink(_ cycle: Double, seed: Double) -> Double {
+    4 * cycle + 3.5 + 0.5 * sin((cycle + seed) * 23.312)
+  }
+  static func at(_ time: Double, seed: Double, thinking: Bool) -> Self {
+    let phase = time * 1.47 + seed
+    if thinking {
+      let beat = sin(time * 3.85 + seed)
+      return Self(lift: beat * 1.75, openness: 0.83, scan: 0.048 * sin(time * 3.05 + seed), glow: 0.55 + 0.35 * beat)
+    }
+    let delta = time - blink(floor((time - 1) / 4), seed: seed)
+    let eye = delta >= 0 && delta <= 0.12 ? 1 - 0.94 * sin(.pi * delta / 0.12) : 1
+    let tilt = max(0, sin(time * 0.43 + seed))
+    return Self(lift: 2 * sin(phase), openness: eye, angle: 3 * pow(tilt, 6) * sin(time * 0.93 + seed))
+  }
+}
+
+private struct AccentPiece: View {
+  let spec: AvatarSpec
+  let w: CGFloat
+  var alloy: Color { spec.palette == 5 ? .white.opacity(0.87) : .black.opacity(0.64) }
+  var body: some View {
+    switch spec.ornament {
+    case 1:
+      ZStack {
+        Capsule().fill(alloy).frame(width: w * 0.076, height: max(w * 0.011, 0.65))
+        HStack(spacing: w * 0.05) {
+          ForEach(0..<2, id: \.self) { _ in
+            Circle().strokeBorder(alloy, lineWidth: max(0.67, w * 0.011)).frame(width: w * 0.211, height: w * 0.211)
+              .overlay(
+                Circle().trim(from: 0.56, to: 0.77).stroke(.white.opacity(0.59), lineWidth: w * 0.005).padding(
+                  w * 0.005))
+          }
+        }
+      }
+    case 2:
+      let ring = Ellipse().stroke(Color(red: 0.83, green: 0.73, blue: 0.55), lineWidth: max(w * 0.022, 0.8))
+        .frame(width: w * 0.445, height: w * 0.109)
+      ring.background { ring.blur(radius: w * 0.028) }.rotationEffect(.degrees(-11)).offset(x: -w * 0.02, y: -w * 0.443)
+    case 3:
+      Path { p in
+        p.move(to: CGPoint(x: 0.5 * w, y: 0))
+        for i in 0..<4 {
+          let q = CGFloat(i + 1) * CGFloat.pi / 2
+          p.addQuadCurve(
+            to: CGPoint(x: w * (0.5 + 0.5 * sin(q)), y: w * (0.5 - 0.5 * cos(q))),
+            control: CGPoint(x: w * 0.5, y: w * 0.5))
+        }
+      }.fill(
+        LinearGradient(
+          colors: [Color(red: 0.97, green: 0.91, blue: 0.79), Color(red: 0.68, green: 0.52, blue: 0.33)],
+          startPoint: .top, endPoint: .bottom)
+      )
+      .frame(width: w, height: w).scaleEffect(0.241).rotationEffect(.degrees(-9)).offset(x: w * 0.319, y: -w * 0.327)
+    default: EmptyView()
     }
   }
 }
 struct Sculpture: View {
   let spec: AvatarSpec
   let size: CGFloat
+  @Environment(\.colorScheme) private var scheme
+  var pose = Glance()
+  var gaze = CGSize.zero
+  var y: CGFloat { spec.shape == 3 ? 0.59 : spec.shape == 4 ? 0.51 : 0.55 }
+  var eyeInk: Color { spec.palette == 5 ? Color(white: 0.94) : Color(white: 0.119) }
+  @ViewBuilder func eyes(_ w: CGFloat) -> some View {
+    HStack(spacing: w * (spec.eyes == 3 ? 0.155 : spec.eyes == 2 ? 0.166 : 0.181)) {
+      ForEach(0..<2, id: \.self) { i in
+        if spec.eyes == 2 {
+          Path { p in
+            p.move(to: CGPoint(x: 0, y: w * 0.067))
+            p.addQuadCurve(to: CGPoint(x: w * 0.095, y: w * 0.067), control: CGPoint(x: w * 0.046, y: w * -0.023))
+          }.stroke(eyeInk, style: StrokeStyle(lineWidth: w * 0.037, lineCap: .round))
+            .frame(width: w * 0.095, height: w * 0.09)
+        } else {
+          Capsule().fill(eyeInk)
+            .frame(
+              width: w * (spec.eyes == 3 ? 0.105 : 0.080),
+              height: w * (spec.eyes == 3 ? 0.057 : i == 0 && spec.eyes == 0 ? 0.115 : 0.144)
+            )
+            .overlay {
+              if spec.eyes != 3 && w >= 32 && spec.palette != 5 {
+                Circle().fill(.white.opacity(0.38)).frame(width: w * 0.018).offset(x: -w * 0.010, y: -w * 0.030)
+              }
+            }
+            .rotationEffect(.degrees(spec.eyes == 3 ? (i == 0 ? 12 : -12) : 0))
+        }
+      }
+    }.scaleEffect(x: 1, y: pose.openness)
+      .rotationEffect(.degrees(spec.eyes == 0 ? -8 : 0))
+      .offset(x: w * pose.scan * (spec.ornament == 1 ? 0.52 : 1))
+      .overlay { if spec.ornament == 1 { AccentPiece(spec: spec, w: w) } }
+      .offset(x: gaze.width * w * 0.087, y: w * (y - 0.50 + 0.051 * gaze.height))
+  }
   var body: some View {
     let w = size
-    let contour = Clay(kind: spec.shape)
-    let y: CGFloat = spec.shape == 3 ? 0.59 : spec.shape == 4 ? 0.51 : 0.55
+    let clay = Clay(kind: spec.shape)
     ZStack {
-      Ellipse().fill(.black.opacity(0.21)).frame(width: w * 0.60, height: w * 0.069).blur(radius: w * 0.036).offset(
-        y: w * 0.403)
-      ClayLight(palette: spec.palette)
-        .overlay {
-          RadialGradient(
-            colors: [.white.opacity(0.24), .clear], center: UnitPoint(x: 0.68, y: 0.95), startRadius: 0,
-            endRadius: w * 0.26)
+      Ellipse().fill(.black.opacity(0.14)).frame(width: w * 0.74, height: w * 0.07)
+        .blur(radius: w * 0.051).offset(y: w * 0.424)
+      Ellipse().fill(.black.opacity(0.16)).frame(width: w * 0.49, height: w * 0.041)
+        .blur(radius: w * 0.021).offset(y: w * 0.421)
+      ZStack {
+        if pose.glow > 0 {
+          let light = scheme == .light
+          let glowInk = ClayLight.pigments[spec.palette][light ? 3 : 1].paint
+          clay.fill(glowInk.opacity((light ? 0.54 : 0.43) * pose.glow))
+            .scaleEffect(1.105).blur(radius: w * 0.125)
         }
-        .overlay {
-          Ellipse().fill(.white.opacity(0.68)).frame(width: w * 0.20, height: w * 0.072).blur(radius: w * 0.023)
-            .rotationEffect(.degrees(-31)).offset(
-              x: w * -0.181, y: w * (spec.shape == 1 || spec.shape == 3 ? -0.155 : -0.197))
-        }
-        .clipShape(contour)
-        .overlay(contour.strokeBorderEffect(w))
-      if spec.shape == 3 {
-        ClayLight(palette: spec.palette).frame(width: w * 0.216, height: w * 0.216).clipShape(Circle())
-          .shadow(color: .black.opacity(0.20), radius: w * 0.016, y: w * 0.013).offset(x: w * 0.078, y: w * -0.376)
-      }
-      HStack(spacing: w * 0.155) {
-        ForEach(0..<2, id: \.self) { i in
-          let ink = Color(red: 0.072, green: 0.09, blue: 0.145)
-          if spec.eyes == 2 {
-            Path { p in
-              p.move(to: CGPoint(x: 0, y: w * 0.07))
-              p.addQuadCurve(to: CGPoint(x: w * 0.095, y: w * 0.07), control: CGPoint(x: w * 0.046, y: w * -0.026))
-            }.stroke(ink, style: StrokeStyle(lineWidth: w * 0.041, lineCap: .round))
-              .frame(width: w * 0.095, height: w * 0.09)
-          } else {
-            Capsule().fill(LinearGradient(colors: [ink.opacity(0.89), .black], startPoint: .top, endPoint: .bottom))
-              .frame(
-                width: w * (spec.eyes == 3 ? 0.105 : 0.080),
-                height: w * (spec.eyes == 3 ? 0.057 : i == 0 && spec.eyes == 0 ? 0.115 : 0.144)
-              )
-              .overlay {
-                if spec.eyes != 3 && w >= 32 {
-                  Circle().fill(.white.opacity(0.68)).frame(width: w * 0.024).offset(x: w * -0.012, y: w * -0.028)
-                }
-              }
-              .rotationEffect(.degrees(spec.eyes == 3 ? (i == 0 ? 12 : -12) : 0))
+        ClayLight(palette: spec.palette)
+          .overlay {
+            clay.stroke(
+              LinearGradient(
+                colors: [.white.opacity(0.56), .clear, .black.opacity(0.37)], startPoint: .topLeading,
+                endPoint: .bottomTrailing), lineWidth: w * 0.145
+            )
+            .blur(radius: w * 0.063)
           }
+          .clipShape(clay)
+          .overlay {
+            clay.stroke(
+              LinearGradient(
+                colors: [.white.opacity(0.48), .black.opacity(0.045), .white.opacity(0.32)], startPoint: .topLeading,
+                endPoint: .bottomTrailing), lineWidth: w * 0.016
+            )
+            .blur(radius: w * 0.009)
+          }
+        if spec.shape == 3 {
+          ClayLight(palette: spec.palette).frame(width: w * 0.216, height: w * 0.216).clipShape(Circle())
+            .shadow(color: .black.opacity(0.17), radius: w * 0.025, y: w * 0.013).offset(x: w * 0.078, y: -w * 0.376)
         }
-      }.rotationEffect(.degrees(spec.eyes == 0 ? -9 : 0)).offset(y: w * (y - 0.50))
+        eyes(w)
+      }.scaleEffect(spec.ornament == 2 ? 0.88 : 1).offset(y: spec.ornament == 2 ? w * 0.052 : 0)
+        .overlay { if spec.ornament > 1 { AccentPiece(spec: spec, w: w) } }
+        .rotationEffect(.degrees(pose.angle + gaze.width * 4))
+        .offset(y: pose.lift)
     }.frame(width: w, height: w)
   }
 }
-extension Clay {
-  func strokeBorderEffect(_ size: CGFloat) -> some View {
-    stroke(
-      LinearGradient(
-        colors: [.white.opacity(0.60), .clear, .black.opacity(0.24)], startPoint: .topLeading, endPoint: .bottomTrailing
-      ),
-      lineWidth: size * 0.046
-    ).blur(radius: size * 0.022).clipShape(self)
+extension Int { fileprivate var paint: Color { Tones().pair(self, self) } }
+
+// Only visible stage / active seats receive a clock. Historical avatars and swatches stay still.
+@MainActor private final class Rhythm: ObservableObject {
+  @Published var beat = 0
+  @Published var gaze = CGSize.zero
+  let epoch = Date()
+  let seed = Double.random(in: 0..<20)
+  func look(_ point: CGPoint, _ size: CGFloat) {
+    gaze = CGSize(width: min(1, max(-1, 2 * point.x / size - 1)), height: min(1, max(-1, 2 * point.y / size - 1)))
+  }
+}
+private struct LivingClay: View {
+  let spec: AvatarSpec, size: CGFloat, waiting: Bool, stage: Bool, arrived: Bool
+  @StateObject private var rhythm = Rhythm()
+  var moving: some View {
+    TimelineView(.animation(minimumInterval: 1.0 / (stage || waiting ? 30 : 20))) { tick in
+      let pose = Glance.at(tick.date.timeIntervalSince(rhythm.epoch), seed: rhythm.seed, thinking: waiting)
+      Sculpture(spec: spec, size: size, pose: pose, gaze: rhythm.gaze)
+    }
+  }
+  var body: some View {
+    Group {
+      if stage {
+        moving.contentShape(Rectangle())
+          .simultaneousGesture(
+            DragGesture(minimumDistance: 3)
+              .onChanged { value in rhythm.look(value.location, size) }
+              .onEnded { _ in rhythm.gaze = .zero }
+          )
+          #if os(macOS)
+            .onContinuousHover { phase in
+              switch phase {
+              case .active(let p): rhythm.look(p, size)
+              case .ended: rhythm.gaze = .zero
+              }
+            }
+          #endif
+          .onTapGesture { rhythm.beat += 1 }
+          .onChange(of: spec) { _, _ in rhythm.beat += 1 }
+      } else if arrived {
+        Sculpture(spec: spec, size: size).task {
+          await Task.yield()
+          if !Task.isCancelled { rhythm.beat += 1 }
+        }
+      } else {
+        moving
+      }
+    }
+    .phaseAnimator([0.0, 1.0, 0.0], trigger: rhythm.beat) { view, amount in
+      view.scaleEffect(x: 1 + 0.035 * amount, y: 1 - 0.09 * amount, anchor: .bottom)
+        .rotationEffect(.degrees(-4.0 * amount))
+    } animation: { _ in
+      .spring(response: 0.34, dampingFraction: 0.66)
+    }
   }
 }
 struct Face: View {
   let member: Member
   var size: CGFloat = 32
   var waiting = false
+  var idle = false
+  var stage = false
+  var arrived = false
+  var sample: Glance?
   static let names = AvatarSpec.shapes
   @Environment(\.accessibilityReduceMotion) private var reduce
+  @Environment(\.scenePhase) private var phase
   @Environment(\.portraits) private var pictures
-  @ViewBuilder var portrait: some View {
-    if let key = member.look.picture, let data = pictures[key], let image = PortraitFile.picture(data) {
-      Image(decorative: image, scale: 1).resizable().scaledToFill().frame(width: size, height: size).clipShape(Circle())
-    } else {
-      Sculpture(spec: member.look, size: size)
-    }
-  }
   var body: some View {
     Group {
-      if waiting && !reduce {
-        TimelineView(.animation(minimumInterval: 1.0 / 24)) { tick in
-          let wave = CGFloat(sin(tick.date.timeIntervalSinceReferenceDate * 3.4))
-          portrait.scaleEffect(1 + wave * 0.037).offset(y: wave * size * 0.057)
-        }
+      if let key = member.look.picture, let data = pictures[key], let image = PortraitFile.picture(data) {
+        Image(decorative: image, scale: 1).resizable().scaledToFill().frame(width: size, height: size).clipShape(
+          Circle())
+      } else if let sample {
+        Sculpture(spec: member.look, size: size, pose: sample)
+      } else if !reduce && phase == .active && (idle || stage || waiting || arrived) {
+        LivingClay(spec: member.look, size: size, waiting: waiting, stage: stage, arrived: arrived)
       } else {
-        portrait
+        Sculpture(spec: member.look, size: size)
       }
     }.accessibilityHidden(true)
   }
@@ -199,6 +348,10 @@ struct Studio: View {
   @ObservedObject var ui: HomeState
   @Environment(\.tones) var t
   let wide: Bool
+  var foreground: Bool {
+    !(ui.creation || ui.settings || (ui.memory && !wide) || ui.seats || ui.attaching || ui.report != nil
+      || d.batch != nil || d.preview != nil || d.demo != nil || ui.importing || d.exporting)
+  }
   var body: some View {
     VStack(spacing: 0) {
       if ui.speakerID != nil || !ui.filter.isEmpty {
@@ -210,13 +363,13 @@ struct Studio: View {
       if !d.progress.isEmpty {
         HStack {
           ForEach(d.team.members.filter { d.progress.contains($0.name) }.prefix(3)) { member in
-            Face(member: member, size: 26, waiting: true)
+            Face(member: member, size: 26, waiting: foreground)
           }
           Text("等待回覆 · " + d.progress.joined(separator: "、")).font(TypeScale.caption).foregroundStyle(t.quiet)
         }
       }
       MessageBar(d: d, ui: ui).disabled(d.sending || d.loading)
-    }.frame(maxWidth: 760, maxHeight: .infinity).frame(maxWidth: .infinity).background(t.paperTone)
+    }.frame(maxWidth: 740, maxHeight: .infinity).frame(maxWidth: .infinity).background(t.paperTone)
       #if os(iOS) || PARLEY_MAC
         .navigationTitle(d.book.room.name).inlineBar()
           #if os(macOS)
@@ -227,7 +380,7 @@ struct Studio: View {
             Button {
               ui.seats.toggle()
             } label: {
-              SeatBadge(d: d)
+              SeatBadge(d: d, live: foreground)
             }
             .popover(isPresented: $ui.seats) {
               SeatPicker(d: d, ui: ui).frame(idealWidth: 340, idealHeight: 440).typePage(t)
@@ -251,10 +404,11 @@ struct Studio: View {
 }
 struct SeatBadge: View {
   @ObservedObject var d: Desk
+  var live: Bool = false
   var body: some View {
     HStack(spacing: 4) {
       HStack(spacing: -6) {
-        ForEach(d.team.members.prefix(3)) { Face(member: $0, size: 23, waiting: d.progress.contains($0.name)) }
+        ForEach(d.team.members.prefix(3)) { Face(member: $0, size: 23, idle: live && d.progress.isEmpty) }
       }
       Text("\(d.team.members.count) 席").font(TypeScale.caption.bold())
       Image(systemName: "chevron.down").font(TypeScale.compact)
@@ -262,6 +416,7 @@ struct SeatBadge: View {
   }
 }
 struct GroupIndex: View {
+  @Environment(\.tones) var t
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
   var body: some View {
@@ -283,11 +438,13 @@ struct GroupIndex: View {
             .buttonStyle(.plain)
           }
         }
-      }.listStyle(.sidebar).navigationTitle("議室").searchable(text: $ui.search, prompt: "專案或拍板")
-        .toolbar {
-          Button("開新議室", systemImage: "square.and.pencil") { ui.startRoom(d) }
-          Button("設定", systemImage: "gearshape") { ui.settings = true }
-        }
+      }.listStyle(.sidebar).scrollContentBackground(.hidden).frost(t.side).navigationTitle("議室").searchable(
+        text: $ui.search, prompt: "專案或拍板"
+      )
+      .toolbar {
+        Button("開新議室", systemImage: "square.and.pencil") { ui.startRoom(d) }
+        Button("設定", systemImage: "gearshape") { ui.settings = true }
+      }
     #else
       EmptyView()
     #endif
@@ -302,7 +459,7 @@ struct IndexLine: View {
       Text(verbatim: item.room.title).font(TypeScale.caption).foregroundStyle(t.quiet)
       Text(verbatim: item.room.name).font(TypeScale.body.bold()).lineLimit(2)
       Text(verbatim: item.summary).font(TypeScale.caption).foregroundStyle(t.quiet).lineLimit(2)
-    }.rowHit().padding(9).paper(item.id == d.book.room.roomKey ? t.wash : .clear, 10)
+    }.rowHit().padding(11).paper(item.id == d.book.room.roomKey ? t.card : .clear, 12)
   }
 }
 struct SeatPicker: View {
@@ -333,7 +490,7 @@ struct SeatPicker: View {
                 ui.seats = false
               } label: {
                 HStack {
-                  Face(member: m, size: 36, waiting: d.progress.contains(m.name))
+                  Face(member: m, size: 36)
                   VStack(alignment: .leading, spacing: 4) {
                     Text(m.name + (d.team.leader == m.id ? " · 主持" : "")).font(TypeScale.small.bold())
                     Text(
@@ -400,7 +557,7 @@ struct ChatTimeline: View {
   }
   func stream(_ rows: [Object]) -> some View {
     Viewport(bottom: true) {
-      VStack(alignment: .leading, spacing: 11) {
+      VStack(alignment: .leading, spacing: wide ? 21 : 20) {
         if rows.isEmpty {
           if !ui.filter.isEmpty || ui.speakerID != nil {
             Blank(symbol: "magnifyingglass", title: "沒有相符訊息", detail: "改用另一個關鍵字。")
@@ -411,14 +568,14 @@ struct ChatTimeline: View {
           }
         }
         ForEach(rows, id: \.eventID) { row in
-          Bubble(d: d, ui: ui, row: row, wide: wide)
+          Bubble(d: d, ui: ui, row: row, wide: wide, newest: rows.last?.eventID == row.eventID)
             .background(d.focus == row.eventID ? t.wash : .clear, in: RoundedRectangle(cornerRadius: 14))
             #if os(iOS) || PARLEY_MAC
               .accessibilityElement(children: .contain).accessibilityFocused($focused, equals: row.eventID)
             #endif
             .id(row.eventID)
         }
-      }.padding(.horizontal, wide ? 24 : 15).padding(.vertical, 18).frame(maxWidth: .infinity, alignment: .leading)
+      }.padding(.horizontal, wide ? 24 : 15).padding(.vertical, 13).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
   func focus(_ proxy: ScrollViewProxy) async {
@@ -440,19 +597,32 @@ struct Bubble: View {
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
   let row: Object, wide: Bool
+  var newest: Bool
   var report: Receipt? { d.register.reports[row.eventID] }
   var own: Bool { (row.str("source") == "owner" || row.str("source") == "link") && row.status != "foreign" }
+  var replyLabel: some View {
+    HStack(spacing: 5) {
+      Image(systemName: "arrow.turn.up.right")
+      Text("請其他席位回應")
+    }.font(TypeScale.caption.weight(.medium)).foregroundStyle(t.quiet)
+      .padding(.horizontal, 11).padding(.vertical, 6).paper(t.wash, 18, raised: false)
+      .frame(minHeight: 44).contentShape(Rectangle())
+  }
   @ViewBuilder var response: some View {
     let candidates = d.others(row.eventID)
     if !candidates.isEmpty {
-      Menu("請其他席位回應") {
+      Menu {
         ForEach(candidates) { seat in
           Button("請" + seat.name + "回應（先核對）") { d.relay(.respond(row.eventID, [seat.id])) }
         }
         if candidates.count > 1 {
           Button("其餘全員（先核對）") { d.relay(.respond(row.eventID, candidates.map(\.id))) }
         }
+      } label: {
+        replyLabel
       }
+      .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize(horizontal: false, vertical: true)
+      .disabled(d.sending)
     }
   }
   @ViewBuilder var commands: some View {
@@ -495,10 +665,9 @@ struct Bubble: View {
         d.jump(id)
       } label: {
         HStack(spacing: 7) {
-          Capsule().fill(state == "dissent" ? t.concern : state == "current" ? t.verdict : t.quiet).frame(
-            width: 2, height: 29)
+          Capsule().fill(t.spot(state)).frame(width: 1.5, height: 29)
           VStack(alignment: .leading, spacing: 2) {
-            Text("帶入 · " + (labels[state] ?? "原句")).font(TypeScale.compact.bold())
+            Text("帶入 · " + (labels[state] ?? "原句")).font(TypeScale.micro.weight(.medium))
             Text(verbatim: row.text).font(TypeScale.caption).lineLimit(1)
           }
           Image(systemName: "arrow.up.left").font(TypeScale.compact)
@@ -512,105 +681,166 @@ struct Bubble: View {
       Button {
         d.jump(id)
       } label: {
-        VStack(alignment: .leading, spacing: 3) {
-          Label("回應 " + (original?.author ?? "已移除的發言"), systemImage: "arrowshape.turn.up.left")
-            .foregroundStyle(t.action).font(TypeScale.caption.bold())
-          if let original { Text(verbatim: original.text).font(TypeScale.small).lineLimit(2).foregroundStyle(t.quiet) }
-        }.padding(.leading, 10).rowHit().overlay(alignment: .leading) { Capsule().fill(t.action).frame(width: 3) }
+        HStack(spacing: 10) {
+          Capsule().fill(t.marker).frame(width: 1.5)
+          VStack(alignment: .leading, spacing: 3) {
+            Label("回應 " + (original?.author ?? "已移除的發言"), systemImage: "arrowshape.turn.up.left")
+              .font(TypeScale.compact.weight(.medium))
+            if let original { Text(verbatim: original.text).font(TypeScale.caption).lineLimit(2) }
+          }.foregroundStyle(t.quiet)
+          Spacer(minLength: 0)
+        }.padding(.vertical, 7).padding(.horizontal, 11).rowHit().paper(t.wash, 10, raised: false)
+          .fixedSize(horizontal: false, vertical: true)
       }.buttonStyle(.plain).disabled(original == nil)
     }
   }
+  @Environment(\.dynamicTypeSize) private var textSize
   @ViewBuilder func relayButton(_ suggestions: [Member]) -> some View {
     if !suggestions.isEmpty {
-      let names = suggestions.map { "@" + $0.name }.joined(separator: "、")
-      Button {
-        d.relay(.recommendation(row.eventID))
-      } label: {
-        Label("依主持建議點名：" + names + "（先核對）", systemImage: "arrow.turn.down.right")
-          .font(TypeScale.small.bold()).foregroundStyle(t.action).fixedSize(horizontal: false, vertical: true).rowHit()
-      }.buttonStyle(.plain).disabled(d.sending)
+      let layout =
+        textSize.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+      layout {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("主持建議下一棒").font(TypeScale.caption).foregroundStyle(t.quiet)
+          Text(verbatim: suggestions.map(\.name).joined(separator: "、")).font(TypeScale.small.weight(.medium))
+            .fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        Button {
+          d.relay(.recommendation(row.eventID))
+        } label: {
+          Text("核對並點名").miniPrimary(t)
+        }.fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: true)
+          .buttonStyle(.plain).disabled(d.sending).accessibilityHint("核對原話、收件席位與費用後才派送")
+      }.padding(.horizontal, 14).padding(.vertical, 10).paper(t.card, 16).padding(.top, 4)
     }
   }
-  var topic: (String, Color) {
+  var topic: String {
     if let report {
-      if report.leader { return ("主持觀點", t.action) }
-      if report.member.duty.contains("風險") { return ("風險檢視", t.concern) }
-      if report.member.duty.contains("可用性") { return ("體驗觀點", t.partner) }
-      return ("席位觀點", t.action)
+      if report.leader { return "主持觀點" }
+      if report.member.duty.contains("風險") { return "風險檢視" }
+      if report.member.duty.contains("可用性") { return "體驗觀點" }
+      return "席位觀點"
     }
-    if row.status == "dissent" { return ("反對理由", t.concern) }
-    if row.status == "current" { return ("現行拍板", t.verdict) }
-    return (labels[row.status] ?? "觀點", t.quiet)
+    if row.status == "dissent" { return "反對理由" }
+    if row.status == "current" { return "現行拍板" }
+    return labels[row.status] ?? "觀點"
   }
-  var body: some View {
-    VStack(alignment: .leading, spacing: wide ? 4 : 7) {
-      HStack(alignment: .center, spacing: 10) {
-        if !own { Face(member: report?.member ?? Member(name: row.author, duty: "", mark: 5), size: wide ? 40 : 34) }
-        VStack(alignment: .leading, spacing: 3) {
-          Text(
-            verbatim: row.author + (own && ["note", "ask"].contains(row.status) ? "" : "  ·  " + topic.0)
-              + (row.mask && own && row.status != "ask" ? " · 本機" : "")
-          ).font(TypeScale.small.bold()).foregroundStyle(
-            topic.1)
-          if let report {
-            Text((report.mock && report.member.engine != .mock ? "模擬 · " : "") + report.member.engine.label).font(
-              TypeScale.caption
-            ).foregroundStyle(t.quiet)
-          }
+  var inlineNames: Bool {
+    guard let names = d.register.mentions[row.eventID], !textSize.isAccessibilitySize else { return false }
+    let chars = names.joined().count
+    return wide ? chars <= 18 : (names.count == 1 && chars <= 6)
+  }
+  @ViewBuilder var contact: some View {
+    if let names = d.register.mentions[row.eventID] {
+      Text(verbatim: names.map { "@" + $0 }.joined(separator: "  ")).font(TypeScale.caption.weight(.medium))
+        .foregroundStyle(t.quiet)
+    }
+  }
+  var identity: some View {
+    let suffix = row.mask && own && row.status != "ask" ? " · 本機" : ""
+    return HStack(spacing: 7) {
+      if ["dissent", "conflict", "current"].contains(row.status) { StatusPoint(status: row.status) }
+      Text(verbatim: row.author + suffix).font(TypeScale.small.weight(.semibold)).fixedSize(
+        horizontal: false, vertical: true)
+    }
+  }
+  @ViewBuilder var roleInfo: some View {
+    if let r = report {
+      Text((r.mock && r.member.engine != .mock ? "模擬 · " : "") + r.member.engine.label)
+        .font(TypeScale.micro.weight(.medium)).foregroundStyle(t.quiet)
+        .padding(.horizontal, 6).padding(.vertical, 3).background(t.wash, in: RoundedRectangle(cornerRadius: 5))
+    }
+    if !(own && ["note", "ask"].contains(row.status)) { Text(topic).foregroundStyle(t.quiet).font(TypeScale.compact) }
+    if inlineNames { contact }
+  }
+  var byline: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 7) {
+        identity
+        roleInfo
+      }.fixedSize()
+      VStack(alignment: .leading, spacing: 4) {
+        identity
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 7) { roleInfo }.fixedSize()
+          VStack(alignment: .leading, spacing: 3) { roleInfo }
         }
-        Spacer(minLength: 1)
-        Text(row.clock).font(TypeScale.compact).foregroundStyle(t.quiet)
+      }
+    }
+  }
+  @ViewBuilder var header: some View {
+    let layout =
+      textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 7))
+    layout {
+      byline.frame(maxWidth: .infinity, alignment: .leading)
+      HStack(spacing: 5) {
+        Text(row.clock).font(TypeScale.compact).foregroundStyle(t.quiet).fixedSize()
         more
       }
-      if let names = d.register.mentions[row.eventID] {
-        Text(verbatim: names.map { "@" + $0 }.joined(separator: "  ")).font(TypeScale.caption.bold()).foregroundStyle(
-          t.action)
+    }.padding(.top, own || textSize.isAccessibilitySize ? 0 : -9)
+  }
+  func audit(_ r: Receipt) -> some View {
+    let count = r.quotes.count + (r.forwarded?.count ?? 0)
+    return Button {
+      ui.report = row.eventID
+    } label: {
+      HStack(spacing: 4) {
+        Text(String(format: "%.1fs", Double(r.elapsed) / 1000) + " · \(count) 條引文")
+        Image(systemName: "arrow.up.right")
+      }.font(TypeScale.compact).foregroundStyle(t.quiet).frame(minHeight: 44).contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel(seconds(r.elapsed) + "，\(count) 條引文，查看核准與請求紀錄")
+  }
+  @ViewBuilder func foot(_ r: Receipt) -> some View {
+    let layout =
+      textSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: wide ? 20 : 12))
+    layout {
+      audit(r).fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: true)
+      if r.forwarded == nil {
+        source(r)
+      } else {
+        #if os(iOS) || PARLEY_MAC
+          response
+        #else
+          if !d.others(row.eventID).isEmpty { replyLabel }
+        #endif
       }
-      if let ids = report?.forwarded { forwarded(ids) }
-      Text(verbatim: row.text).font(TypeScale.body).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-        .textSelection(.enabled)
-      ForEach(row.replaced + row.related, id: \.self) { key in
-        Quotation(
-          title: row.status == "dissent" ? "反對" : row.replaced.contains(key) ? "取代" : "引用",
-          target: d.rows.first { $0.eventID == key }
-        ) { d.jump(key) }
+    }
+    if r.leader { relayButton(d.proposed(row.eventID)) }
+  }
+  var body: some View {
+    HStack(alignment: .top, spacing: wide ? 14 : 10) {
+      if !own {
+        let age = Date().timeIntervalSince1970 - row.stamp / 1000
+        Face(
+          member: report?.member ?? Member(name: row.author, duty: "", mark: 5), size: wide ? 44 : 36,
+          arrived: newest && report != nil && (0..<1.5).contains(age)
+        )
+        .padding(.top, wide ? -7 : -4)
       }
-      if let comparison = Entry(d: d, ui: ui, row: row).comparison {
-        Quotation(title: "同題最近另一答 · \(comparison.0)", target: comparison.1) { d.jump(comparison.1.eventID) }
-      }
-      if let r = report {
-        HStack(spacing: 10) {
-          Button {
-            ui.report = row.eventID
-          } label: {
-            Label(seconds(r.elapsed) + " · 引文與核准", systemImage: "text.quote").font(TypeScale.caption.bold())
-              .foregroundStyle(t.action)
-              .padding(.horizontal, 10).padding(.vertical, 6).paper(t.wash, 9).frame(minHeight: 44).contentShape(
-                Rectangle())
-          }.buttonStyle(.plain)
-          if r.forwarded == nil {
-            source(r)
-          } else {
-            #if os(iOS) || PARLEY_MAC
-              response.font(TypeScale.caption.bold()).foregroundStyle(t.action).frame(
-                minHeight: 44)
-            #else
-              Label("請其他席位回應", systemImage: "arrow.turn.up.right").font(TypeScale.caption.bold()).foregroundStyle(
-                t.action)
-            #endif
-          }
+      VStack(alignment: .leading, spacing: wide ? 2 : 3) {
+        header
+        if !inlineNames { contact }
+        if let ids = report?.forwarded { forwarded(ids).padding(.bottom, wide ? 3 : 1) }
+        Text(verbatim: row.text).font(TypeScale.body).lineSpacing(5)
+          .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        ForEach(row.replaced + row.related, id: \.self) { key in
+          Quotation(
+            title: row.status == "dissent" ? "反對" : row.replaced.contains(key) ? "取代" : "引用",
+            target: d.rows.first { $0.eventID == key }
+          ) { d.jump(key) }
         }
-        if r.leader { relayButton(d.proposed(row.eventID)) }
+        if let comparison = Entry(d: d, ui: ui, row: row).comparison {
+          Quotation(title: "同題最近另一答 · \(comparison.0)", target: comparison.1) { d.jump(comparison.1.eventID) }
+        }
+        if let r = report { foot(r) }
       }
     }
-    .padding(.horizontal, own ? 15 : 0).padding(.vertical, own ? (wide ? 6 : 10) : 0)
-    .paper(own ? t.wash.opacity(0.7) : .clear, 16)
-    .overlay(alignment: .leading) {
-      if ["dissent", "current"].contains(row.status) {
-        Capsule().fill(topic.1).frame(width: 3).offset(x: own ? 0 : -9)
-      }
-    }
-    .padding(.leading, own ? 25 : 0).padding(.trailing, own ? 0 : 4)
+    .padding(.horizontal, own ? 16 : 0).padding(.bottom, own ? 12 : 0)
+    .paper(own ? t.card : .clear, 18)
+    .padding(.leading, own ? (wide ? 58 : 26) : 0)
     #if os(iOS) || PARLEY_MAC
       .contextMenu { if !d.sending { commands } }
     #endif
@@ -672,8 +902,7 @@ struct MessageBar: View {
     }.padding(.horizontal, 12).frame(maxWidth: 340).frame(
       height: CGFloat(max(1, min(4, d.candidates.count + (d.input.hasSuffix("@") ? 1 : 0)))) * 44
     )
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-    .overlay(RoundedRectangle(cornerRadius: 16).stroke(t.quiet.opacity(0.25)))
+    .paper(t.card, 16)
   }
   var body: some View {
     VStack(spacing: 0) {
@@ -726,7 +955,10 @@ struct MessageBar: View {
         }
         let hint = "寫下觀點，或輸入 @ 點名席位…"
         #if os(iOS) || PARLEY_MAC
-          TextField(hint, text: Binding(get: { d.input }, set: { d.typed($0) }), axis: .vertical).lineLimit(1...4)
+          TextField(
+            hint, text: Binding(get: { d.input }, set: { d.typed($0) }), prompt: Text(hint).foregroundColor(t.quiet),
+            axis: .vertical
+          ).lineLimit(1...4)
             .focused($typing).textFieldStyle(.plain)
             .onChange(of: ui.edit) { _, _ in typing = true }
         #else
@@ -792,16 +1024,15 @@ struct MessageBar: View {
           }.disabled(blocked)
         }.buttonStyle(.plain)
       }.font(TypeScale.small).padding(.horizontal, 13).padding(.top, 12).padding(.bottom, 6).paper(t.card, 19)
-        .overlay(RoundedRectangle(cornerRadius: 19).stroke(t.quiet.opacity(0.25)))
-        .padding(.horizontal, 12).padding(.bottom, 10)
-    }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+    }.frost(t.canvas)
   }
   var selector: some View {
     HStack(spacing: 4) {
       Text(privateLink(d.input) ? "私人網址" : mode).lineLimit(2)
       Image(systemName: "chevron.down")
     }.font(TypeScale.caption.bold()).foregroundStyle(t.action).padding(.horizontal, 11).padding(.vertical, 7).paper(
-      t.wash, 18
+      t.wash, 18, raised: false
     ).frame(minHeight: 44)
   }
 }

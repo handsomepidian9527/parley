@@ -264,8 +264,8 @@ struct Plate:View {
       }.padding(.horizontal,3)
       VStack(alignment:.leading,spacing:11) {
         HStack {
-          numeric("V02",t.verdict)
-          Text("現行決定").font(TypeScale.caption.bold()).foregroundStyle(t.verdict)
+          numeric("V02",t.ink)
+          Text("現行決定").font(TypeScale.caption.bold()).foregroundStyle(t.ink)
           Spacer()
           Text(now.clock).font(TypeScale.caption).monospacedDigit().foregroundStyle(t.quiet)
         }
@@ -283,7 +283,7 @@ struct Plate:View {
             Text("\(objection.author) 反對 V01 · \(old.text)").font(TypeScale.caption.bold())
             Text(objection.text).font(TypeScale.small).foregroundStyle(t.ink)
           }
-        }.foregroundStyle(t.concern)
+        }.foregroundStyle(t.ink)
       }.padding(14).paper(t.card,12)
       HStack {
         Text("模型對質").font(TypeScale.small.bold())
@@ -329,13 +329,13 @@ struct Plate:View {
     VStack(alignment:.leading,spacing:16) {
       VStack(alignment:.leading,spacing:8) {
         HStack {
-          Label("現行決定",systemImage:"checkmark.seal.fill").font(TypeScale.caption.bold()).foregroundStyle(t.verdict)
+          Label("現行決定",systemImage:"checkmark.seal.fill").font(TypeScale.caption.bold()).foregroundStyle(t.ink)
           Spacer()
           Text("取代「\(old.text)」").font(TypeScale.caption).foregroundStyle(t.quiet)
         }
         Text(now.text).font(TypeScale.title)
         Divider()
-        Text("\(objection.author) 反對「\(old.text)」").font(TypeScale.caption.bold()).foregroundStyle(t.concern)
+        Text("\(objection.author) 反對「\(old.text)」").font(TypeScale.caption.bold()).foregroundStyle(t.ink)
         Text(objection.text).font(TypeScale.small)
       }.padding(15).paper(t.card,19)
       VStack(alignment:.leading,spacing:9) {
@@ -344,8 +344,8 @@ struct Plate:View {
           Text("先試 10%").foregroundStyle(t.action)
           Capsule().fill(t.action).frame(height:2)
           Image(systemName:"arrow.left.arrow.right").foregroundStyle(t.quiet)
-          Capsule().fill(t.rival).frame(height:2)
-          Text("先按版本分組").foregroundStyle(t.rival)
+          Capsule().fill(t.quiet).frame(height:2)
+          Text("先按版本分組").foregroundStyle(t.quiet)
         }.font(TypeScale.caption.bold())
       }.padding(.horizontal,3)
       speech(first,leading:true)
@@ -463,7 +463,7 @@ struct Plate:View {
           ForEach(d.overview){item in IndexLine(d:d,item:item)}
           Spacer()
           Label("設定",systemImage:"gearshape").font(TypeScale.small)
-        }.padding(16).frame(width:238).background(t.canvas)
+        }.padding(16).frame(width:238).frost(t.side)
         Divider()
       }
       VStack(spacing:0) {
@@ -483,7 +483,7 @@ struct Plate:View {
       }.overlay(alignment:.topTrailing) {
         if seats{
           SeatPicker(d:d,ui:ui).frame(width:318,height:419).paper(t.card,18)
-          .compositingGroup().shadow(color:.black.opacity(0.18),radius:22,y:8).padding(.trailing,wide ? 52:18).padding(.top,52)
+          .padding(.trailing,wide ? 52:18).padding(.top,52)
         }
       }
       if memory && wide {
@@ -500,6 +500,9 @@ struct Plate:View {
   let d=Desk(folder:folder), ui=HomeState()
   let room=Room(project:"studio",title:"課間專題",id:"release",name:"上線前夜")
   var team=Team(members:Array(Member.catalog.prefix(3)))
+  team.members[0].look=AvatarSpec(shape:0,palette:1,eyes:1,accessory:1)
+  team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
+  team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
   guard d.select(room,team:team) else {throw Trouble(code:"storage")}
   var n=d.book
   let old=try n.add("週五一次開放",kind:"decision")
@@ -526,8 +529,7 @@ struct Plate:View {
       t.canvas
       if wide && sheet {
         NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))
-        view.frame(width:["create","avatars","studio"].contains(name) ? 540:680,height:750).background(t.canvas).clipShape(RoundedRectangle(cornerRadius:24))
-          .compositingGroup().shadow(color:.black.opacity(0.17),radius:18,y:8)
+        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:680,height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
       .environment(\.locale,Locale(identifier:"zh_Hant_TW"))
@@ -562,7 +564,14 @@ struct Plate:View {
       ui.editing=true
       form.edit=team.members.first?.id
       try plate(create,"avatars",wide,scheme,true)
-      try plate(AvatarWorkshop(member:.constant(team.members[0]),form:form),"studio",wide,scheme,true)
+      var model = team.members[0]
+      try plate(AvatarWorkshop(member:.constant(model),form:form,sample:Glance()),"studio",wide,scheme,true)
+      model.look=AvatarSpec(shape:5,palette:0,eyes:0,accessory:2)
+      let blink=Glance.blink(0,seed:1.2)
+      for (stage,time) in [("idle",0.3),("blink",blink+0.06),("thinking",0.068)] {
+        let pose=Glance.at(time,seed:1.2,thinking:stage=="thinking")
+        try plate(AvatarWorkshop(member:.constant(model),form:form,sample:pose),stage,wide,scheme,true)
+      }
       ui.editing=false
       form.edit=nil
       let settings=VStack(spacing:0){SheetTitle(name:"設定"){};Viewport{SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}}

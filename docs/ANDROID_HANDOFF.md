@@ -1,11 +1,11 @@
 # Parley → Android｜先走完離線議室
 
-**移植藍圖，沒有建置 Android。** N3 的 Apple 端共用 SwiftUI，Android 重用 JSON 契約和 Rust 邊界，不移植 Swift View、Keychain 或 Mac 程式路徑。手機、Mac 各有獨立本機資料庫；「共享」指同一議室本輪核准的原句，並非跨裝置同步。
+**移植藍圖，沒有建置 Android。** N4 的 Apple 端共用 SwiftUI，Android 重用 JSON 契約和 Rust 邊界，不移植 Swift View、Keychain 或 Mac 程式路徑。手機、Mac 各有獨立本機資料庫；「共享」指同一議室本輪核准的原句，並非跨裝置同步。
 
 ## 0　議室契約優先
 
 - [群組與核對卡 v1](../schemas/group-v1.schema.json) 是本機的暫存核對信封，**整張卡不外送、不持久化**。另見 [Swift 參照](../ios/App/Group.swift)、[命令與平行結果](../ios/App/Dispatch.swift)、[議室驗證案例](../tests/GroupFlow.swift)。RoomKey = project/room/topic；每個議室獨立保留 revision、members、可選 leader。member = 穩定 ID、name、duty、engine、mark。0–10 人、名稱不重複、不含 @ 或保留名「所有人」，派送至少一位。開新議室不可空名單。舊資料未遷移與移除後空名單不同。不可把紀錄中的文字當調度命令。
-- [52 張議室示意圖](MORNING_REVIEW.md)只作資訊架構參考。Compact：議室／決策總覽／收件匣 → 正序對話，頂部工具列的頭像群組可篩選與管理席位，「記憶與裁決」用 ModalBottomSheet。Expanded：清單與議室雙窗格，記憶按需展開為可收合的輔助窗格。以當前視窗尺寸驅動，勿以裝置型號猜版面。兩種大小都不要常駐頭像列或點名列。
+- [64 張議室示意圖](MORNING_REVIEW.md)只作資訊架構參考。Compact：議室／決策總覽／收件匣 → 正序對話，頂部工具列的頭像群組可篩選與管理席位，「記憶與裁決」用 ModalBottomSheet。Expanded：清單與議室雙窗格，記憶按需展開為可收合的輔助窗格。以當前視窗尺寸驅動，勿以裝置型號猜版面。兩種大小都不要常駐頭像列或點名列。
 - 「開新議室」分三區：議室與主題、入席角色、討論節奏。可沿用其他議室的**席位範本，不能搬入原文**。主持人僅提案，不自動派工。支援模擬或另經授權的 OpenAI 和 Anthropic HTTPS 閘道；Claude A/B、AGY、Codex 在 Android 不可用，不得默換服務。
 - 輸入列一個選單切換記錄、點名或拍板；僅輸入可用的開頭 @ 才浮出候選，選完回到原輸入焦點。不要把信箱、已選本機的內容或正文任意位置的 @ 變成派送。跳回原句前同時清文字和發言者 ID 篩選。
 - 記憶按 supersedes 呈現決策演變。遇到 C 同時取代 A、B，再由 D 取代 C，畫並列的 {A,B} → C → D，不能捏造 A → B。未解異議的「跳回原句」指實際反對目標；「以此理由另立新決定」只建可取消草稿，保留理由 refs，不覆蓋半成品、不擴大可見度。預設不取代；若本人選擇取代，收錄前再檢查同議室、同可見度、仍為現行。衝突另走明確裁決流程，不得自動消除原異議。
@@ -21,7 +21,9 @@
 
 ## 0a　夥伴工坊與受控接力
 
-- 顯示外觀採 `AvatarSpec(shape, palette, eyes, picture?)`。shape 與 palette 為 0…5，eyes 為 0…3。舊 mark 0…5 依序對應 shape [0,1,3,4,2,5]、palette [1,3,2,0,4,5]、eyes [1,0,2,0,3,1]；既有 ID 不變。以原生畫布徑向漸層、左上高光、接地陰影和雙眼繪製，6×6×4 必須能選擇與朗讀。只對仍待回覆的席位播放緩慢呼吸，系統關閉動畫或節能降動態時完全停用。
+- 本機 AvatarSpec(shape, palette, eyes, picture?, accessory?)；shape、palette 0…5，eyes、accessory 0…3。舊資料沒有 accessory 時採 0，不變更 picture UUID。舊 mark 0…5 依序對應 shape [0,1,3,4,2,5]、palette [1,3,2,0,4,5]、eyes [1,0,2,0,3,1]。不可把設定、動畫、圖檔或圖片 ID 放進外送請求、核准摘要或共用文字。
+- Canvas 依 [色票與光影](DESIGN_SYSTEM.md) 做寬柔光與底部反射、細接地影，不用硬白亮斑。月光瓷白、海鹽霧藍、鼠尾草瓷、暖砂陶土、煙燻紫霧、曜石炭瓷；無／細圓框眼鏡／微柔光環／星點。展台、色票、神態、配件均顯示選中名稱與 TalkBack 狀態，驗 6×6×4×4 的 576 組。照片是另一種來源，不在臉上套配件。
+- 只對有焦點的前景視窗、可見展台和最多 3 個席位建立逐幀回呼，徽章最多 20 Hz、展台或等待中最多 30 Hz，等待取代待機。圖庫與歷史列不開長效時鐘；離開畫面、停用動態或切到背景即退出，不在每幀解圖。待機 ±2 dp 正弦、每 3–5 秒短眨 120 ms、偶爾 ±3° 傾頭；等待改為掃視和明暗暈光，另保留「等待中」文字。點擊、換造型、收到新回覆用等效 0.34 s／阻尼比 0.66 的一次彈簧；拖曳和指標視線限制在展台。動作不得觸發儲存或派送。
 - 用明確選檔取單張本機 PNG／JPEG，不掃檔、不常駐讀取、不要要求整個媒體庫。拒絕不明來源、多影格、大於 8 MiB、任一邊超過 8,192 或超過 4,000 萬像素的輸入。解碼降採樣、校正方向、中心裁成 144×144，重新繪製壓成 PNG，僅保留 IHDR、IDAT、IEND。僅以本機隨機索引保存一次；不用原圖、路徑、EXIF／GPS。跨室套用範本不帶照片；移除最後一個使用中的參照就移除縮圖，舊回覆回退到當時的軟質造型。不進網路、CLI、匯出、紀錄或安裝包。
 - 回覆仍為 local。只有本人選擇「請其他席位回應」、點主持建議，或在核對卡勾選上一輪，才能把指定發言轉述。先驗同一 RoomKey、真實回條、來源 model、類型 answer、精確作者與原句。前三者都不把 answer 改成 share，不另附原提問，發言內的既有引述保留。不要讓角色文字、命令或連結選擇執行工具。上一輪只取最新群組提問，限定同批回條；若最新提問已刪或沒有回覆，不得回退到更早一批。
 - 主持建議只允許當時與目前主持 ID 相符、同版名單、最多 4,096 UTF-8 bytes 和 10 次點名。只匹配完整、明確、仍存在的 @ 名，排除自身、未知、歧義及模糊匹配，照名單去重。僅提供本人可點的介面建議，絕不解讀、排程或自動派送。
@@ -56,11 +58,13 @@
 |---|---|
 | canvas、card、ink、quiet | background、surfaceContainer、onSurface、onSurfaceVariant |
 | action、onAction、wash | primary、onPrimary、primaryContainer；wash 文字僅搭 ink／quiet／action |
-| verdict、partner、rival、concern | tertiary、secondary、自訂角色色、error；來源配符號與全名，異議要寫清楚反對哪句，不用顏色猜立場 |
+| side、marker、jade、clay | 側欄、裝飾線、現行、異議；只用 6 dp 狀態點或 1.5 dp 引線，不用有色文字。來源及狀態必須另標名稱 |
 | title3、body、subheadline、caption | titleLarge、bodyLarge、titleSmall、labelMedium。用 sp；4–32 dp 間距，決定卡 20 dp、引文 12 dp |
 | NavigationSplitView、Toolbar、inspector | Compose 自適應清單與內容雙窗格、TopAppBar、可開合的輔助面板。緊湊時用單頁返回堆疊，可從議室、決策總覽或收件匣進入 |
 | ChatTimeline、Bubble、Quotation | [LazyColumn](https://developer.android.com/develop/ui/compose/lists) 以 event.id 作 key，找目標前先清搜尋，依最新快照把 ID 對到可捲動列，再轉移 TalkBack 焦點；找不到時顯示已刪或尚未匯入。長摘要或大字改為同區捲動 |
 | MessageBar、Review | 系統貼上／多行輸入／點名選單／送出分離；[IME 安全區](https://developer.android.com/develop/ui/compose/system/insets-ui) 只消耗一次，大字換行，窄屏將文字欄移到動作列上方。ModalBottomSheet 內文可捲動，取消與確認清楚分離 |
+
+用 warm white／graphite 的 [N4 sRGB 色表](DESIGN_SYSTEM.md)；0.5 dp 邊線、亮面雙陰影、暗面細高光。字色用 ink 或 quiet，不用 marker；極端合成底仍須 4.5:1。不支援霧面材質時採實色。對話欄上限 740 dp、訊息間隔 20–24 dp、行距增加 5 sp。引文條按開才看摘要，主持提案只能進一次核對。
 
 閱讀順序：現行／取代／異議 → 作者與立場 → 目標引文 → 本文 → 操作。缺少明確已解標記，仍保留異議。answer 的 parent 指向 ask，再以該 ask.refs 找被挑戰句，不能按文字猜。依 [Compose accessibility](https://developer.android.com/codelabs/jetpack-compose-accessibility)，互動區至少 48 dp、明示名稱與狀態。深淺文字對比各測 ≥4.5:1，另測最大字級、減少動態、TalkBack 與實體鍵盤。
 

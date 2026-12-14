@@ -41,7 +41,7 @@ struct ReviewContent: View {
   var body: some View {
     if p.disconnected(at: now) {
       VStack(alignment: .leading, spacing: 18) {
-        Label("尚未送出", systemImage: "lock.fill").font(TypeScale.small.bold()).foregroundStyle(t.verdict)
+        Label("尚未送出", systemImage: "lock.fill").font(TypeScale.small.bold()).foregroundStyle(t.ink)
         Text("目前無法連接 \(speaker(p.destination))").font(TypeScale.title).accessibilityAddTraits(.isHeader)
         Text("還沒有可用的個人閘道，或憑證已過期。這次內容仍在裝置，沒有交給模型。")
           .fixedSize(horizontal: false, vertical: true)
@@ -98,7 +98,7 @@ struct ReviewContent: View {
             let label = labels[row.status] ?? "紀錄"
             let cue = row.status == "dissent" ? p.dissentCue(for: row.eventID) : nil
             Text(verbatim: label + (cue.map { " · " + $0 } ?? "")).font(TypeScale.caption.bold())
-              .foregroundStyle(row.status == "dissent" ? t.concern : t.quiet)
+              .foregroundStyle(row.status == "dissent" ? t.ink : t.quiet)
             Spacer()
             if row.status != row.str("why") {
               Text(labels[row.str("why")] ?? "原句").font(TypeScale.caption).foregroundStyle(t.quiet)
@@ -135,10 +135,10 @@ struct ReviewControls: View {
           Text("關閉").iconHit("關閉").foregroundStyle(t.action)
         }.buttonStyle(.plain)
       } else if p.local {
-        if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.concern) }
+        if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.ink) }
         MainAction("完成") { d.preview = nil }
       } else {
-        if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.concern) }
+        if let issue = p.issue { Text(issue).font(TypeScale.caption.bold()).foregroundStyle(t.ink) }
         Text(expired ? "預覽已過期。請取消後重新核對。" : "5 分鐘內有效 · \(p.expires.formatted(.dateTime.hour().minute().second())) 到期")
           .font(TypeScale.caption).foregroundStyle(t.quiet)
         MainAction(p.file ? "確認後選擇檔案位置" : "確認送出", disabled: blocked) { Task { await d.confirm(p) } }
@@ -276,7 +276,7 @@ struct SettingsIndex: View {
       VStack(alignment: .leading, spacing: 7) {
         SectionLabel(name: "資料管理")
         Button(role: .destructive, action: clear) {
-          Label("永久清除本機內容", systemImage: "trash").foregroundStyle(t.concern).rowHit().padding(.horizontal, 16).padding(
+          Label("永久清除本機內容", systemImage: "trash").foregroundStyle(t.ink).rowHit().padding(.horizontal, 16).padding(
             .vertical, 4
           ).paper(t.card)
         }.buttonStyle(.plain).disabled(sending).accessibilityHint("會先顯示清除範圍，確認後才清除")
@@ -310,6 +310,7 @@ struct SettingsIndex: View {
     @Published var access: Access?
   }
   struct Credentials: View {
+    @Environment(\.tones) var t
     @Environment(\.dismiss) var dismiss
     @StateObject private var ui = SettingsState()
     var body: some View {
@@ -326,15 +327,19 @@ struct SettingsIndex: View {
             .autocorrectionDisabled()
           SecureField("限時憑證", text: $ui.token)
           Text("請勿輸入供應商 API Key。憑證存於此裝置的鑰匙圈，裝置端最多可用 1 小時，過期不會自動刪除。請手動移除，伺服器端須另行撤銷。")
-          Button("存入鑰匙圈") {
+          Button {
             do {
               try Access(base: ui.base, token: ui.token, until: Date().addingTimeInterval(3600)).save()
               ui.token = ""
               dismiss()
             } catch { ui.error = error.localizedDescription }
-          }
+          } label: {
+            Text("存入鑰匙圈").miniPrimary(t)
+          }.buttonStyle(.plain)
         }
-      }.navigationTitle("閘道與憑證").onAppear { ui.access = Access.load() }.onDisappear {
+      }.scrollContentBackground(.hidden).background(t.canvas).navigationTitle("閘道與憑證").onAppear {
+        ui.access = Access.load()
+      }.onDisappear {
         ui.token = ""
         ui.access = nil
       }

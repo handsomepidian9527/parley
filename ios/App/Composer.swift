@@ -106,7 +106,7 @@ struct Composer: View {
       VStack(spacing: 2) {
         Image(systemName: "checkmark.circle.fill").font(.system(size: 18, weight: .semibold))
         Text("收錄").font(TypeScale.compact.bold())
-      }.foregroundStyle(disabled ? t.quiet : t.verdict).iconHit("收錄本機")
+      }.foregroundStyle(disabled ? t.quiet : t.ink).iconHit("收錄本機")
         .paper(t.card, 13)
     }.buttonStyle(.plain).disabled(disabled).accessibilityLabel("收錄本機，不外送")
   }

@@ -59,6 +59,15 @@ final class ShareController: UIViewController {
   }
 }
 struct SharePanel: View {
+  @Environment(\.colorScheme) private var scheme
+  var dark: Bool { scheme == .dark }
+  func paint(_ value: Int) -> Color {
+    Color(.sRGB, red: Double(value >> 16) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
+  }
+  var ink: Color { paint(dark ? 0xF4F4F6 : 0x141417) }
+  var primary: Color { paint(dark ? 0xF4F4F6 : 0x18181B) }
+  var card: Color { paint(dark ? 0x18181B : 0xFFFFFF) }
+  var canvas: Color { paint(dark ? 0x101012 : 0xF9F9F7) }
   var text: String?
   var error: String?
   var done = false
@@ -74,8 +83,15 @@ struct SharePanel: View {
         Text(error)
       } else if let text {
         Text("先存到收件匣").font(.title2.bold())
-        ScrollView { Text(verbatim: text).frame(maxWidth: .infinity, alignment: .leading) }.padding().background(
-          .thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        ScrollView { Text(verbatim: text).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading) }
+          .padding().background {
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+            shape.fill(card).overlay(
+              shape.strokeBorder(dark ? .white.opacity(0.10) : .black.opacity(0.08), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(dark ? 0 : 0.04), radius: 12, y: 4)
+            .shadow(color: .black.opacity(dark ? 0 : 0.03), radius: 2, y: 1)
+          }
         Label("只留本機，不讀取網頁或交給模型。", systemImage: "lock").font(.footnote)
       } else {
         ProgressView("讀取你分享的內容…")
@@ -84,9 +100,12 @@ struct SharePanel: View {
         if !done { Button("取消", action: cancel).frame(minHeight: 44) }
         Spacer()
         if done || (text != nil && error == nil) {
-          Button(done ? "完成" : "加入收件匣", action: confirm).buttonStyle(.borderedProminent).controlSize(.large)
+          Button(action: confirm) {
+            Text(done ? "完成" : "加入收件匣").font(.body.weight(.semibold)).foregroundStyle(dark ? canvas : .white)
+              .padding(.horizontal, 16).frame(minHeight: 44).background(primary, in: RoundedRectangle(cornerRadius: 14))
+          }.buttonStyle(.plain)
         }
       }
-    }.padding(24)
+    }.padding(24).tint(primary).foregroundStyle(ink).frame(maxWidth: .infinity, maxHeight: .infinity).background(canvas)
   }
 }

@@ -9,8 +9,14 @@ struct SheetTitle: View {
     HStack {
       Text(name).font(TypeScale.key).accessibilityAddTraits(.isHeader)
       Spacer()
-      Button(action: close) { Text(caption).font(TypeScale.small.bold()).foregroundStyle(t.action).iconHit(caption) }
-        .buttonStyle(.plain)
+      Button(action: close) {
+        if caption == "完成" {
+          Text(caption).miniPrimary(t)
+        } else {
+          Text(caption).font(TypeScale.small.weight(.medium)).foregroundStyle(t.quiet).iconHit(caption)
+        }
+      }
+      .buttonStyle(.plain)
     }.padding(.horizontal, 17).padding(.vertical, 7)
   }
 }
@@ -24,6 +30,20 @@ struct MemoryPane: View {
     if !side { ui.memory = false }
     ui.resetFilter()
     d.jump(id)
+  }
+  @ViewBuilder func options(_ row: Object) -> some View {
+    Button {
+      ui.propose(d, reason: row)
+    } label: {
+      Text("以此理由另立新決定").minorAction(t)
+    }
+    if row.related.count == 1, let key = row.related.first {
+      Button {
+        show(key)
+      } label: {
+        Text("跳回原句").minorAction(t)
+      }.disabled(original(key) == nil)
+    }
   }
   // One group per actual supersession step. Multiple direct parents are peers, never a chain.
   func predecessors(_ row: Object) -> [[String]] {
@@ -44,7 +64,7 @@ struct MemoryPane: View {
       SheetTitle(name: "記憶與裁決") { ui.memory = false }
       Viewport {
         VStack(alignment: .leading, spacing: 15) {
-          Label("決策演變", systemImage: "arrow.triangle.branch").font(TypeScale.small.bold())
+          Text("決策演變").font(TypeScale.small.weight(.medium)).foregroundStyle(t.quiet)
           if d.here.heads.isEmpty { Text("還沒有拍板。").foregroundStyle(t.quiet) }
           ForEach(d.here.heads, id: \.eventID) { row in
             VStack(alignment: .leading, spacing: 6) {
@@ -69,8 +89,13 @@ struct MemoryPane: View {
                 show(row.eventID)
               } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                  Text((conflict ? "尚待裁決" : "現行拍板") + (row.mask ? " · 本機" : "")).font(TypeScale.caption.bold())
-                    .foregroundStyle(conflict ? t.concern : t.verdict)
+                  HStack(spacing: 6) {
+                    StatusPoint(status: row.status)
+                    Text((conflict ? "尚待裁決" : "現行拍板") + (row.mask ? " · 本機" : "")).font(
+                      TypeScale.caption.weight(.medium)
+                    )
+                    .foregroundStyle(t.quiet)
+                  }
                   Text(verbatim: row.text).font(TypeScale.body.bold())
                   Text(row.author + " · " + row.clock).font(TypeScale.caption).foregroundStyle(t.quiet)
                 }.rowHit()
@@ -78,17 +103,18 @@ struct MemoryPane: View {
               ForEach(row.related, id: \.self) { key in
                 Quotation(title: "依據", target: original(key)) { show(key) }
               }
-              Button(conflict ? "裁決同範圍 \(row.decisions(in:d.rows).count) 項" : "更新決定") {
+              Button {
                 ui.memory = false
                 ui.reply(d, row, "decision", resolveAll: true)
-              }.foregroundStyle(t.action).rowHit()
-            }.padding(.leading, 14).overlay(alignment: .leading) {
-              RoundedRectangle(cornerRadius: 2).fill(row.status == "conflict" ? t.concern : t.verdict).frame(width: 3)
-            }
+              } label: {
+                Text(conflict ? "裁決同範圍 \(row.decisions(in:d.rows).count) 項" : "更新決定").minorAction(t)
+              }
+            }.padding(15).paper(t.card, 16)
           }
-          Divider()
-          Label("未解反對理由 · \(d.here.dissent.count)", systemImage: "quote.opening").foregroundStyle(t.concern).font(
-            TypeScale.small.bold())
+          HStack(spacing: 6) {
+            StatusPoint(status: "dissent")
+            Text("未解反對理由 · \(d.here.dissent.count)").foregroundStyle(t.quiet).font(TypeScale.small.weight(.medium))
+          }.padding(.top, 5)
           ForEach(d.here.dissent, id: \.eventID) { row in
             VStack(alignment: .leading, spacing: 5) {
               Button {
@@ -101,13 +127,11 @@ struct MemoryPane: View {
               ForEach(row.related, id: \.self) { key in
                 Quotation(title: "反對", target: original(key)) { show(key) }
               }
-              Button("以此理由另立新決定") { ui.propose(d, reason: row) }.foregroundStyle(t.action).rowHit()
-              if row.related.count == 1, let key = row.related.first {
-                Button("跳回原句") { show(key) }.foregroundStyle(t.action).rowHit().disabled(original(key) == nil)
+              ViewThatFits(in: .horizontal) {
+                HStack { options(row).fixedSize() }
+                VStack(alignment: .leading, spacing: 1) { options(row) }
               }
-            }.padding(.leading, 14).overlay(alignment: .leading) {
-              RoundedRectangle(cornerRadius: 2).fill(t.concern).frame(width: 3)
-            }
+            }.padding(15).paper(t.card, 16)
           }
           Divider()
           ForEach(d.rows.filter { ["history", "pin"].contains($0.status) }, id: \.eventID) { row in
@@ -208,7 +232,7 @@ struct BatchPane: View {
                   ? "CLI 設定檔不保證登入身分，可能另行計費，無法預估實際上限。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。只轉述本人勾選或指定的發言。"
               )
               .font(TypeScale.caption).foregroundStyle(t.quiet)
-            }.padding(15).rowHit().paper(t.wash)
+            }.padding(15).rowHit().paper(t.card)
             let relay = batch.draft.relay
             let includes = relay?.choice == .previous
             if relay == nil || includes, !d.previous.isEmpty {
@@ -267,10 +291,11 @@ struct BatchPane: View {
                   let key = (q["links"] as? [String])?.first
                   let source = quotes.first { $0.eventID == key }
                   VStack(alignment: .leading, spacing: 4) {
-                    Text((labels[q.status] ?? q.status) + " · " + q.author).font(TypeScale.caption.bold())
-                      .foregroundStyle(
-                        ["dissent", "conflict"].contains(q.status)
-                          ? t.concern : q.status == "current" ? t.verdict : t.quiet)
+                    HStack(spacing: 6) {
+                      StatusPoint(status: q.status)
+                      Text((labels[q.status] ?? q.status) + " · " + q.author)
+                        .font(TypeScale.caption.weight(.medium)).foregroundStyle(t.quiet)
+                    }
                     Text(verbatim: q.text).font(TypeScale.small)
                     if let source {
                       Text(verbatim: (q.status == "dissent" ? "反對「" : "關聯「") + source.text + "」").font(
@@ -292,7 +317,7 @@ struct BatchPane: View {
         )
         .font(TypeScale.caption).foregroundStyle(t.quiet)
         MainAction("確認派送給 \(count) 席", disabled: d.sending) { Task { await d.dispatch(batch) } }
-      }.padding(14).background(t.card)
+      }.padding(14).frost(t.canvas)
     }
   }
 }
@@ -348,7 +373,7 @@ struct AuditPane: View {
               if status == "dissent", let key = target?.related.first, r.quotes.contains(key),
                 let focus = d.rows.first(where: { $0.eventID == key })
               {
-                Text(verbatim: "反對「" + focus.text + "」").font(TypeScale.caption.bold()).foregroundStyle(t.concern)
+                Text(verbatim: "反對「" + focus.text + "」").font(TypeScale.caption.bold()).foregroundStyle(t.ink)
               }
             }
             Text("已逐路核准 · 有效至 " + Date(timeIntervalSince1970: Double(r.expires)).formatted())

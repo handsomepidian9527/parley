@@ -83,6 +83,7 @@ enum PortraitFile {
   @Published var error = ""
   @Published var importing = false
   @Published var imageError = ""
+  @Published var stageVisible = false
   @Published var edit: String?
   @Published var pictures = [String: Data]()
   let roles = Member.catalog
@@ -154,12 +155,13 @@ struct GroupEditor: View {
   var body: some View {
     #if os(iOS) || PARLEY_MAC
       NavigationStack {
-        Form { sections }.formStyle(.grouped)
+        Form { sections }.formStyle(.grouped).scrollContentBackground(.hidden).background(t.canvas)
           .navigationTitle(ui.editing ? "管理席位" : "開新議室").inlineBar()
           .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { ui.creation = false } }
             ToolbarItem(placement: .confirmationAction) {
-              Button(ui.editing ? "儲存" : "開啟", action: save).disabled(!form.canSave(editing: ui.editing) || d.sending)
+              Button(action: save) { Text(ui.editing ? "儲存" : "開啟").miniPrimary(t) }.buttonStyle(.plain).disabled(
+                !form.canSave(editing: ui.editing) || d.sending)
             }
           }
       }.environment(\.portraits, (d.register.portraits ?? [:]).merging(form.pictures) { a, _ in a }).onAppear(
@@ -171,7 +173,7 @@ struct GroupEditor: View {
           Spacer()
           Text(ui.editing ? "管理席位" : "開新議室").bold()
           Spacer()
-          Text(ui.editing ? "儲存" : "開啟").foregroundStyle(t.action).bold()
+          Text(ui.editing ? "儲存" : "開啟").miniPrimary(t)
         }.padding(18)
         Viewport { VStack(spacing: 20) { sections }.padding(18) }
       }
@@ -179,11 +181,12 @@ struct GroupEditor: View {
   }
   @ViewBuilder func segment<Content: View>(_ name: String, @ViewBuilder rows: () -> Content) -> some View {
     #if os(iOS) || PARLEY_MAC
-      Section(name) { rows() }
+      Section(name) { rows() }.listRowBackground(t.card)
     #else
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: name)
-        VStack(alignment: .leading, spacing: 10) { rows() }.padding(13).paper(t.card, 13)
+        VStack(alignment: .leading, spacing: 10) { rows() }.frame(maxWidth: .infinity, alignment: .leading).padding(13)
+          .paper(t.card, 13)
       }
     #endif
   }
@@ -225,7 +228,7 @@ struct GroupEditor: View {
               if form.team.leader == id { form.team.leader = nil }
               form.team.members.removeAll { $0.id == id }
             } label: {
-              Image(systemName: "checkmark.circle.fill").foregroundStyle(t.verdict).iconHit("移除" + m.name)
+              Image(systemName: "checkmark.circle.fill").foregroundStyle(t.ink).iconHit("移除" + m.name)
             }.buttonStyle(.plain)
           }
           if form.edit == m.id {
@@ -296,9 +299,9 @@ struct GroupEditor: View {
       #endif
       Text(form.team.leader == nil ? "自由點名時，未指定席位只記錄觀點。每一輪都由你一次核對後再派送。" : "未點名時由主持人回覆。主持人只能提案分工，每一輪都由你一次核對後再派送。").font(
         TypeScale.caption
-      ).foregroundStyle(t.quiet)
+      ).foregroundStyle(t.quiet).frame(maxWidth: .infinity, alignment: .leading)
     }
-    if !form.error.isEmpty { Text(form.error).foregroundStyle(t.concern) }
+    if !form.error.isEmpty { Text(form.error).foregroundStyle(t.ink) }
     if !form.team.members.isEmpty && !form.canSave(editing: ui.editing) {
       Text("名稱不可重複，角色名與任務不可空白或有網址。議室和專案名最多 80 字。").font(TypeScale.caption)
     }
@@ -352,6 +355,7 @@ struct AvatarWorkshop: View {
   @ObservedObject var form: SetupForm
   @Environment(\.tones) var t
   @Environment(\.dismiss) var dismiss
+  var sample: Glance?
   var error: String { form.imageError }
   func set(_ value: AvatarSpec) {
     if let old = member.look.picture, form.pictures[old] != nil { form.pictures[old] = nil }
@@ -373,7 +377,7 @@ struct AvatarWorkshop: View {
         Spacer()
         Text(names[current]).font(TypeScale.caption).foregroundStyle(t.quiet)
       }
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 44), spacing: 3), count: names.count), spacing: 8)
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 44), spacing: 4), count: names.count), spacing: 8)
       {
         ForEach(names.indices, id: \.self) { i in
           let selected = i == current && member.look.picture == nil
@@ -382,13 +386,18 @@ struct AvatarWorkshop: View {
           } label: {
             ZStack {
               if color {
-                ClayLight(palette: i).frame(width: 34, height: 34).clipShape(Circle())
+                ClayLight(palette: i).frame(width: 32, height: 32).clipShape(Circle()).overlay(
+                  Circle().strokeBorder(t.edge, lineWidth: 0.5))
               } else {
-                Sculpture(spec: select(key, i), size: names.count == 4 ? 45 : 42)
+                Sculpture(spec: select(key, i), size: names.count == 4 ? 43 : 39)
               }
-            }.frame(maxWidth: .infinity, minHeight: 50).contentShape(Rectangle())
-              .background(selected ? t.wash : t.card, in: RoundedRectangle(cornerRadius: 14))
-              .overlay { if selected { RoundedRectangle(cornerRadius: 14).stroke(t.action, lineWidth: 2) } }
+            }.frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
+              .paper(t.card, 14, raised: false)
+              .overlay {
+                if selected {
+                  RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(t.ink, lineWidth: 1.5)
+                }
+              }
           }.buttonStyle(.plain).accessibilityLabel(names[i]).accessibilityAddTraits(selected ? .isSelected : [])
         }
       }
@@ -400,20 +409,37 @@ struct AvatarWorkshop: View {
         SheetTitle(name: "立體夥伴工坊", caption: "完成") {}
       #endif
       Viewport {
-        VStack(spacing: 18) {
-          VStack(spacing: 5) {
-            Face(member: member, size: 166)
-            Text(member.name.isEmpty ? "自訂席位" : member.name).font(TypeScale.small.bold())
-              .padding(.horizontal, 15).padding(.vertical, 6).background(t.card, in: Capsule())
-          }.frame(maxWidth: .infinity).padding(.vertical, 14).background(
-            RadialGradient(colors: [t.card, t.wash.opacity(0.73)], center: .center, startRadius: 12, endRadius: 230),
-            in: RoundedRectangle(cornerRadius: 26))
+        VStack(spacing: 15) {
+          VStack(spacing: 6) {
+            Face(member: member, size: 158, stage: form.stageVisible && !form.importing, sample: sample)
+              #if os(iOS) || PARLEY_MAC
+                .onGeometryChange(for: Bool.self) { proxy in
+                  guard let viewport = proxy.bounds(of: .scrollView) else { return false }
+                  return viewport.intersects(CGRect(origin: .zero, size: proxy.size))
+                } action: { visible in
+                  form.stageVisible = visible
+                }
+                .onDisappear { form.stageVisible = false }
+              #endif
+            Text(member.name.isEmpty ? "自訂席位" : member.name).font(TypeScale.small.weight(.semibold))
+              .multilineTextAlignment(.center)
+          }.frame(maxWidth: .infinity).padding(.vertical, 12)
+            .background(
+              RadialGradient(
+                colors: [t.canvas.opacity(0.20), t.wash.opacity(0.41)], center: .center, startRadius: 22, endRadius: 270
+              ), in: RoundedRectangle(cornerRadius: 24)
+            )
+            .paper(t.card, 24)
           row("形體", \.shape, AvatarSpec.shapes)
           row("釉色", \.palette, AvatarSpec.colors)
           row("神態", \.eyes, AvatarSpec.expressions)
+          row("配件", \.ornament, AvatarSpec.ornaments)
           HStack(spacing: 12) {
             Button {
-              set(AvatarSpec(shape: .random(in: 0..<6), palette: .random(in: 0..<6), eyes: .random(in: 0..<4)))
+              set(
+                AvatarSpec(
+                  shape: .random(in: 0..<6), palette: .random(in: 0..<6), eyes: .random(in: 0..<4),
+                  accessory: .random(in: 0..<4)))
             } label: {
               Label("隨機捏一個", systemImage: "dice").rowHit()
             }
@@ -431,15 +457,23 @@ struct AvatarWorkshop: View {
               }
             }
           }.font(TypeScale.small.bold()).foregroundStyle(t.action).buttonStyle(.plain)
-          Text(error.isEmpty ? "自選圖片只保留本機縮圖，不帶入提問或匯出。回上一頁儲存席位或開啟議室才生效。" : error)
-            .font(TypeScale.caption).foregroundStyle(error.isEmpty ? t.quiet : t.concern).fixedSize(
+          Text(error.isEmpty ? "僅留本機縮圖，不提問、不匯出。返回儲存或開啟議室才生效。" : error)
+            .font(TypeScale.caption).foregroundStyle(error.isEmpty ? t.quiet : t.ink).fixedSize(
               horizontal: false, vertical: true)
-        }.padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: 510).frame(maxWidth: .infinity)
+        }.padding(.horizontal, 18).padding(.vertical, 10).frame(maxWidth: 510).frame(maxWidth: .infinity)
       }
     }.background(t.canvas)
       #if os(iOS) || PARLEY_MAC
         .navigationTitle("立體夥伴工坊").inlineBar()
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        .toolbar {
+          ToolbarItem(placement: .confirmationAction) {
+            Button {
+              dismiss()
+            } label: {
+              Text("完成").miniPrimary(t)
+            }.buttonStyle(.plain)
+          }
+        }
         .fileImporter(isPresented: $form.importing, allowedContentTypes: [.png, .jpeg]) { result in
           do {
             let data = try PortraitFile.load(result.get())

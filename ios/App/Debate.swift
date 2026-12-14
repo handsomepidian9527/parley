@@ -8,7 +8,7 @@ struct Board: View {
     let heads = d.here.heads
     let issues = d.here.dissent.reversed()
     let conflict = heads.count > 1
-    let color = conflict ? t.concern : t.verdict
+    let color = t.ink
     if !heads.isEmpty || !issues.isEmpty {
       VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .top, spacing: 8) {
@@ -53,12 +53,12 @@ struct Board: View {
             d.jump(first.eventID)
           } label: {
             HStack(spacing: 7) {
-              Image(systemName: "bubble.left.fill").foregroundStyle(t.concern)
+              Image(systemName: "bubble.left.fill").foregroundStyle(t.ink)
               VStack(alignment: .leading, spacing: 3) {
                 let original = d.rows.first { $0.eventID == first.related.first }
                 let against = original.map { "反對「" + $0.text + "」" } ?? "有異議 · 原句已移除"
                 Text(verbatim: first.author + " " + against).lineLimit(2).font(TypeScale.caption.bold())
-                  .foregroundStyle(t.concern)
+                  .foregroundStyle(t.ink)
                 Text(verbatim: first.text).lineLimit(2).font(TypeScale.small)
               }
               Spacer(minLength: 0)
@@ -90,7 +90,7 @@ struct Quotation: View {
   var body: some View {
     Button(action: action) {
       HStack(spacing: 10) {
-        Capsule().fill(t.action).frame(width: 3).accessibilityHidden(true)
+        Capsule().fill(t.marker).frame(width: 1.5).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
           Text(title == "取代" ? "取代先前決定" : title == "反對" ? "反對這句" : "\(title) \(target?.author ?? "")").font(
             TypeScale.caption.bold()
@@ -100,7 +100,7 @@ struct Quotation: View {
         }
         Spacer(minLength: 0)
         if target != nil { Image(systemName: "arrow.up.left").font(TypeScale.caption.bold()).foregroundStyle(t.action) }
-      }.padding(.horizontal, 10).padding(.vertical, 8).rowHit().paper(t.wash, 11).fixedSize(
+      }.padding(.horizontal, 10).padding(.vertical, 7).rowHit().paper(t.wash, 11, raised: false).fixedSize(
         horizontal: false, vertical: true)
     }.buttonStyle(.plain).disabled(target == nil).accessibilityHint(target == nil ? "原句不存在" : "跳到原句")
   }
@@ -175,7 +175,7 @@ struct Entry: View {
       Text(row.author).font(TypeScale.small.weight(.semibold)).foregroundStyle(color).layoutPriority(row.mask ? 1 : 0)
       Text(tag).font(TypeScale.caption.bold())
         .foregroundStyle(
-          ["dissent", "conflict"].contains(row.status) ? t.concern : row.status == "current" ? t.verdict : t.quiet)
+          ["dissent", "conflict", "current"].contains(row.status) ? t.ink : t.quiet)
       Spacer(minLength: 0)
       Text(row.clock).font(TypeScale.compact).foregroundStyle(t.quiet)
       #if os(iOS)
@@ -280,7 +280,7 @@ struct EmptyRoom: View {
     VStack(spacing: 12) {
       ZStack {
         Counterpoint().fill(t.action)
-        Counterpoint().fill(t.verdict).rotationEffect(.degrees(180))
+        Counterpoint().fill(t.quiet).rotationEffect(.degrees(180))
       }.frame(width: 68, height: 68).accessibilityHidden(true)
       Text("第一句，想留下什麼？").font(TypeScale.title).accessibilityAddTraits(.isHeader)
       Text("先寫下想法，按「收錄」才會儲存。\n不會自動傳給模型。")
@@ -313,10 +313,10 @@ struct DemoTimeline: View {
         let marked = source && found
         VStack(alignment: .leading, spacing: 7) {
           HStack {
-            Text(row.author).font(TypeScale.small.bold()).foregroundStyle(row.status == "dissent" ? t.partner : t.ink)
+            Text(row.author).font(TypeScale.small.bold()).foregroundStyle(row.status == "dissent" ? t.quiet : t.ink)
             Spacer()
             Text(labels[row.status] ?? "").font(TypeScale.caption.bold()).foregroundStyle(
-              row.status == "current" ? t.verdict : row.status == "dissent" ? t.concern : t.quiet)
+              ["current", "dissent"].contains(row.status) ? t.ink : t.quiet)
           }
           if !source {
             Quotation(

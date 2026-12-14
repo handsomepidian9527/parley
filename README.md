@@ -1,6 +1,6 @@
 # Parley v0.1
 
-**[原生議室 52 張原圖與歷史 93 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+**[原生議室 64 張原圖與歷史 93 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
 
 這是原生 iPhone、iPad 與 macOS 共用 SwiftUI 的離線優先議室工作台。角色可以回覆，只有你能決定哪些人看到哪些原句。已實作的主持人只提議，不執行後續派工。這不是第三方帳號匯入、個人 Dot 連接或雲端同步。
 
@@ -8,8 +8,8 @@
 
 1. 這台 Mac 可直接開 `ios/Parley.xcodeproj`（Parley）或 `mac/ParleyMac.xcodeproj`（ParleyMac）。單獨重建 Mac 端可從專案根目錄執行 `bash scripts/check_mac.sh`，先離線產出 Rust 橋接與前景 helper，再組合未簽署的本機開發版。請勿重生已有簽章設定的 iOS 專案。
 2. 「想法」或「開新議室」→ 挑選入席角色，保持「模擬」→ 輸入 @ 或從左下選單點名全員→ ↑ → 檢查卡片後確認。可直接輸入 `@代碼審查員 @前端設計師 看一下`，名稱放在開頭且以空白分隔。模擬以固定台詞示範報到、分工與反駁，不代表 AI 推論。每輪可選 1–10 席，核對卡只能用一次，每路有獨立請求 ID；取消不會派送。
-3. 原句「⋯」→ 更新決定或標記異議。右上「記憶與裁決」（⌥⌘I）可跳回現行、歷史、衝突與反對原句，也能預覽 Markdown 匯出或匯入。未解異議能另立一個待你撰寫的新決定，預設不取代任何舊決定。「引文與核准」提供當輪引文與用量紀錄，不展示模型私有思考。詳見 [現版驗收劇本與圖集](docs/MORNING_REVIEW.md)。
-4. 從工具列的席位頭像 →「增減席位」改肖像、名稱、任務或引擎。「立體夥伴工坊」可組合 6 形體 × 6 釉色 × 4 神態，亦可明選單張本機 PNG／JPEG；App 只保留重繪後的 144×144 PNG，不含原檔路徑、EXIF 或 GPS。「沿用席位範本」只重用裝置內的角色，不匯入外部會話或原議室文字。舊助手採本地角色對應，不改舊紀錄雜湊。已選主持人時，沒有點名的訊息預設先核對主持人，除非選「僅記錄背景」。按主持人提案可直接核對明確點名的對象；若想換人，改從該發言的「請其他席位回應」選一席或其餘全員。每輪都須本人核對，沒有自動轉發。
+3. 原句「⋯」→ 更新決定或標記異議。右上「記憶與裁決」（⌥⌘I）可跳回現行、歷史、衝突與反對原句，也能預覽 Markdown 匯出或匯入。未解異議能另立一個待你撰寫的新決定，預設不取代任何舊決定。按回覆下的「0.4s · 3 條引文 ↗」一類灰字可看當輪引文與用量紀錄，不展示模型私有思考。詳見 [現版驗收劇本與圖集](docs/MORNING_REVIEW.md)。
+4. 從工具列的席位頭像 →「增減席位」改肖像、名稱、任務或引擎。「立體夥伴工坊」可組合 6 形體 × 6 釉色 × 4 神態 × 4 配件，在展台上點按、拖動，或以 Mac 指標帶動視線，亦可明選單張本機 PNG／JPEG；App 只保留重繪後的 144×144 PNG，不含原檔路徑、EXIF 或 GPS。「沿用席位範本」只重用裝置內的角色，不匯入外部會話或原議室文字。舊助手採本地角色對應，不改舊紀錄雜湊。已選主持人時，沒有點名的訊息預設先核對主持人，除非選「僅記錄背景」。按主持人提案可直接核對明確點名的對象；若想換人，改從該發言的「請其他席位回應」選一席或其餘全員。每輪都須本人核對，沒有自動轉發。
 5. 真實模式需另備受控個人 HTTPS 閘道、短效憑證與供應商授權。Mac 亦可於設定指定本人信任的 Claude Code A／B 或 AGY 之絕對程式與獨立設定目錄，路徑僅供本次執行；稽核只存引擎與短指紋。設定目錄分開不等於登入狀態或帳務隔離。Codex 保留停用，不會自動改用其他引擎。未驗證真實帳號、真實用量或上架。實際使用前先自行核對工具權限、供應商、帳號與收費。下文「人工驗收 C」是既有獨立 CLI 的 diff 審查，議室不會自動執行該指令或讀取工作區。
 
 **資料界線。** 議室只送當次個別核准的角色指令、問題和列出的共用原句及識別資料，不夾帶整段交談紀錄。問答原件維持本機。本人可明選跨席回應、依主持建議接力、勾選上一輪原話或複製成新草稿，核對轉述內容後才送出。不另附原提問，原話中的引述會保留。頭像不進請求或 Markdown。「只存本機」不代表先前已核准的內容從未送出。閘道預留每路至多 US$0.50，不是實際帳單；本機 CLI 可能另計。若部分未收到，先核對帳務，不要整批重送。參考閘道的防重紀錄僅在同一程序中有效。
@@ -23,9 +23,9 @@ cd "$HOME/Desktop/parly"
 ( source scripts/env.sh; export CARGO_BUILD_JOBS=2; scripts/verify_m0.sh )
 ```
 
-- `scripts/verify_m0.sh` 包含 Rust、治理、Swift 橋接／流程／Desk、議室契約、20 項原生狀態、N3 圖片和跨席接力、三路模擬與三路假 CLI、XCFramework、XcodeGen、arm64 Simulator 與 Mac 原生建置。合成工作區及待收件測試均在 `.build/` 內，不讀個人帳號或手機資料。
+- `scripts/verify_m0.sh` 包含 Rust、治理、Swift 橋接／流程／Desk、議室契約、20 項原生狀態、N3 圖片和跨席接力、N4 霧瓷與動態取樣、三路模擬與三路假 CLI、XCFramework、XcodeGen、arm64 Simulator 與 Mac 原生建置。合成工作區及待收件測試均在 `.build/` 內，不讀個人帳號或手機資料。
 - `Verification project:` 指向 `.build/simulator.XXXXXX/`。App 在該目錄的 `DerivedData/Build/Products/Debug-iphonesimulator/Parley.app`。`Xcode log:` 指向 `.build/logs/simulator-時間-程序編號.log`。不覆蓋原本的裝置架構或 Xcode 專案簽章選項。`scripts/check_budget.sh` 檢查格式、雙軌行數、依賴方向及完整 Cargo metadata 授權，通過才更新 `THIRD_PARTY_LICENSES.md`。
-- `bash tools/render_previews/render.sh --native` 更新現版 52 張靜態圖（時間、核准等資料每次不同，請在副本執行以保留既有圖）。歷史圖供對照，不用舊旗標重畫。SwiftUI ImageRenderer 在 Mac 共用畫面內容；表單、輸入、選單、分欄與系統工具列等以靜態版面輔助顯示，不代替 App 操作驗收。
+- `bash tools/render_previews/render.sh --native` 更新現版 64 張靜態圖（時間、核准等資料每次不同，請在副本執行以保留既有圖）。歷史圖供對照，不用舊旗標重畫。SwiftUI ImageRenderer 在 Mac 共用畫面內容；表單、輸入、選單、分欄與系統工具列等以靜態版面輔助顯示，不代替 App 操作驗收。
 
 ## 人工驗收 A：iPhone 與分享面板
 

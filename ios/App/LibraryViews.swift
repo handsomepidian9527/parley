@@ -83,15 +83,15 @@ struct RoomIndex: View {
                     Spacer(minLength: 6)
                     if !item.dissent.isEmpty {
                       Label("\(item.dissent.count)", systemImage: "bubble.left.fill").font(TypeScale.caption.bold())
-                        .foregroundStyle(t.concern).accessibilityLabel("\(item.dissent.count) 則未解異議")
+                        .foregroundStyle(t.ink).accessibilityLabel("\(item.dissent.count) 則未解異議")
                     }
                     Text(item.date).font(TypeScale.caption).foregroundStyle(t.quiet).padding(.leading, 7)
                   }
                   Text(verbatim: item.summary).font(TypeScale.small).foregroundStyle(
-                    item.heads.count > 1 ? t.concern : t.quiet
+                    item.heads.count > 1 ? t.ink : t.quiet
                   ).lineLimit(2)
                   if let cue = item.dissentCue {
-                    Text(verbatim: cue).font(TypeScale.caption.bold()).foregroundStyle(t.concern).lineLimit(2)
+                    Text(verbatim: cue).font(TypeScale.caption.bold()).foregroundStyle(t.ink).lineLimit(2)
                   }
                 }.rowHit().padding(16)
               }.buttonStyle(.plain)
@@ -121,9 +121,10 @@ struct Decisions: View {
       ForEach(["conflict", "current", "dissent"], id: \.self) { status in
         let rows = all.flatMap(\.events).filter { $0.status == status }.sorted { $0.stamp > $1.stamp }
         if !rows.isEmpty {
-          let color = status == "current" ? t.verdict : t.concern
+          let color = t.ink
           VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
+              StatusPoint(status: status)
               Image(
                 systemName: status == "current"
                   ? "checkmark.seal.fill" : status == "conflict" ? "arrow.triangle.branch" : "bubble.left.fill"

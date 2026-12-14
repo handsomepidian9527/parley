@@ -422,6 +422,44 @@ import UniformTypeIdentifiers
       "N3: 47 checks passed; 144 distinct 48pt renders, redrawn local JPEG and PNG, handoff, rebuttal, private source, expiry and wipe."
     )
   }
+  @MainActor static func n4() throws {
+    let key = UUID().uuidString
+    let old = Data(#"{"shape":4,"palette":3,"eyes":1,"picture":"\#(key)"}"#.utf8)
+    let avatar = try JSONDecoder().decode(AvatarSpec.self, from: old)
+    precondition(avatar.valid && avatar.ornament == 0 && avatar.picture == key)
+    var unique = Set<Data>()
+    for n in 0..<576 {
+      let spec = AvatarSpec(shape: n / 96, palette: n / 16 % 6, eyes: n / 4 % 4, accessory: n % 4)
+      let restored = try JSONDecoder().decode(AvatarSpec.self, from: JSONEncoder().encode(spec))
+      precondition(restored.valid && restored == spec)
+      let image = ImageRenderer(content: Sculpture(spec: spec, size: 48))
+      guard let raw = image.cgImage?.dataProvider?.data else { throw Trouble(code: "image") }
+      unique.insert(raw as Data)
+    }
+    precondition(unique.count == 576)
+    precondition(!AvatarSpec(shape: 2, palette: 0, eyes: 0, accessory: 4).valid)
+    let seed = 2.73
+    var poses = Set<Data>()
+    for k in 0..<100 {
+      let a = Glance.blink(Double(k), seed: seed)
+      let b = Glance.blink(Double(k + 1), seed: seed)
+      precondition((3...5).contains(b - a))
+      precondition(Glance.at(a + 0.06, seed: seed, thinking: false).openness < 0.07)
+      precondition(Glance.at(a + 0.121, seed: seed, thinking: false).openness == 1)
+      let idle = Glance.at(a + 0.4, seed: seed, thinking: false)
+      precondition(abs(idle.angle) <= 3 && abs(idle.lift) <= 2)
+    }
+    for pose in [
+      Glance(), Glance.at(Glance.blink(0, seed: seed) + 0.06, seed: seed, thinking: false),
+      Glance.at(0.5, seed: seed, thinking: true),
+    ] {
+      let image = ImageRenderer(content: Sculpture(spec: avatar, size: 158, pose: pose))
+      guard let raw = image.cgImage?.dataProvider?.data else { throw Trouble(code: "image") }
+      poses.insert(raw as Data)
+    }
+    precondition(poses.count == 3)
+    print("N4: legacy avatar+picture, 576 distinct 48pt renders with round trips, 100 blink/tilt cycles, 3 poses.")
+  }
   @MainActor static func main() async throws {
     var n = Notebook()
     let old = try n.add("週五", kind: "decision")
@@ -476,5 +514,6 @@ import UniformTypeIdentifiers
     try interaction()
     try await workflow()
     try await n3()
+    try n4()
   }
 }

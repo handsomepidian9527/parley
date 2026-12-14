@@ -19,15 +19,21 @@ enum Engine: String, Codable, CaseIterable {
 struct AvatarSpec: Codable, Equatable, Hashable {
   var shape: Int, palette: Int, eyes: Int
   var picture: String?
+  var accessory: Int?
+  var ornament: Int {
+    get { accessory ?? 0 }
+    set { accessory = newValue == 0 ? nil : newValue }
+  }
+  static let ornaments = ["無", "細金屬圓框", "微柔光環", "小星點"]
   static let shapes = ["卵石", "水滴", "軟枕", "萌芽球", "雙波豆", "軟菱晶"]
-  static let colors = ["珍珠白瓷", "冰霧藍", "薄荷玉", "暖杏桃", "淡薰衣草", "暮光灰"]
+  static let colors = ["月光瓷白", "海鹽霧藍", "鼠尾草瓷", "暖砂陶土", "煙燻紫霧", "曜石炭瓷"]
   static let expressions = ["好奇微斜", "專注平視", "開心微彎", "沉思半瞇"]
   static func legacy(_ mark: Int) -> Self {
     let n = (0...5).contains(mark) ? mark : 0
     return Self(shape: [0, 1, 3, 4, 2, 5][n], palette: [1, 3, 2, 0, 4, 5][n], eyes: [1, 0, 2, 0, 3, 1][n])
   }
   var valid: Bool {
-    (0..<6).contains(shape) && (0..<6).contains(palette) && (0..<4).contains(eyes)
+    (0..<6).contains(shape) && (0..<6).contains(palette) && (0..<4).contains(eyes) && (0..<4).contains(ornament)
       && (picture.map { UUID(uuidString: $0) != nil } ?? true)
   }
 }

@@ -1,5 +1,15 @@
 驗證結果只寫實際執行過的結果；程式已寫但未實測的項目一律標明未驗證
 
+## [2026-12-14] Native N4｜紙面議室與會動的霧瓷夥伴
+
+- 從 `d9b0939`（`parley-native-n3`）延續，本版標記 `parley-native-n4`。以 [議室](docs/previews/native/mac-memory-light.png) 和 [主持提案](docs/previews/native/phone-crosstalk-dark.png) 看差異：紙白／石墨底、單色主動作、髮絲細邊、亮面雙層柔影與系統材質。對話上限 740 pt、間距 20–21 pt、正文行距 5 pt；角色旁明列來源，按秒數及引文數可查核准。「核對並點名」只開核對卡；未變更 Rust、派送、個人閘道及本機 CLI。原始 [N3 對照方法、64 張新圖和 93 張既有圖](docs/MORNING_REVIEW.md) 已核對檔案，157/157。
+- [工坊](docs/previews/native/mac-studio-dark.png) 以原創六輪廓、六種低飽和釉色、四神態與四配件組合。先以 SceneKit 粗糙度 0.72、雙光與陰影試作；SceneView 透過無頭 ImageRenderer 取圖，黑白材質在 23 和 166 pt 各自得到相同像素（`.build/porcelain.FrKXQZ/probe.log`）。改用原生 SwiftUI 多層散射、內側遮蔽、回光與接地影。是立體觀感，非即時 3D 引擎；不據此推論裝置上的 SceneKit 表現。
+- 待機上下 ±2 pt、3–5 秒間隔眨眼 120 ms、偶爾歪頭，上限 3°；思考狀態掃視與光暈，回覆及點選工坊展台會以 0.34／0.66 彈簧點頭。展台有拖曳和 Mac 指標互動。減少動態或 App 失焦即改靜態；可見展台、最多三個工具列或等待頭像才用時鐘，歷史與選席清單不長跑。詳 [設計與對比數值](docs/DESIGN_SYSTEM.md) 及 [Android 移植規格](docs/ANDROID_HANDOFF.md)。38 組文字配對（含極端底色材質插值）計算均 ≥4.5:1，屬設計值。
+- `.build/logs/full-Bz9VnG`：Rust 12/12、Python 5/5、依賴與授權 46/46。Swift 橋接 4、網址 36、隱私 11、閘道 17、手機流程 10、Desk 23、議室 44（17+11+16）、原生 20 與 N3 的 47 項均通過。含真 Rust Adapter 並行執行三個假的 A／B／G 程式、本機 JPEG 剝除 EXIF、PNG 回讀、反駁與主持接力。N4 新驗舊版無配件與圖片 UUID 回讀、非法配件拒收、576 種組合各自 JSON 往返及 48 pt 像素無重複、100 個時間函數週期、三種不同渲染姿態。像素不同不等於人人都能辨識。
+- 原 iOS `.build/direct.XoramT/build.log`、隔離 iOS `.build/logs/simulator-20261214T043604-50197.log`、Mac `.build/mac-target.NN7o0r/build.log` 均 BUILD SUCCEEDED，0 編譯警告／0 編譯錯誤。CoreSimulator 服務另有 WARN／ERROR 依次 3／18、3／17、1／6，未啟動模擬器。未改原專案、簽章或團隊，保留 ios-arm64 與 ios-arm64-simulator；iOS 維持單場景，App、Share、Mac 內含隱私清單皆與對應原始檔一致。有效行數：非 UI 2981/3000、UI 5280/5800、核心 559/2000、C ABI 81/160、Claude 25／Kit 106／AGY 53（各上限 400）。原 5200 行 UI 額度不足以容納霧瓷繪製、互動、語意階層及降耗，按本輪授權調整至 5800 並同步邊界測試，其餘上限未動。
+- 第一輪三人各看完 N3 的 52 張和 N4 的 64 張。視覺審退回 Mac 訊息流首卡遭截斷，第二輪改共用列內距，讓現行拍板、點名首列清楚可見。另調整工坊留底、建立表單對齊、淺色思考柔暈，材質覆蓋改 93%，移除選席頁重複時鐘，展台捲出畫面改為靜態。第二輪三位審查者各自覆核最終 64 張，視覺、HIG、回歸安全三票皆為 0 Critical／0 Major。
+- 這些圖片來自本機合成情境和 Mac SwiftUI ImageRenderer。[待機](docs/previews/native/phone-idle-light.png)、[眨眼](docs/previews/native/phone-blink-light.png)、[思考](docs/previews/native/phone-thinking-light.png) 為同一套姿態函數的靜態關鍵幀。工具列、表單、選單等含靜態表示。沒有操作 GUI 或實體 iPhone，尚未驗證真機手感、持續動畫、幀率、效能、耗電及輔助技術。未建置 Android、登入、使用真實模型、付費、上架或推送。
+
 ## [2026-12-14] Native N3｜軟質夥伴工坊、反駁與主持接力
 
 - 接續 `c711c93`，標記 `parley-native-n3`。共用介面保留原生分欄、工具列與檢查器。[工坊](docs/previews/native/mac-studio-dark.png) 位於開新議室或管理席位 → 展開一席。以 SwiftUI 原創曲線、多層漸層、反光、陰影與眼神營造立體觀感，非 3D 模型匯入。6 種形體 × 6 釉色 × 4 神態；沿用舊 mark，不重寫舊事件。等待時才建立呼吸動畫，減少動態效果開啟時走靜態分支。

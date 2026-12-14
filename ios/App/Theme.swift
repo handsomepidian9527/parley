@@ -8,6 +8,11 @@ let labels = [
 
 enum TypeScale {
   #if os(iOS) || PARLEY_MAC
+    static let micro = Font.caption2
+  #else
+    static let micro = Font.system(size: previewLarge ? 13 : 11)
+  #endif
+  #if os(iOS) || PARLEY_MAC
     static let title = Font.title2.bold(), key = Font.title3.bold(), body = Font.body
     static let small = Font.subheadline, caption = Font.footnote, compact = Font.caption
   #else
@@ -39,25 +44,30 @@ struct Tones {
     let n = scheme == .dark ? dark : light
     return Color(.sRGB, red: Double(n >> 16) / 255, green: Double(n >> 8 & 255) / 255, blue: Double(n & 255) / 255)
   }
-  var canvas: Color { pair(0xF3F3F6, 0x191A1C) }
-  var paperTone: Color { pair(0xFEFDFB, 0x1C1C1E) }
-  var card: Color { pair(0xFFFFFF, 0x242529) }
-  var ink: Color { pair(0x20212B, 0xF3F6FF) }
-  var quiet: Color { pair(0x565968, 0xC0C2CF) }
-  var action: Color { pair(0x204BC7, 0xAFC7FF) }
-  var onAction: Color { pair(0xFFFFFF, 0x102450) }
-  var verdict: Color { pair(0x007354, 0x7DE4BB) }
-  var concern: Color { pair(0xA2402C, 0xFFB09B) }
-  var partner: Color { pair(0x6643A8, 0xD5B9FF) }
-  var rival: Color { pair(0x93401F, 0xFFC1A3) }
-  var wash: Color { pair(0xE9EFFF, 0x293452) }
+  var canvas: Color { pair(0xF9F9F7, 0x101012) }
+  var paperTone: Color { canvas }
+  var card: Color { pair(0xFFFFFF, 0x18181B) }
+  var side: Color { pair(0xF2F2EF, 0x141416) }
+  var ink: Color { pair(0x141417, 0xF4F4F6) }
+  var quiet: Color { pair(0x5F616B, 0x9A9DA8) }
+  // Decorative marks only: the pale metadata inks do not meet AA for text.
+  var marker: Color { pair(0x9295A0, 0x666974) }
+  var action: Color { pair(0x18181B, 0xF4F4F6) }
+  var onAction: Color { pair(0xFFFFFF, 0x101012) }
+  var wash: Color { pair(0xF0F0ED, 0x252528) }
+  var edge: Color { scheme == .light ? .black.opacity(0.08) : .white.opacity(0.10) }
+  var jade: Color { pair(0x417A65, 0x8BBFA7) }
+  var clay: Color { pair(0xAD614F, 0xD89783) }
+  func spot(_ status: String) -> Color {
+    status == "current" ? jade : ["conflict", "dissent"].contains(status) ? clay : marker
+  }
   func speaker(_ row: Object) -> (String, Color) {
     if row.str("status") == "foreign" { return ("doc.text", quiet) }
     switch row.str("author").lowercased() {
     case "openai": return ("circle.hexagongrid", action)
-    case "anthropic": return ("triangle", rival)
+    case "anthropic": return ("triangle", quiet)
     case "我": return ("person.fill", ink)
-    default: return ("person.crop.circle", partner)
+    default: return ("person.crop.circle", ink)
     }
   }
 }
@@ -68,9 +78,52 @@ extension EnvironmentValues {
     set { self[ToneKey.self] = newValue }
   }
 }
+private struct Lift: View {
+  @Environment(\.tones) var t
+  let color: Color
+  let radius: CGFloat
+  let raised: Bool
+  var body: some View {
+    if color != .clear {
+      let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+      let light = raised && t.scheme == .light
+      shape.fill(color)
+        .overlay(shape.strokeBorder(t.edge, lineWidth: 0.5))
+        .shadow(color: .black.opacity(light ? 0.04 : 0), radius: 12, y: 4)
+        .shadow(color: .black.opacity(light ? 0.03 : 0), radius: 2, y: 1)
+    }
+  }
+}
+private struct Frost: View {
+  @Environment(\.accessibilityReduceTransparency) var opaque
+  let color: Color
+  var body: some View {
+    #if os(iOS) || PARLEY_MAC
+      if opaque { color } else { Rectangle().fill(.regularMaterial).overlay(color.opacity(0.93)) }
+    #else
+      color
+    #endif
+  }
+}
+struct StatusPoint: View {
+  @Environment(\.tones) var t
+  let status: String
+  var body: some View { Circle().fill(t.spot(status)).frame(width: 6, height: 6).accessibilityHidden(true) }
+}
 extension View {
-  func paper(_ color: Color, _ radius: CGFloat = 18) -> some View {
-    background(color, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+  func paper(_ color: Color, _ radius: CGFloat = 18, raised: Bool = true) -> some View {
+    background { Lift(color: color, radius: radius, raised: raised) }
+  }
+  func frost(_ color: Color) -> some View { background { Frost(color: color) } }
+  func minorAction(_ t: Tones) -> some View {
+    font(TypeScale.caption.weight(.medium)).foregroundStyle(t.ink)
+      .padding(.horizontal, 11).padding(.vertical, 8).paper(t.canvas, 10, raised: false)
+      .frame(minHeight: 44).contentShape(Rectangle())
+  }
+  func miniPrimary(_ t: Tones) -> some View {
+    font(TypeScale.small.weight(.semibold)).foregroundStyle(t.onAction)
+      .padding(.horizontal, 14).padding(.vertical, 10).paper(t.action, 12, raised: false)
+      .frame(minHeight: 44).contentShape(Rectangle())
   }
   func iconHit(_ label: String) -> some View {
     frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).accessibilityLabel(label)
