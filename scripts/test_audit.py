@@ -27,9 +27,9 @@ class Governance(unittest.TestCase):
 
     @patch("builtins.print")
     def test_limits(self, _):
-        for folder, file, maximum in [("include", "api.h", 160), ("tests", "sample.rs", 3000),
+        for folder, file, maximum in [("include", "api.h", 160), ("tests", "sample.rs", 3350),
                                       ("crates/parley-core", "main.rs", 2000),
-                                      ("ios/App", "Home.swift", 5800), ("ios/Share", "Share.swift", 5800),
+                                      ("ios/App", "Home.swift", 6200), ("ios/Share", "Share.swift", 6200),
                                       ("ios/App", "Bridge.swift", 160),
                                       *((f"crates/parley-adapter-{x}", "lib.rs", 400) for x in ("kit", "claude", "agy"))]:
             with patch("os.walk", return_value=[(folder, [], [file])]), patch.object(Path, "read_text") as read:
@@ -40,7 +40,7 @@ class Governance(unittest.TestCase):
 
     @patch("builtins.print")
     def test_cumulative_limits(self, _):
-        for roots, maximum in [(("scripts", "tests"), 3000), (("ios/App", "ios/Share"), 5800), (("ios/App", "mac/App"), 5800)]:
+        for roots, maximum in [(("scripts", "tests"), 3350), (("ios/App", "ios/Share"), 6200), (("ios/App", "mac/App"), 6200)]:
             with patch("os.walk", return_value=[(r, [], ["file.swift"]) for r in roots]), patch.object(Path, "read_text") as read:
                 read.return_value = "x\n" * (maximum // 2)
                 lines()

@@ -217,14 +217,14 @@ struct BatchPane: View {
     let count = batch.lanes.count
     let cli = batch.lanes.contains { $0.member.engine.cli }
     VStack(spacing: 0) {
-      SheetTitle(name: "合併送出前核對", caption: "取消") {
+      SheetTitle(name: batch.draft.direct == nil ? "合併送出前核對" : "1:1 專線核對", caption: "取消") {
         batch.cancel()
         d.batch = nil
       }
       GeometryReader { screen in
         Viewport {
-          VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
+          VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
               Text("\(count) 席 · 約 \(batch.tokens) tokens").font(TypeScale.key)
               Text("閘道總預留上限 " + reserveLabel(batch.reserve)).font(TypeScale.body.bold()).foregroundStyle(t.action)
               Text(
@@ -232,7 +232,7 @@ struct BatchPane: View {
                   ? "CLI 設定檔不保證登入身分，可能另行計費，無法預估實際上限。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。只轉述本人勾選或指定的發言。"
               )
               .font(TypeScale.caption).foregroundStyle(t.quiet)
-            }.padding(15).rowHit().paper(t.card)
+            }.padding(12).rowHit().paper(t.card)
             let relay = batch.draft.relay
             let includes = relay?.choice == .previous
             if relay == nil || includes, !d.previous.isEmpty {
@@ -255,18 +255,46 @@ struct BatchPane: View {
               }.padding(14).rowHit().paper(t.card)
             }
             Text(verbatim: batch.draft.text).font(TypeScale.body.bold())
+            if batch.lanes.contains(where: { !$0.pocket.notes.isEmpty || !$0.pocket.folded.isEmpty }) {
+              Button {
+                d.relay(batch.draft.relay?.choice, replacing: batch, omit: !batch.draft.omitNotes)
+              } label: {
+                Label("本輪帶入各自私有口袋", systemImage: batch.draft.omitNotes ? "square" : "checkmark.square.fill")
+                  .font(TypeScale.small.weight(.medium)).rowHit()
+              }.buttonStyle(.plain).accessibilityValue(batch.draft.omitNotes ? "不帶入" : "已帶入")
+              Text(batch.draft.omitNotes ? "本輪不附私有筆記，請先確認每一席的引擎。" : "回覆可能複述私有內容。各席只收自己的筆記，私有回覆不轉述。").font(
+                TypeScale.caption
+              ).foregroundStyle(t.quiet)
+            }
             let layout =
               screen.size.width >= 620
               ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
               : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             layout {
-              VStack(alignment: .leading, spacing: 14) {
+              VStack(alignment: .leading, spacing: 10) {
+                SectionLabel(name: "各席私有筆記 · 彼此隔離")
                 ForEach(batch.lanes) { lane in
                   HStack(alignment: .top, spacing: 10) {
                     Face(member: lane.member)
                     VStack(alignment: .leading, spacing: 4) {
                       Text(verbatim: lane.member.name + " · " + lane.member.engine.label).font(TypeScale.small.bold())
                       Text(verbatim: lane.member.duty).font(TypeScale.small)
+                      Text("私有約 \(lane.pocket.tokens) / 600 tokens").font(TypeScale.caption).foregroundStyle(t.quiet)
+                      ForEach(lane.pocket.notes) { note in
+                        Text(verbatim: (note.kept ? "筆記 · " : "草稿 · ") + note.text)
+                          .font(TypeScale.small).fixedSize(horizontal: false, vertical: true)
+                      }
+                      if !lane.pocket.folded.isEmpty {
+                        #if os(iOS) || PARLEY_MAC
+                          DisclosureGroup("折疊 \(lane.pocket.folded.count) 則 · 本機回看，不送出") {
+                            ForEach(lane.pocket.folded) { note in
+                              DisclosureGroup("原句 · " + String(note.id.prefix(6))) { Text(verbatim: note.text) }
+                            }
+                          }.font(TypeScale.caption)
+                        #else
+                          Text("折疊 \(lane.pocket.folded.count) 則 · 不送出").font(TypeScale.caption)
+                        #endif
+                      }
                       Text(
                         verbatim: lane.target + " · \(lane.tokens) tokens · "
                           + (lane.member.engine.cli ? "另計" : reserveLabel(lane.reserve))
@@ -279,14 +307,14 @@ struct BatchPane: View {
                         }.font(TypeScale.caption)
                       #endif
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                  }
+                  }.padding(11).paper(t.card, 15)
                 }
               }.frame(maxWidth: .infinity, alignment: .leading)
               Divider()
               VStack(alignment: .leading, spacing: 12) {
                 let evidence = batch.lanes.first?.quotes ?? []
                 let quotes = evidence.filter { $0.status == "current" } + evidence.filter { $0.status != "current" }
-                Text("各路相同引文 · \(quotes.count)").font(TypeScale.small.bold()).foregroundStyle(t.action)
+                Text("全席共享記憶 · \(quotes.count)").font(TypeScale.small.bold()).foregroundStyle(t.action)
                 ForEach(quotes, id: \.eventID) { q in
                   let key = (q["links"] as? [String])?.first
                   let source = quotes.first { $0.eventID == key }
@@ -307,7 +335,6 @@ struct BatchPane: View {
                 }
               }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("只帶本頁列出的原句、作者、狀態、關聯、識別碼與各自的角色指令。議室問答不自動轉送。").font(TypeScale.caption).foregroundStyle(t.quiet)
           }.padding(.horizontal, 18).padding(.vertical, 8)
         }
       }
@@ -347,6 +374,7 @@ struct AuditPane: View {
             Text(
               "約 \(r.estimates) tokens · " + (r.member.engine.cli ? "CLI 費用另計" : "閘道預留上限 " + reserveLabel(r.reserve))
             ).font(TypeScale.small.bold())
+            if let count = r.noteCount { Text("已核准本席私有筆記 \(count) 則").font(TypeScale.caption) }
             let parent = row.str("parent")
             Quotation(title: "本輪提問", target: d.rows.first { $0.eventID == parent }) {
               ui.report = nil

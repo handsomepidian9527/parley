@@ -2,6 +2,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor final class HomeState: ObservableObject {
+  @Published var pocketOpen = false
+  func enter(_ d: Desk, _ room: Room, _ id: String) {
+    guard !d.sending, d.roster(room).members.contains(where: { $0.id == id }) else { return }
+    visit(d, room)
+    guard d.book.room.roomKey == room.roomKey else { return }
+    d.line = id
+    pocketOpen = false
+    memory = false
+  }
   @Published var tab = 0
   @Published var path = [Room]()
   @Published var settings = false
@@ -40,6 +49,7 @@ import UniformTypeIdentifiers
   @Published var report: String?
   @Published var removing: String?
   func quote(_ d: Desk, _ row: Object, decision: Bool = false, dissent: Bool = false) {
+    guard d.line == nil, d.register.reports[row.eventID]?.protected != true else { return }
     guard canBegin(d), !d.local, !d.work, !d.wake else {
       d.message = "請先完成目前草稿。"
       return
@@ -74,6 +84,7 @@ import UniformTypeIdentifiers
     if let target { d.jump(target) }
   }
   func clear() {
+    pocketOpen = false
     tab = 0
     path = []
     creation = false
@@ -209,6 +220,11 @@ extension View {
           split
         #endif
       }.typePage(t)
+        .sheet(isPresented: $ui.pocketOpen) {
+          if let pocket = d.compartment, let seat = d.member {
+            PocketPanel(d: d, ui: ui, seat: seat, key: pocket.key).id(pocket.key).typePage(t).fittedSheet(500)
+          }
+        }
         .sheet(isPresented: $ui.creation) { GroupEditor(d: d, ui: ui).typePage(t).fittedSheet(525) }
         .sheet(isPresented: $ui.attaching) { PickQuote(d: d, ui: ui).typePage(t).fittedSheet() }
         .sheet(isPresented: present($ui.report)) {
@@ -231,7 +247,7 @@ extension View {
           d.attempt { _ = try result.get() }
           d.pack = nil
         }
-        .alert("移除席位？保留先前問答。", isPresented: present($ui.removing), presenting: ui.removing) { id in
+        .alert("移除席位？保留問答。專線與筆記會封存於管理席位，不交給同名新席。", isPresented: present($ui.removing), presenting: ui.removing) { id in
           Button("取消", role: .cancel) {}
           Button("移除", role: .destructive) {
             var team = d.team

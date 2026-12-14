@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if CommandLine.arguments.dropFirst().first=="--native" {
+    if ["--native","--lines"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -460,7 +460,7 @@ struct Plate:View {
           Label("決策總覽",systemImage:"checkmark.seal")
           Label("收件匣",systemImage:"tray")
           Divider()
-          ForEach(d.overview){item in IndexLine(d:d,item:item)}
+          Viewport{VStack(alignment:.leading,spacing:12){ForEach(d.overview.reversed()){item in IndexLine(d:d,item:item);DirectLinks(d:d,ui:ui,room:item.room)}}}
           Spacer()
           Label("設定",systemImage:"gearshape").font(TypeScale.small)
         }.padding(16).frame(width:238).frost(t.side)
@@ -474,9 +474,9 @@ struct Plate:View {
             if wide {Text(d.book.room.title).font(TypeScale.caption).foregroundStyle(t.quiet)}
           }
           Spacer()
-          SeatBadge(d:d)
+          if d.line==nil {SeatBadge(d:d)
           Image(systemName:"sidebar.trailing").foregroundStyle(memory ? t.action:t.ink)
-          if !wide {Image(systemName:"gearshape")}
+          if !wide {Image(systemName:"gearshape")}}
         }.padding(.horizontal,wide ? 24:16).frame(height:wide ? 63:55).background(t.paperTone)
         Divider()
         Studio(d:d,ui:ui,wide:wide)
@@ -540,6 +540,48 @@ struct Plate:View {
     let url=out.appending(path:"\(wide ? "mac":"phone")-\(name)-\(scheme == .light ? "light":"dark").png")
     try data.write(to:url,options:.atomic)
     print(url.lastPathComponent,data.count)
+  }
+  if CommandLine.arguments.contains("--lines"){
+    let space=Room(project:"studio",title:"課間專題",id:"private",name:"校園導航")
+    var a=team.members[0],b=team.members[1]
+    a.name="模擬.演算法分析";a.duty="比較步行距離與轉彎次數。"
+    b.name="模擬.體驗設計";b.duty="找出初次使用的困惑。"
+    guard d.select(space,team:Team(members:[a,b])) else {throw Trouble(code:"storage")}
+    var shared=d.book
+    let last=try shared.add("只推薦最短路線",kind:"decision")
+    _=try shared.add("過多轉彎會增加辨認負擔。",kind:"dissent",author:"小林",refs:[last])
+    _=try shared.add("並列最短與少轉彎兩條路",kind:"decision",old:[last])
+    try d.commit(shared)
+    ui.enter(d,space,b.id)
+    try d.keepNote(d.compartment!.key,text:"現場先問：第一個路口往哪走？")
+    ui.enter(d,space,a.id)
+    try d.keepNote(d.compartment!.key,text:"比較多走 30 公尺能否少轉兩次。")
+    d.privateInput="幫我列出試走要量的指標。"
+    d.submit()
+    guard let line=d.batch else{throw Trouble(code:"no_line")}
+    await d.dispatch(line)
+    guard let visible=d.compartment,visible.posts.count==2 else{throw Trouble(code:"no_private_reply")}
+    for wide in [false,true] {
+      for scheme in [ColorScheme.light,.dark] {
+        try plate(NativePlate(d:d,ui:ui,wide:wide),"direct",wide,scheme)
+        try plate(PocketPanel(d:d,ui:ui,seat:a,key:visible.key),"pocket",wide,scheme,true)
+      }
+    }
+    ui.visit(d,space)
+    d.input="這兩種走法，該怎麼公平比較？"
+    d.address(nil);d.submit()
+    guard let paired=d.batch,paired.lanes.count==2 else{throw Trouble(code:"no_pair")}
+    for wide in [false,true] {
+      for scheme in [ColorScheme.light,.dark] {try plate(BatchPane(d:d,batch:paired),"paired",wide,scheme,true)}
+    }
+    await d.dispatch(paired)
+    for wide in [false,true] {
+      for scheme in [ColorScheme.light,.dark] {
+        try plate(NativePlate(d:d,ui:ui,wide:wide),"opinions",wide,scheme)
+        if !wide {try plate(VStack(spacing:0){SheetTitle(name:"議室"){};Viewport{RoomIndex(d:d,ui:ui)}},"lines",wide,scheme)}
+      }
+    }
+    return
   }
   for wide in [false,true] {
     for scheme in [ColorScheme.light,.dark] {

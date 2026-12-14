@@ -13,7 +13,11 @@ extension Desk {
     }
     if members.isEmpty && room == .first {
       members = Array(Member.catalog.prefix(3))
-      for i in members.indices { members[i].id = "start-\(i)" }
+      for i in members.indices {
+        members[i].id = "00000000-0000-4000-8000-00000000000\(i)"
+        members[i].automaticTopic = members[i].name
+        members[i].name = members[i].defaultName(members[i].name, in: members)
+      }
     }
     return Team(members: members, revision: UUID(uuidString: "00000000-0000-4000-8000-000000000000")!)
   }
@@ -21,14 +25,43 @@ extension Desk {
   func replaceTeam(_ value: Team, pictures: [String: Data] = [:]) throws {
     guard value.valid, !sending else { throw Trouble(code: "members") }
     var next = register
+    let scope = book.room.roomKey
+    for old in team.members {
+      var p = try next.pocket(scope, old.id)
+      if let replacement = value.members.first(where: { $0.id == old.id }) {
+        if old.engine != replacement.engine && !p.notes.isEmpty {
+          p.engineChanged = true
+          next.store(p)
+        }
+      } else if !p.notes.isEmpty || !p.posts.isEmpty || lineDrafts[p.key]?.isEmpty == false {
+        p.archiveName = old.name
+        next.store(p)
+      }
+    }
+    for seat in value.members {
+      guard try next.pocket(scope, seat.id).archiveName == nil else { throw Trouble(code: "hidden") }
+    }
     var fresh = value
     fresh.revision = UUID()
     next.teams[book.room.roomKey] = fresh
     if !pictures.isEmpty { next.portraits = (next.portraits ?? [:]).merging(pictures) { a, _ in a } }
     try commit(book, roster: next)
+    if member == nil { line = nil }
     mentions = []
     background = !input.isEmpty
     wake = false
+  }
+  var archives: [Pocket] {
+    (register.pockets ?? [:]).values.filter { p in
+      p.archiveName != nil && p.room == book.room.roomKey && !team.members.contains { $0.id == p.member }
+    }.sorted { $0.member < $1.member }
+  }
+  func clearArchive(_ key: String) throws {
+    guard !sending, archives.contains(where: { $0.key == key }) else { throw Trouble(code: "hidden") }
+    var next = register
+    next.pockets?[key] = nil
+    try commit(book, roster: next)
+    lineDrafts[key] = nil
   }
   var typedRecipients: Bool {
     !background && kind == "note" && !work && !local && old.isEmpty
@@ -88,7 +121,7 @@ extension Desk {
   }
   // An earlier reply stays local. Only its exact, explicitly chosen text enters this one proof.
   func statement(_ id: String) throws -> Turn {
-    guard let r = register.reports[id],
+    guard line == nil, let r = register.reports[id], r.protected != true,
       let row = rows.first(where: { $0.eventID == id && $0.roomKey == book.room.roomKey }),
       r.member.valid, r.member.name == row.str("author"), !row.str("parent").isEmpty
     else { throw Trouble(code: "hidden") }
@@ -99,7 +132,8 @@ extension Desk {
   }
   var previous: [String] {
     // A missing question or a newer unanswered turn must not revive a different batch.
-    guard let last = rows.last(where: { register.reports[$0.eventID] != nil || register.mentions[$0.eventID] != nil })
+    guard line == nil,
+      let last = rows.last(where: { register.reports[$0.eventID] != nil || register.mentions[$0.eventID] != nil })
     else { return [] }
     let ask = last.status == "ask" ? last.eventID : last.str("parent")
     guard register.latest?[book.room.roomKey].map({ $0 == ask }) != false, register.mentions[ask] != nil,
@@ -107,7 +141,7 @@ extension Desk {
     else { return [] }
     let keys = rows.filter { $0.str("parent") == ask && register.reports[$0.eventID] != nil }.map(\.eventID)
     let batches = Set(keys.compactMap { register.reports[$0]?.batch })
-    return batches.count == 1 ? keys : []
+    return batches.count == 1 && keys.allSatisfy { register.reports[$0]?.protected != true } ? keys : []
   }
   func others(_ id: String) -> [Member] {
     guard let item = try? statement(id) else { return [] }
@@ -139,18 +173,25 @@ extension Desk {
     }
     return team.members.filter { found.contains($0.id) }
   }
-  func relay(_ choice: RelayChoice?, replacing existing: Batch? = nil) {
+  func relay(_ choice: RelayChoice?, replacing existing: Batch? = nil, omit: Bool? = nil) {
     guard !sending, !loading, batch === existing else { return }
     existing?.cancel()
     do {
-      let next = try Batch(currentDraft(choice: choice), in: book)
+      let next = try Batch(
+        currentDraft(choice: choice, omit: omit ?? existing?.draft.omitNotes), in: book, roster: register)
       batch = next
     } catch {
       batch = nil
       message = error.localizedDescription
     }
   }
-  func currentDraft(choice: RelayChoice? = nil) throws -> GroupDraft {
+  func currentDraft(choice: RelayChoice? = nil, omit: Bool? = nil) throws -> GroupDraft {
+    if let line {
+      guard choice == nil, let m = member, m.id == line, compartment != nil,
+        !privateInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      else { throw Trouble(code: "empty") }
+      return try route([line], question: privateInput, refs: [], relay: nil, omit: omit)
+    }
     guard !local, !work, kind == "note", old.isEmpty, !privateLink(input) else { throw Trouble(code: "hidden") }
     var selection = mentions
     var question = input
@@ -183,7 +224,14 @@ extension Desk {
         cross = Relay(choice: .previous, turns: try ids.map(statement))
       }
     }
-    let engines = try team.recipients(selection).map(\.engine)
+    return try route(selection, question: question, refs: replyIDs, relay: cross, omit: omit)
+  }
+  private func route(_ selection: [String], question: String, refs: [String], relay: Relay?, omit: Bool?) throws
+    -> GroupDraft
+  {
+    let seats = try team.recipients(selection)
+    let moved = try seats.contains { try register.pocket(book.room.roomKey, $0.id).engineChanged == true }
+    let engines = seats.map(\.engine)
     var bindings = [Engine: String]()
     var account: Access?
     #if os(iOS) || PARLEY_MAC
@@ -195,11 +243,15 @@ extension Desk {
     return GroupDraft(
       team: team, to: selection,
       text: question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "請報到，簡述你在這一輪的工作。" : question,
-      refs: replyIDs,
-      ticket: ticket, access: account, bindings: bindings, relay: cross)
+      refs: refs,
+      ticket: ticket, access: account, bindings: bindings, relay: relay, direct: line, omitNotes: omit ?? moved)
   }
   func submit() {
     guard !sending, !loading else { return }
+    if line != nil {
+      relay(nil)
+      return
+    }
     if kind == "note", old.isEmpty, !work, !local, !background || wake, input.contains("@") {
       do { applyMentions(try team.addressed(input)) } catch {
         message = error.localizedDescription
@@ -210,9 +262,10 @@ extension Desk {
       save()
       return
     }
-    attempt { batch = try Batch(currentDraft(), in: book) }
+    attempt { batch = try Batch(currentDraft(), in: book, roster: register) }
   }
   nonisolated static func simulate(_ request: GroupDraft, _ m: Member, _ index: Int) -> String {
+    if request.direct != nil { return "我會先" + m.duty + " 這段只在本席的專線回覆。" }
     let others = request.team.members.filter { $0.id != m.id }
     if m.id == request.team.leader, !others.isEmpty {
       let names = others.prefix(2).map { "@" + $0.name }.joined(separator: "、")
@@ -231,17 +284,31 @@ extension Desk {
     guard batch === consent, !sending else { return }
     batch = nil
     do {
-      let routes = try consent.consume(current: currentDraft(choice: consent.draft.relay?.choice), in: book)
+      let routes = try consent.consume(
+        current: currentDraft(choice: consent.draft.relay?.choice, omit: consent.draft.omitNotes), in: book,
+        roster: register)
       var n = book
-      let ask = try n.add(consent.draft.text, kind: "ask", refs: replyIDs, local: true)
+      let ask: String
       var registry = register
-      registry.mentions[ask] = routes.map(\.member.name)
-      if registry.latest == nil { registry.latest = [:] }
-      registry.latest?[book.room.roomKey] = ask
+      if let direct = consent.draft.direct {
+        var pocket = try registry.pocket(book.room.roomKey, direct)
+        ask = UUID().uuidString
+        pocket.posts.append(PrivatePost(id: ask, text: consent.draft.text))
+        registry.store(pocket)
+      } else {
+        ask = try n.add(consent.draft.text, kind: "ask", refs: replyIDs, local: true)
+        registry.mentions[ask] = routes.map(\.member.name)
+        if registry.latest == nil { registry.latest = [:] }
+        registry.latest?[book.room.roomKey] = ask
+      }
       registry.teams[book.room.roomKey] = team
       try commit(n, roster: registry)
-      reset()
-      jump(ask)
+      if line != nil {
+        privateInput = ""
+      } else {
+        reset()
+        jump(ask)
+      }
       sending = true
       progress = routes.map(\.member.name)
       defer {
@@ -287,10 +354,24 @@ extension Desk {
           }
           do {
             var next = book
-            let id = try next.add(
-              text, kind: "answer", author: lane.member.name, source: "model", parent: ask, local: true)
+            // Only the built-in fixed script can ignore its own prior public examples.
+            let direct = prepared.direct != nil
+            let guarded =
+              direct
+              || lane.pocket.notes.contains { note in
+                guard lane.member.engine == .mock, !note.kept, let id = note.source,
+                  let origin = register.reports[id], origin.member.engine == .mock, origin.protected == false
+                else { return true }
+                return false
+              }
+            let body = guarded ? "私有脈絡回覆 · 不轉送" : text
+            let id =
+              direct
+              ? UUID().uuidString
+              : try next.add(
+                body, kind: "answer", author: lane.member.name, source: "model", parent: ask, local: true)
             var updated = register
-            updated.reports[id] = Receipt(
+            let receipt = Receipt(
               member: lane.member, digest: lane.digest, request: lane.id,
               batch: consent.id, leader: prepared.team.leader == lane.member.id,
               target: Batch.auditTarget(lane.target, lane.member.engine),
@@ -298,9 +379,16 @@ extension Desk {
               estimates: lane.tokens,
               reserve: lane.reserve, elapsed: ms,
               mock: simulated, expires: consent.expires, quotes: lane.quotes.map(\.eventID),
-              forwarded: prepared.relay?.ids, revision: prepared.team.revision)
+              forwarded: prepared.relay?.ids, revision: prepared.team.revision, protected: guarded,
+              noteCount: lane.pocket.notes.count)
+            var pocket = try updated.pocket(prepared.ticket.room, lane.member.id)
+            if guarded { pocket.posts.append(PrivatePost(id: id, text: text, receipt: receipt, fromRoom: !direct)) }
+            if !lane.pocket.notes.isEmpty { pocket.engineChanged = nil }
+            pocket.summarize(text, source: id)
+            updated.store(pocket)
+            if !direct { updated.reports[id] = receipt }
             try commit(next, roster: updated)
-            jump(id)
+            if !direct { jump(id) }
           } catch { failed.append(lane.member.name) }
         }
       }

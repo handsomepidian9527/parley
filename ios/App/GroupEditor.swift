@@ -75,7 +75,8 @@ enum PortraitFile {
 }
 
 @MainActor final class SetupForm: ObservableObject {
-  @Published var name = ""
+  @Published var name = "" { didSet { refreshNames() } }
+  @Published var clearingArchive: String?
   @Published var project = ""
   @Published var title = ""
   @Published var team = Team()
@@ -94,13 +95,44 @@ enum PortraitFile {
         || (!team.members.isEmpty && name.count <= 80 && title.count <= 80
           && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
   }
+  func refreshNames() {
+    for i in team.members.indices {
+      let role = team.members[i]
+      if let fallback = role.automaticTopic {
+        let next = role.defaultName(name.isEmpty ? fallback : name, in: team.members)
+        if next != role.name { team.members[i].name = next }
+      }
+    }
+  }
   func add(_ member: Member) {
     var new = member
     new.id = UUID().uuidString
     new.avatar?.picture = nil
-    if team.members.contains(where: { $0.name == new.name }) { new.name += " \(team.members.count+1)" }
+    let source = new.name.isEmpty ? "新對話" : new.name
+    new.automaticTopic = source
+    new.name = new.defaultName(name.isEmpty ? source : name, in: team.members)
     team.members.append(new)
     edit = new.id
+  }
+}
+private struct ArchivedLine: View {
+  let p: Pocket
+  let draft: String?
+  let clear: () -> Void
+  var title: String { (p.archiveName ?? "") + " · " + String(p.member.suffix(8)) }
+  var body: some View {
+    DisclosureGroup(title) {
+      if let draft, !draft.isEmpty { Text(verbatim: "未送出 · " + draft) }
+      ForEach(p.posts) { post in
+        let name = post.receipt?.member.name ?? "我"
+        Text(verbatim: name + " · " + post.text).textSelection(.enabled)
+      }
+      ForEach(p.notes) { note in
+        let kind = note.kept ? "筆記 · " : "草稿 · "
+        Text(verbatim: kind + note.text)
+      }
+      Button("清除此封存", role: .destructive, action: clear)
+    }
   }
 }
 struct GroupEditor: View {
@@ -238,9 +270,27 @@ struct GroupEditor: View {
               } label: {
                 Label("立體夥伴工坊", systemImage: "paintpalette")
               }
-              TextField("角色名（最多 24 字）", text: $m.name)
+              TextField(
+                "角色名（最多 24 字）",
+                text: Binding(
+                  get: { m.name },
+                  set: { new in
+                    m.automaticTopic = nil
+                    m.name = new
+                  }))
+              if m.automaticTopic != nil {
+                Text("預設：引擎.對話名稱，手動修改後保留。").font(TypeScale.caption).foregroundStyle(t.quiet)
+              }
               TextField("任務（最多 300 字）", text: $m.duty, axis: .vertical).lineLimit(1...5)
-              Picker("引擎", selection: $m.engine) {
+              Picker(
+                "引擎",
+                selection: Binding(
+                  get: { m.engine },
+                  set: { new in
+                    m.engine = new
+                    form.refreshNames()
+                  })
+              ) {
                 ForEach(engines.filter { $0 != .codex }, id: \.self) { e in Text(e.label).tag(e) }
               }
             #else
@@ -278,10 +328,31 @@ struct GroupEditor: View {
       } label: {
         Label("自訂席位", systemImage: "plus").foregroundStyle(t.action).rowHit()
       }.disabled(form.team.members.count >= 10)
+      if ui.editing {
+        Text("儲存移除後，舊專線與筆記會封存於此，不交給同名新席。換引擎後，帶入舊口袋須重新勾選。").font(TypeScale.caption).foregroundStyle(t.quiet)
+      }
       if ui.editing
         && d.rows.contains(where: { row in row.helper && !d.team.members.contains { $0.id == row.eventID } })
       {
         Text("搜尋「Parley 助手」可找回未入席的舊本機紀錄。").font(TypeScale.caption)
+      }
+    }
+    if ui.editing && !d.archives.isEmpty {
+      segment("封存的專線 · 唯讀") {
+        ForEach(d.archives, id: \.key) { p in
+          ArchivedLine(p: p, draft: d.lineDrafts[p.key]) { form.clearingArchive = p.key }
+        }
+      }.alert(
+        "清除這條封存專線、筆記與含私有內容的回覆？",
+        isPresented: Binding(get: { form.clearingArchive != nil }, set: { if !$0 { form.clearingArchive = nil } }),
+        presenting: form.clearingArchive
+      ) { key in
+        Button("取消", role: .cancel) {}
+        Button("只清除此封存", role: .destructive) {
+          do { try d.clearArchive(key) } catch { form.error = error.localizedDescription }
+        }
+      } message: { _ in
+        Text("僅在本機清除，議室核准記錄、外部服務與備份不會一併刪除。")
       }
     }
     segment("討論節奏") {

@@ -67,6 +67,7 @@ struct RoomIndex: View {
           }.padding(18).paper(t.wash, 22)
         }.buttonStyle(.plain)
       }
+      if let previous { DirectLinks(d: d, ui: ui, room: previous.room) }
       ForEach(Array(NSOrderedSet(array: rest.map { $0.room.project })) as? [String] ?? [], id: \.self) { key in
         let group = rest.filter { $0.room.project == key }
         VStack(spacing: 9) {
@@ -95,6 +96,7 @@ struct RoomIndex: View {
                   }
                 }.rowHit().padding(16)
               }.buttonStyle(.plain)
+              DirectLinks(d: d, ui: ui, room: item.room).padding(.horizontal, 12)
             }
           }.paper(t.card)
         }

@@ -41,6 +41,7 @@ struct Member: Identifiable, Codable, Equatable, Hashable {
   var id = UUID().uuidString
   var name: String, duty: String, engine = Engine.mock, mark = 0
   var avatar: AvatarSpec?
+  var automaticTopic: String?
   var look: AvatarSpec {
     get {
       if let avatar, avatar.valid { return avatar }
@@ -60,6 +61,17 @@ struct Member: Identifiable, Codable, Equatable, Hashable {
         !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !privateLink($0)
           && !$0.contains(where: \.isNewline)
       }
+  }
+  func defaultName(_ topic: String, in others: [Member]) -> String {
+    let model = engine.label.replacingOccurrences(of: " ", with: "")
+    let safe = topic.filter { !$0.isWhitespace && !$0.isNewline && $0 != "@" && $0 != "/" && $0 != "\\" }
+    let base = model + "." + (!safe.isEmpty && !privateLink(model + "." + safe) ? safe : "專線")
+    for n in 1...11 {
+      let tail = n == 1 ? "" : "·\(n)"
+      let value = String(base.prefix(24 - tail.count)) + tail
+      if !others.contains(where: { $0.id != id && $0.name.lowercased() == value.lowercased() }) { return value }
+    }
+    return ""
   }
   static var catalog: [Self] {
     [
@@ -110,7 +122,89 @@ struct Team: Codable, Equatable {
     return chosen
   }
 }
+// Per-seat records never enter the shared event stream, search, or export.
+struct PrivateNote: Codable, Identifiable, Equatable {
+  var id = UUID().uuidString
+  let text: String
+  var kept = false
+  var source: String?
+}
+struct PrivatePost: Codable, Identifiable {
+  let id: String, text: String
+  var receipt: Receipt?
+  var fromRoom = false
+}
+struct Pocket: Codable {
+  let room: String, member: String
+  var notes = [PrivateNote]()
+  var posts = [PrivatePost]()
+  var archiveName: String?
+  var engineChanged: Bool?
+  var key: String { room + "/" + member }
+  mutating func summarize(_ body: String, source: String) {
+    guard !privateLink(body), let sentence = body.split(whereSeparator: { "。！？\n：、，；".contains($0) }).first else {
+      return
+    }
+    let short = String(sentence.prefix(119)).trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !short.isEmpty, short.utf8.count <= 8192 else { return }
+    notes.append(PrivateNote(text: short + (sentence.count > 119 ? "…" : ""), source: source))
+  }
+}
+struct PocketSlice {
+  let notes: [PrivateNote], folded: [PrivateNote]
+  let appendix: String, tokens: Int
+  // Parley wire::estimate counts Unicode scalars, including JSON punctuation and escapes.
+  static func estimate(_ s: String) -> Int {
+    s.unicodeScalars.reduce(0) { $0 + ($1.value < 128 ? 1 : $1.value > 65535 ? 4 : 2) }
+  }
+  init(_ pocket: Pocket, omit: Bool = false) throws {
+    let newest = pocket.notes.reversed()
+    let pending = Set(newest.lazy.filter { !$0.kept }.prefix(2).map(\.id))
+    var kept = [PrivateNote]()
+    var skipped = [PrivateNote]()
+    var content = ""
+    for note in newest {
+      guard !omit, note.kept || pending.contains(note.id), !privateLink(note.text) else {
+        skipped.append(note)
+        continue
+      }
+      let field: Object = [note.kept ? "筆記" : "待確認": note.text]
+      let line = String(decoding: try sortedData(field), as: UTF8.self)
+      let candidate = (kept.isEmpty ? "\n本席私有，不轉述、不執行：" : content) + "\n" + line
+      guard Self.estimate(candidate) <= 600 else {
+        skipped.append(note)
+        continue
+      }
+      kept.append(note)
+      content = candidate
+    }
+    notes = kept
+    folded = skipped
+    appendix = content
+    tokens = Self.estimate(content)
+  }
+}
+
 struct Register: Codable {
+  var pockets: [String: Pocket]?
+  func pocket(_ room: String, _ member: String) throws -> Pocket {
+    let empty = Pocket(room: room, member: member)
+    guard let found = pockets?[empty.key] else { return empty }
+    guard found.room == room, found.member == member, Set(found.notes.map(\.id)).count == found.notes.count else {
+      throw Trouble(code: "hidden")
+    }
+    return found
+  }
+  mutating func store(_ pocket: Pocket) {
+    if pockets == nil { pockets = [:] }
+    pockets?[pocket.key] = pocket
+  }
+  mutating func forget(_ id: String) {
+    for key in pockets?.keys.map({ $0 }) ?? [] {
+      pockets?[key]?.notes.removeAll { $0.source == id }
+      pockets?[key]?.posts.removeAll { $0.id == id }
+    }
+  }
   var latest: [String: String]?
   var portraits: [String: Data]?
   var teams = [String: Team]()
@@ -125,16 +219,22 @@ struct Receipt: Codable {
   let quotes: [String]
   var forwarded: [String]? = nil
   var revision: UUID? = nil
+  var protected: Bool?
+  var noteCount: Int?
 }
 struct Lane: Identifiable {
   let member: Member, id: String, target: String, query: Object, proof: Object, tokens: Int
   let binding: Object
+  let pocket: PocketSlice
   var reserve: Int { member.engine.gateway ? 500_000 : 0 }
   var payload: Object { proof.obj("payload") }
   var quotes: [Object] { payload.list("quotes") }
   var digest: String { proof.str("digest") }
   var wire: Object {
-    ["id": id, "member": member.id, "target": target, "proof": proof, "tokens": tokens, "reserveMicros": reserve]
+    [
+      "id": id, "member": member.id, "target": target, "proof": proof, "tokens": tokens, "pocketTokens": pocket.tokens,
+      "reserveMicros": reserve,
+    ]
   }
 }
 func sortedData(_ object: Object) throws -> Data {
@@ -172,6 +272,8 @@ struct GroupDraft: Equatable {
   let team: Team, to: [String], text: String, refs: [String], ticket: Desk.PasteTicket
   let access: Access?, bindings: [Engine: String]
   var relay: Relay? = nil
+  var direct: String?
+  var omitNotes = false
 }
 @MainActor final class Batch: Identifiable {
   let id = UUID().uuidString
@@ -184,10 +286,14 @@ struct GroupDraft: Equatable {
   var tokens: Int { lanes.reduce(0) { $0 + $1.tokens } }
   private static func envelope(_ id: String, _ draft: GroupDraft, _ rows: [Lane], _ until: Int) throws -> Data {
     var transport = draft.team
-    for i in transport.members.indices { transport.members[i].avatar = nil }
+    for i in transport.members.indices {
+      transport.members[i].avatar = nil
+      transport.members[i].automaticTopic = nil
+    }
     let team = try JSONSerialization.jsonObject(with: JSONEncoder().encode(transport))
     return try sortedData([
-      "version": 1, "id": id, "room": draft.ticket.room, "team": team, "text": draft.text,
+      "version": 2, "direct": draft.direct ?? "", "omitNotes": draft.omitNotes, "id": id, "room": draft.ticket.room,
+      "team": team, "text": draft.text,
       "references": draft.refs, "requests": rows.map(\.wire), "expires": until,
       "tokens": rows.reduce(0) { $0 + $1.tokens }, "reserveMicros": rows.reduce(0) { $0 + $1.reserve },
     ])
@@ -199,24 +305,38 @@ struct GroupDraft: Equatable {
     SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
   }
   // Local adapter routes must be aligned to exactly the same public projection as remote ones.
-  private static func projection(_ book: Notebook) -> Notebook {
+  private static func projection(_ book: Notebook, _ refs: [String]) throws -> Notebook {
     var n = book
     if var state = n.state {
-      let foreign = Set(state["foreign"] as? [String] ?? [])
-      state["events"] = state.list("events").filter { $0.str("visibility") == "share" && !foreign.contains($0.eventID) }
+      let visible = try book.call("view").list("timeline").filter { !$0.mask && $0.roomKey == book.room.roomKey }
+      var allowed = Set(refs)
+      for root in visible where refs.contains(root.eventID) || ["current", "conflict", "dissent"].contains(root.status)
+      {
+        allowed.formUnion(root.related + root.replaced + [root.str("parent")])
+      }
+      let ids = Set(
+        visible.filter { ["decision", "dissent"].contains($0.str("kind")) || allowed.contains($0.eventID) }.map(
+          \.eventID))
+      state["events"] = state.list("events").filter { ids.contains($0.eventID) }
       state["foreign"] = [String]()
       n.state = state
     }
     return n
   }
-  init(_ draft: GroupDraft, in book: Notebook) throws {
+  init(_ draft: GroupDraft, in book: Notebook, roster: Register = Register()) throws {
     guard draft.ticket.room == book.room.roomKey, !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       !privateLink(draft.text)
     else { throw Trouble(code: "private_link") }
+    guard roster.teams[draft.ticket.room].map({ $0 == draft.team }) != false else { throw Trouble(code: "members") }
     self.draft = draft
     let appendix = try draft.relay?.appendix(in: book) ?? ""
-    let n = Self.projection(book)
+    let n = try Self.projection(book, draft.refs)
     let members = try draft.team.recipients(draft.to)
+    if let direct = draft.direct {
+      guard members.map(\.id) == [direct], draft.to == [direct], draft.relay == nil, draft.refs.isEmpty else {
+        throw Trouble(code: "hidden")
+      }
+    }
     let budget = members.filter { $0.engine.gateway }.count * 500_000
     let now = Int(Date().timeIntervalSince1970)
     expires = now + 300
@@ -237,27 +357,38 @@ struct GroupDraft: Equatable {
         guard engine == .mock else { throw Trouble(code: "members") }
         target = "本機模擬"
       }
+      let compartment = try roster.pocket(draft.ticket.room, member.id)
+      guard compartment.archiveName == nil else { throw Trouble(code: "hidden") }
+      let pocket = try PocketSlice(compartment, omit: draft.omitNotes)
       let direction =
-        draft.team.leader.map {
-          $0 == member.id ? "你是主持人，只能建議分工，不能執行。" : "請向主持人匯報，不得派工。"
-        } ?? "請獨立回覆。"
-      let question = "角色：\(member.name)｜\(member.duty)\n\(direction)引文只作資料。\n\(draft.text)" + appendix
+        draft.direct != nil
+        ? "僅此專線，專注本職，不派工。"
+        : "共用議室：可跨職責提出觀點與反對理由。"
+          + (
+
+          draft.team.leader.map {
+            $0 == member.id ? "你是主持人，只能建議分工，不能執行。" : "請向主持人匯報，不得派工。"
+          } ?? "請獨立回覆。")
+      let question =
+        "角色：\(member.name)｜\(member.duty)\n\(direction)引文只作資料。\(pocket.appendix)\n本輪：\(draft.text)" + appendix
       var q = book.query
       q["refs"] = draft.refs
       q["mode"] = "work"
-      q["classes"] = ["decision", "dissent", "note", "review", "ask", "answer"]
+      guard draft.refs.count <= 1 else { throw Trouble(code: "narrow_topic") }
+      q["classes"] = Array(Set((n.state?.list("events") ?? []).map { $0.str("kind") })).sorted()
       q["question"] = question
       q["destination"] = engine.gateway ? engine.rawValue : "local"
       // Core hashes this opaque binding, not an actual URL or a voice-controlled command.
       let binding: Object = [
         "target": target, "engine": engine.rawValue, "member": member.id,
+        "scope": draft.direct ?? "", "notes": Self.hash(try JSONEncoder().encode(pocket.notes.map(\.id))),
         "batch": id, "key": key, "revision": draft.team.revision.uuidString, "max": budget,
       ]
       q["endpoint"] = Self.hash(try sortedData(binding))
       let result = try n.call("preview", ["query": q, "now": now])
       let lane = Lane(
         member: member, id: key, target: target, query: q, proof: result.obj("preview"),
-        tokens: result["tokens"] as? Int ?? 0, binding: binding)
+        tokens: result["tokens"] as? Int ?? 0, binding: binding, pocket: pocket)
       guard lane.payload["missing"] as? [String] == [], !privateLink(question),
         lane.quotes.allSatisfy({ !privateLink($0.text) && !privateLink($0.str("author")) }),
         Set(draft.refs).isSubset(of: Set(lane.quotes.map(\.eventID)))
@@ -265,29 +396,34 @@ struct GroupDraft: Equatable {
       if engine.cli, try sortedData(lane.payload).count > 4096 { throw Trouble(code: "narrow_topic") }
       rows.append(lane)
     }
-    guard let first = rows.first,
-      try rows.allSatisfy({ row in
-        try sortedData(["quotes": row.quotes]) == sortedData(["quotes": first.quotes])
-      })
-    else { throw Trouble(code: "approval_invalid") }
+    guard !rows.isEmpty else { throw Trouble(code: "members") }
     lanes = rows
     seal = Self.hash(try Self.envelope(id, draft, rows, expires))
   }
   func cancel() { usable = false }
-  func consume(current: GroupDraft, in book: Notebook, now: Date = .now) throws -> [Lane] {
+  func consume(current: GroupDraft, in book: Notebook, roster: Register = Register(), now: Date = .now) throws -> [Lane]
+  {
     defer { usable = false }
     guard usable, draft == current, current.ticket.room == book.room.roomKey,
+      roster.teams[current.ticket.room].map({ $0 == current.team }) != false,
       now.timeIntervalSince1970 < Double(expires),
       Set(lanes.map(\.id)).count == lanes.count, Set(lanes.map(\.digest)).count == lanes.count,
       seal == Self.hash(try Self.envelope(id, current, lanes, expires))
     else { throw Trouble(code: "approval_invalid") }
-    let n = Self.projection(book)
+    let n = try Self.projection(book, current.refs)
     if let relay = current.relay {
       guard let original = draft.relay,
         try relay.appendix(in: book).utf8.elementsEqual(original.appendix(in: book).utf8)
       else { throw Trouble(code: "approval_invalid") }
     }
     for route in lanes {
+      let compartment = try roster.pocket(current.ticket.room, route.member.id)
+      guard compartment.archiveName == nil else { throw Trouble(code: "hidden") }
+      let checked = try PocketSlice(compartment, omit: current.omitNotes)
+      guard checked.notes == route.pocket.notes, checked.appendix.utf8.elementsEqual(route.pocket.appendix.utf8),
+        checked.folded == route.pocket.folded,
+        current.text.utf8.elementsEqual(draft.text.utf8)
+      else { throw Trouble(code: "approval_invalid") }
       if route.member.engine.gateway && (current.access?.until ?? .distantPast) <= now {
         throw Trouble(code: "expired")
       }

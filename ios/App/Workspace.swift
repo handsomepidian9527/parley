@@ -353,53 +353,62 @@ struct Studio: View {
       || d.batch != nil || d.preview != nil || d.demo != nil || ui.importing || d.exporting)
   }
   var body: some View {
-    VStack(spacing: 0) {
-      if ui.speakerID != nil || !ui.filter.isEmpty {
-        Button("正在篩選發言 · 顯示全部") { ui.resetFilter() }.buttonStyle(.plain).font(TypeScale.caption).foregroundStyle(
-          t.action
-        ).rowHit().padding(.horizontal)
-      }
-      ChatTimeline(d: d, ui: ui, wide: wide)
-      if !d.progress.isEmpty {
-        HStack {
-          ForEach(d.team.members.filter { d.progress.contains($0.name) }.prefix(3)) { member in
-            Face(member: member, size: 26, waiting: foreground)
-          }
-          Text("等待回覆 · " + d.progress.joined(separator: "、")).font(TypeScale.caption).foregroundStyle(t.quiet)
-        }
-      }
-      MessageBar(d: d, ui: ui).disabled(d.sending || d.loading)
-    }.frame(maxWidth: 740, maxHeight: .infinity).frame(maxWidth: .infinity).background(t.paperTone)
-      #if os(iOS) || PARLEY_MAC
-        .navigationTitle(d.book.room.name).inlineBar()
-          #if os(macOS)
-            .navigationSubtitle(d.book.room.title)
+    Group {
+      if let seat = d.member, let pocket = d.compartment {
+        DirectLine(d: d, ui: ui, seat: seat, pocket: pocket).id(pocket.key)
+          #if os(iOS) || PARLEY_MAC
+            .navigationTitle(d.book.room.name).inlineBar()
           #endif
-        .toolbar {
-          ToolbarItemGroup(placement: .primaryAction) {
-            Button {
-              ui.seats.toggle()
-            } label: {
-              SeatBadge(d: d, live: foreground)
-            }
-            .popover(isPresented: $ui.seats) {
-              SeatPicker(d: d, ui: ui).frame(idealWidth: 340, idealHeight: 440).typePage(t)
-                #if os(iOS)
-                  .presentationCompactAdaptation(.popover)
-                #endif
-            }
-            Button {
-              ui.memory.toggle()
-            } label: {
-              Label("記憶與裁決，\(d.here.dissent.count) 則異議", systemImage: "sidebar.trailing")
-            }.keyboardShortcut("i", modifiers: [.command, .option]).help("記憶與裁決")
-            if !wide { Button("設定", systemImage: "gearshape") { ui.settings = true } }
+      } else {
+        VStack(spacing: 0) {
+          if ui.speakerID != nil || !ui.filter.isEmpty {
+            Button("正在篩選發言 · 顯示全部") { ui.resetFilter() }.buttonStyle(.plain).font(TypeScale.caption).foregroundStyle(
+              t.action
+            ).rowHit().padding(.horizontal)
           }
-        }
-        .inspector(isPresented: $ui.memory) {
-          MemoryPane(d: d, ui: ui, side: wide).inspectorColumnWidth(min: 270, ideal: 310, max: 450)
-        }
-      #endif
+          ChatTimeline(d: d, ui: ui, wide: wide)
+          if !d.progress.isEmpty {
+            HStack {
+              ForEach(d.team.members.filter { d.progress.contains($0.name) }.prefix(3)) { member in
+                Face(member: member, size: 26, waiting: foreground)
+              }
+              Text("等待回覆 · " + d.progress.joined(separator: "、")).font(TypeScale.caption).foregroundStyle(t.quiet)
+            }
+          }
+          MessageBar(d: d, ui: ui).disabled(d.sending || d.loading)
+        }.frame(maxWidth: 740, maxHeight: .infinity).frame(maxWidth: .infinity).background(t.paperTone)
+          #if os(iOS) || PARLEY_MAC
+            .navigationTitle(d.book.room.name).inlineBar()
+              #if os(macOS)
+                .navigationSubtitle(d.book.room.title)
+              #endif
+            .toolbar {
+              ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                  ui.seats.toggle()
+                } label: {
+                  SeatBadge(d: d, live: foreground)
+                }
+                .popover(isPresented: $ui.seats) {
+                  SeatPicker(d: d, ui: ui).frame(idealWidth: 340, idealHeight: 440).typePage(t)
+                    #if os(iOS)
+                      .presentationCompactAdaptation(.popover)
+                    #endif
+                }
+                Button {
+                  ui.memory.toggle()
+                } label: {
+                  Label("記憶與裁決，\(d.here.dissent.count) 則異議", systemImage: "sidebar.trailing")
+                }.keyboardShortcut("i", modifiers: [.command, .option]).help("記憶與裁決")
+                if !wide { Button("設定", systemImage: "gearshape") { ui.settings = true } }
+              }
+            }
+            .inspector(isPresented: $ui.memory) {
+              MemoryPane(d: d, ui: ui, side: wide).inspectorColumnWidth(min: 270, ideal: 310, max: 450)
+            }
+          #endif
+      }
+    }
   }
 }
 struct SeatBadge: View {
@@ -426,7 +435,7 @@ struct GroupIndex: View {
         Button("收件匣", systemImage: "tray") { ui.tab = 2 }.badge(d.inbox.count)
         Section("議室") {
           ForEach(
-            d.overview.filter {
+            d.overview.reversed().filter {
               ui.search.isEmpty || ($0.room.label + $0.summary).localizedCaseInsensitiveContains(ui.search)
             }
           ) { item in
@@ -436,6 +445,7 @@ struct GroupIndex: View {
               IndexLine(d: d, item: item)
             }
             .buttonStyle(.plain)
+            DirectLinks(d: d, ui: ui, room: item.room)
           }
         }
       }.listStyle(.sidebar).scrollContentBackground(.hidden).frost(t.side).navigationTitle("議室").searchable(
@@ -459,7 +469,7 @@ struct IndexLine: View {
       Text(verbatim: item.room.title).font(TypeScale.caption).foregroundStyle(t.quiet)
       Text(verbatim: item.room.name).font(TypeScale.body.bold()).lineLimit(2)
       Text(verbatim: item.summary).font(TypeScale.caption).foregroundStyle(t.quiet).lineLimit(2)
-    }.rowHit().padding(11).paper(item.id == d.book.room.roomKey ? t.card : .clear, 12)
+    }.rowHit().padding(11).paper(item.id == d.book.room.roomKey && d.line == nil ? t.card : .clear, 12)
   }
 }
 struct SeatPicker: View {
@@ -626,8 +636,8 @@ struct Bubble: View {
     }
   }
   @ViewBuilder var commands: some View {
-    if report != nil, !privateLink(row.text) {
-      if report?.forwarded == nil { response }
+    if let report, report.protected != true, !privateLink(row.text) {
+      if report.forwarded == nil { response }
       Button("引用追問 · 複製到待核對草稿") { ui.quote(d, row) }
       Button("採用為決定草稿") { ui.quote(d, row, decision: true) }
       Button("標記為異議草稿，選擇反對原句…") { ui.quote(d, row, dissent: true) }
@@ -824,8 +834,15 @@ struct Bubble: View {
         header
         if !inlineNames { contact }
         if let ids = report?.forwarded { forwarded(ids).padding(.bottom, wide ? 3 : 1) }
-        Text(verbatim: row.text).font(TypeScale.body).lineSpacing(5)
-          .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        if let report, report.protected == true {
+          let pocket = try? d.register.pocket(row.roomKey, report.member.id)
+          Label("帶私有脈絡 · 不轉述", systemImage: "lock").font(TypeScale.caption).foregroundStyle(t.quiet)
+          Text(verbatim: pocket?.posts.first { $0.id == row.eventID }?.text ?? "原文已移除").font(TypeScale.body)
+            .lineSpacing(5)
+        } else {
+          Text(verbatim: row.text).font(TypeScale.body).lineSpacing(5)
+            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        }
         ForEach(row.replaced + row.related, id: \.self) { key in
           Quotation(
             title: row.status == "dissent" ? "反對" : row.replaced.contains(key) ? "取代" : "引用",
@@ -1034,5 +1051,268 @@ struct MessageBar: View {
     }.font(TypeScale.caption.bold()).foregroundStyle(t.action).padding(.horizontal, 11).padding(.vertical, 7).paper(
       t.wash, 18, raised: false
     ).frame(minHeight: 44)
+  }
+}
+
+struct DirectLinks: View {
+  @ObservedObject var d: Desk
+  @ObservedObject var ui: HomeState
+  let room: Room
+  @Environment(\.tones) var t
+  var body: some View {
+    let seats = d.roster(room).members
+    if !seats.isEmpty {
+      VStack(alignment: .leading, spacing: 2) {
+        Text("1:1 專線").font(TypeScale.compact.weight(.medium)).foregroundStyle(t.quiet).padding(.leading, 8)
+        ForEach(seats) { m in
+          let chosen = d.book.room.roomKey == room.roomKey && d.line == m.id
+          Button {
+            ui.enter(d, room, m.id)
+          } label: {
+            HStack(spacing: 6) {
+              Face(member: m, size: 26)
+              Text(verbatim: m.name).font(TypeScale.caption.weight(chosen ? .semibold : .regular)).fixedSize(
+                horizontal: false, vertical: true)
+              Spacer(minLength: 2)
+              Image(systemName: chosen ? "checkmark" : "lock").font(TypeScale.micro).foregroundStyle(t.quiet)
+            }.padding(.horizontal, 8).rowHit().paper(chosen ? t.wash : .clear, 11, raised: false)
+          }.buttonStyle(.plain).accessibilityLabel("進入 " + m.name + " 的 1 對 1 專線").accessibilityAddTraits(
+            chosen ? .isSelected : [])
+        }
+      }
+    }
+  }
+}
+@MainActor private final class PocketEditor: ObservableObject {
+  @Published var copied = false
+  @Published var removing: String?
+  @Published var text = ""
+  @Published var error = ""
+}
+struct DirectLine: View {
+  @ObservedObject var d: Desk
+  @ObservedObject var ui: HomeState
+  let seat: Member, pocket: Pocket
+  @Environment(\.tones) var t
+  @StateObject private var editor = PocketEditor()
+  var header: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 10) {
+        Face(member: seat, size: 48, waiting: d.sending, idle: !ui.pocketOpen && d.batch == nil && !d.sending)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: seat.name).font(TypeScale.key)
+          Text("1:1 專線 · " + seat.engine.label).font(TypeScale.caption).foregroundStyle(t.quiet)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        Button {
+          ui.pocketOpen = true
+        } label: {
+          Label("口袋 \(pocket.notes.count)", systemImage: "tray").miniPrimary(t)
+        }
+      }
+      Button {
+        ui.visit(d, d.book.room)
+      } label: {
+        Label("回共用議室", systemImage: "arrow.turn.up.left").font(TypeScale.caption.weight(.medium)).frame(minHeight: 44)
+      }
+      .disabled(d.sending)
+    }.padding(.horizontal, 16).padding(.top, 10)
+  }
+  func copy() {
+    #if os(iOS)
+      UIPasteboard.general.setItems([["public.utf8-plain-text": d.handoff]], options: [.localOnly: true])
+      editor.copied = true
+    #elseif PARLEY_MAC
+      let board = NSPasteboard.general
+      board.prepareForNewContents(with: .currentHostOnly)
+      editor.copied = board.setString(d.handoff, forType: .string)
+    #endif
+  }
+  var shared: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Label("共享記憶 · 唯讀", systemImage: "link").font(TypeScale.small.weight(.semibold))
+      if d.sharedBrain.isEmpty { Text("目前還沒有共享拍板或異議。").font(TypeScale.small).foregroundStyle(t.quiet) }
+      ForEach(d.sharedBrain, id: \.eventID) { row in
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+          StatusPoint(status: row.status)
+          Text(labels[row.status] ?? "決定").font(TypeScale.caption).foregroundStyle(t.quiet)
+          Text(verbatim: row.text).font(TypeScale.small)
+        }
+      }
+      Button {
+        copy()
+      } label: {
+        Label(editor.copied ? "已複製共享摘要" : "複製交接短文", systemImage: "doc.on.doc").minorAction(t)
+      }
+      Text("只複製共享拍板與異議摘要，不含專線和筆記。").font(TypeScale.caption).foregroundStyle(t.quiet)
+    }.padding(15).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
+  }
+  @ViewBuilder func post(_ p: PrivatePost) -> some View {
+    let receipt = p.receipt
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text(receipt?.member.name ?? "我").font(TypeScale.small.weight(.semibold))
+        if let receipt {
+          Text(receipt.mock ? "模擬" : receipt.member.engine.label).font(TypeScale.micro).foregroundStyle(t.quiet)
+        }
+        Spacer()
+        if p.fromRoom {
+          Text("議室私有回覆").font(TypeScale.caption).foregroundStyle(t.quiet)
+        } else {
+          Button {
+            editor.removing = p.id
+          } label: {
+            Image(systemName: "xmark").foregroundStyle(t.quiet).font(TypeScale.caption).iconHit("移除這句")
+          }
+          .disabled(d.sending)
+        }
+      }
+      Text(verbatim: p.text).font(TypeScale.body).lineSpacing(5)
+      if let receipt {
+        Text("約 \(receipt.estimates) tokens · \(receipt.noteCount ?? 0) 則私有筆記").font(TypeScale.caption).foregroundStyle(
+          t.quiet)
+        #if os(iOS) || PARLEY_MAC
+          DisclosureGroup("查看核准紀錄") {
+            Text(verbatim: receipt.target + "\n" + receipt.request + "\nSHA-256 " + receipt.digest).textSelection(
+              .enabled)
+          }.font(TypeScale.caption)
+        #endif
+      }
+    }.padding(.horizontal, 14).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).paper(
+      receipt == nil ? t.card : .clear, 15)
+  }
+  var compose: some View {
+    HStack(alignment: .bottom, spacing: 10) {
+      #if os(iOS) || PARLEY_MAC
+        TextField(
+          "只問這一席…",
+          text: Binding(
+            get: { d.compartment?.key == pocket.key ? d.privateInput : "" },
+            set: { new in if d.compartment?.key == pocket.key { d.privateInput = new } }), axis: .vertical
+        )
+        .textFieldStyle(.plain).lineLimit(1...6).padding(.vertical, 12)
+      #else
+        Text(d.privateInput.isEmpty ? "只問這一席…" : d.privateInput).foregroundStyle(t.quiet).padding(.vertical, 12)
+      #endif
+      Spacer(minLength: 1)
+      Button {
+        if d.compartment?.key == pocket.key { d.submit() }
+      } label: {
+        Text(d.sending ? "等待回覆" : "核對").miniPrimary(t)
+      }
+    }.padding(11).paper(t.card).padding(.horizontal, 14).padding(.vertical, 10).frost(t.canvas).disabled(d.sending)
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      ScrollViewReader { anchor in
+        Viewport {
+          VStack(alignment: .leading, spacing: 16) {
+            header
+            VStack(alignment: .leading, spacing: 16) {
+              shared
+              Text("只有本席可見本次核准的材料。專線歷史不整段重播。").font(TypeScale.caption).foregroundStyle(t.quiet)
+              ForEach(pocket.posts) { item in post(item).id(item.id) }
+            }.padding(.horizontal, 16)
+          }.padding(.bottom, 12)
+        }.onChange(of: pocket.posts.last?.id) { _, key in if let key { anchor.scrollTo(key, anchor: .bottom) } }
+      }
+      compose
+    }.frame(maxWidth: 740).frame(maxWidth: .infinity).background(t.canvas).buttonStyle(.plain)
+      .alert(
+        "刪除此句和由它摘出的筆記？",
+        isPresented: Binding(get: { editor.removing != nil }, set: { if !$0 { editor.removing = nil } }),
+        presenting: editor.removing
+      ) { id in
+        Button("取消", role: .cancel) {}
+        Button("刪除", role: .destructive) {
+          d.attempt {
+            try d.changePocket(pocket.key) { p in
+              p.posts.removeAll { $0.id == id && !$0.fromRoom }
+              p.notes.removeAll { $0.source == id }
+            }
+          }
+        }
+      }
+  }
+}
+
+struct PocketPanel: View {
+  @ObservedObject var d: Desk
+  @ObservedObject var ui: HomeState
+  let seat: Member, key: String
+  @StateObject private var editor = PocketEditor()
+  @Environment(\.tones) var t
+  func apply(_ operation: () throws -> Void) {
+    do {
+      try operation()
+      editor.error = ""
+    } catch { editor.error = error.localizedDescription }
+  }
+  @ViewBuilder func card(_ note: PrivateNote, _ included: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Label(note.kept ? "長期筆記" : "待確認草稿", systemImage: note.kept ? "bookmark" : "pencil.line").font(
+          TypeScale.caption.weight(.semibold))
+        Spacer()
+        Text(included ? "下次核對" : "只留本機").font(TypeScale.caption).foregroundStyle(t.quiet)
+      }
+      Text(verbatim: note.text).font(TypeScale.body).lineSpacing(5)
+      HStack(spacing: 10) {
+        if !note.kept {
+          Button {
+            apply { try d.reviseNote(key, id: note.id, keep: true) }
+          } label: {
+            Text("保留為長期筆記").miniPrimary(t)
+          }
+        }
+        Button {
+          apply { try d.reviseNote(key, id: note.id, keep: false) }
+        } label: {
+          Text(note.kept ? "移除筆記" : "捨棄").minorAction(t)
+        }
+      }
+    }.padding(14).paper(t.card)
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      SheetTitle(name: "私有口袋", caption: "完成") { ui.pocketOpen = false }
+      Viewport {
+        if let pocket = d.compartment, pocket.key == key,
+          let slice = try? PocketSlice(pocket, omit: pocket.engineChanged == true)
+        {
+          VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+              Face(member: seat, size: 46)
+              VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: seat.name).font(TypeScale.key)
+                Text("本席約 \(slice.tokens) / 600 tokens · 折疊 \(slice.folded.count) 則").font(TypeScale.caption)
+                  .foregroundStyle(t.quiet)
+              }
+            }
+            if pocket.engineChanged == true { Text("引擎已更換。口袋預設不帶入，可在核對卡重新勾選。").font(TypeScale.caption) }
+            Text("回覆由本機摘成短句，不會變成拍板。每輪可核對長期筆記和最近兩條草稿；超量及私人網址只在此回看。").font(TypeScale.small).lineSpacing(4)
+              .foregroundStyle(t.quiet)
+            HStack {
+              #if os(iOS) || PARLEY_MAC
+                TextField("手動新增私有筆記", text: $editor.text, axis: .vertical).lineLimit(1...5).textFieldStyle(.plain)
+              #else
+                Text("手動新增私有筆記").foregroundStyle(t.quiet)
+              #endif
+              Spacer(minLength: 1)
+              Button {
+                apply {
+                  try d.keepNote(key, text: editor.text)
+                  editor.text = ""
+                }
+              } label: {
+                Text("新增").minorAction(t)
+              }
+            }.padding(10).paper(t.card)
+            if !editor.error.isEmpty { Text(editor.error).font(TypeScale.caption) }
+            ForEach(pocket.notes.reversed()) { note in card(note, slice.notes.contains(note)) }
+            if pocket.notes.isEmpty { Text("還沒有筆記。問一個問題，或直接記下工作重點。").foregroundStyle(t.quiet) }
+          }.padding(18)
+        }
+      }
+    }.background(t.canvas).buttonStyle(.plain)
   }
 }

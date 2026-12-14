@@ -60,6 +60,49 @@ final class Walkthrough: ObservableObject, Identifiable {
     var input: String, kind: String, local: Bool, reply: [String], old: [String], work: Bool, to: [String], wake: Bool,
       background: Bool
   }
+  @Published var line: String? { didSet { if line != oldValue { invalidateDraft() } } }
+  @Published var lineDrafts = [String: String]() { didSet { invalidateDraft() } }
+  var member: Member? { team.members.first { $0.id == line } }
+  var compartment: Pocket? {
+    guard let member else { return nil }
+    return try? register.pocket(book.room.roomKey, member.id)
+  }
+  var privateInput: String {
+    get {
+      guard let pocket = compartment else { return "" }
+      return lineDrafts[pocket.key] ?? ""
+    }
+    set { if let pocket = compartment { lineDrafts[pocket.key] = newValue } }
+  }
+  func changePocket(_ key: String, _ change: (inout Pocket) throws -> Void) throws {
+    guard !sending, var section = compartment, section.key == key else { throw Trouble(code: "hidden") }
+    try change(&section)
+    var r = register
+    r.teams[book.room.roomKey] = team
+    r.store(section)
+    try commit(book, roster: r)
+  }
+  func keepNote(_ key: String, text: String) throws {
+    let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !value.isEmpty, value.utf8.count <= 8192 else { throw Trouble(code: "invalid_text") }
+    try changePocket(key) { $0.notes.append(PrivateNote(text: value, kept: true)) }
+  }
+  func reviseNote(_ key: String, id: String, keep: Bool) throws {
+    try changePocket(key) { p in
+      guard let index = p.notes.firstIndex(where: { $0.id == id }) else { throw Trouble(code: "hidden") }
+      if keep { p.notes[index].kept = true } else { p.notes.remove(at: index) }
+    }
+  }
+  var sharedBrain: [Object] {
+    rows.filter { !$0.mask && ["current", "conflict", "dissent"].contains($0.status) && !privateLink($0.text) }
+  }
+  var handoff: String {
+    let lines = sharedBrain.filter { row in
+      row.text.range(of: #"[/\\]|(?i:password|secret|token|api[_ -]?key|bearer|私鑰|密碼)"#, options: .regularExpression)
+        == nil
+    }.prefix(5).map { (labels[$0.status] ?? "決定") + "：" + String($0.text.prefix(90)) }
+    return "Parley · 共享摘要（不含專線）\n" + (lines.isEmpty ? "尚無可交接的現行拍板或異議。" : lines.joined(separator: "\n"))
+  }
   @Published var input = "" { didSet { if input != oldValue { invalidateDraft() } } }
   @Published var kind = "note" {
     didSet {
@@ -231,6 +274,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     }
     do {
       let previous = book.room.roomKey
+      line = nil
       let draft = Draft(
         input: input, kind: kind, local: local, reply: replyIDs, old: old, work: work, to: mentions, wake: wake,
         background: background)
@@ -312,6 +356,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     }
   }
   func save() {
+    guard line == nil else { return }
     attempt {
       guard !(kind == "dissent" && replyIDs.isEmpty), !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       else {
@@ -369,6 +414,7 @@ final class Walkthrough: ObservableObject, Identifiable {
       var roster = Register()
       if let id {
         roster = register
+        roster.forget(id)
         roster.reports[id] = nil
         roster.mentions[id] = nil
       }
@@ -385,6 +431,8 @@ final class Walkthrough: ObservableObject, Identifiable {
         reset()
         work = false
         draftStack.removeAll()
+        line = nil
+        lineDrafts.removeAll()
         #if os(macOS)
           profiles = Profiles()
         #endif
@@ -443,6 +491,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     only: Bool = false, helper: String? = nil
   ) {
     attempt {
+      guard line == nil else { throw Trouble(code: "hidden") }
       var q = book.query
       q["question"] = question ?? (destination == "export" ? "匯出這個議室" : input)
       guard !q.str("question").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

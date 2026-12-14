@@ -1,4 +1,20 @@
-# Parley｜N4 霧瓷工坊與議室
+# Parley｜R1 一個議室，多條人格專線
+
+**五分鐘試用，選「模擬」即可。** 從「議室」清單進入任一專線，讀最上面的共享拍板與異議。按「口袋」手記一句，再只問此席一題。核對後會新增私有回覆及待確認短草稿；可保留或捨棄，這些動作不改共享決定。換另一席重做，確認看不到第一席內容。按「複製交接短文」只複製短版共享摘要，不含兩條專線。新席位用「引擎.對話名稱」作可編輯預設名；手改後固定，重名需要區分。重新開啟仍會隨引擎更新自動名稱，舊有自訂名不改；換引擎後已有的口袋預設不帶入。移除席位後，在本議室「管理席位」的「封存的專線」唯讀回看，或另行確認清除該封存。重用名稱不會取得舊資料。
+
+回到共用議室，點名兩席。「合併送出前核對」先看各席筆記與估計值，手機向下捲看共同引文，Mac 寬窗雙欄。取消帶入口袋後核對資料會重算；按取消不會發送。再開一次、確認後兩席可跨職責發言。帶了私有脈絡的真實服務可能複述筆記，故顯示「不轉述」，不能把這段再送至另一席；想互評請先關掉帶入口袋，取得未混入私有內容的新答覆。
+
+| 操作 | iPhone 393×852 | Mac 1280×800 |
+|---|---|---|
+| 兩席專線入口 | [淺](previews/native/phone-lines-light.png) / [深](previews/native/phone-lines-dark.png) | 見專線圖左欄 |
+| 只問這一席 | [淺](previews/native/phone-direct-light.png) / [深](previews/native/phone-direct-dark.png) | [淺](previews/native/mac-direct-light.png) / [深](previews/native/mac-direct-dark.png) |
+| 保留或捨棄短草稿 | [淺](previews/native/phone-pocket-light.png) / [深](previews/native/phone-pocket-dark.png) | [淺](previews/native/mac-pocket-light.png) / [深](previews/native/mac-pocket-dark.png) |
+| 本輪兩席分開核對 | [淺](previews/native/phone-paired-light.png) / [深](previews/native/phone-paired-dark.png) | [淺](previews/native/mac-paired-light.png) / [深](previews/native/mac-paired-dark.png) |
+| 回答分席標示 | [淺](previews/native/phone-opinions-light.png) / [深](previews/native/phone-opinions-dark.png) | [淺](previews/native/mac-opinions-light.png) / [深](previews/native/mac-opinions-dark.png) |
+
+以上為 `bash tools/render_previews/render.sh --lines` 的隔離模擬資料。真實 SwiftUI 內容由 ImageRenderer 靜態輸出；導覽、側欄、輸入框等原生外框為版面示意，證據展開與捲動畫面未全部展示。不是裝置截圖，未連網、未驗真實帳號、剪貼簿、觸控、鍵盤或輔助使用。以下 N4 與更早圖片保留供比較，並非 R1 的最新核對頁。
+
+## N4｜霧瓷工坊與議室
 
 **這一版不需要帳號。** 在這台 Mac 開 `mac/ParleyMac.xcodeproj` 或 `ios/Parley.xcodeproj`。兩個 App 各有本機資料，沒有跨裝置同步。先用「想法」的三個模擬席位，或在「開新議室」依序挑主題、入席角色和討論節奏。下列劇本可用來試操作，[建置與限制](../README.md) 和 [實測紀錄](../MAINTENANCE_LOG.md) 分開列出。
 

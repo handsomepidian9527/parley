@@ -92,6 +92,7 @@ import UniformTypeIdentifiers
     let folder = URL.currentDirectory().appending(path: ".build/scenario-\(UUID())")
     let d = Desk(folder: folder)
     let ui = HomeState()
+    try d.replaceTeam(Team(members: Array(Member.catalog.prefix(3))))
     var group = d.team
     group.leader = group.members.last?.id
     let first = group.members[0]
@@ -150,6 +151,7 @@ import UniformTypeIdentifiers
     let root = URL.currentDirectory().appending(path: ".build/group-\(UUID().uuidString)").resolvingSymlinksInPath()
     let bin = URL.currentDirectory().appending(path: "target/debug").resolvingSymlinksInPath()
     let d = Desk(folder: root)
+    try d.replaceTeam(Team(members: Array(Member.catalog.prefix(3))))
     d.typed("@總控")
     precondition(d.candidates.map(\.name) == ["總控工程師"])
     d.typed("@總控工程師 ")
@@ -196,6 +198,7 @@ import UniformTypeIdentifiers
     d.message = nil
     d.profiles.home[.claudeA] = good
     d.submit()
+    d.relay(nil, replacing: d.batch, omit: true)
     guard let ready = d.batch else { throw Trouble(code: "profile") }
     await d.dispatch(ready)
     guard d.message == nil else { throw Trouble(code: "reconcile") }
@@ -210,6 +213,41 @@ import UniformTypeIdentifiers
       !saved.contains("binaryId") && !saved.contains("homeId") && !saved.contains("fake-claude")
         && !saved.contains("fake-agy"))
     precondition((try? d.profiles.call(ready.lanes[0])) == nil)
+    let ui = HomeState()
+    for (m, key) in zip(team.members, ["A", "B", "G"]) {
+      ui.enter(d, .first, m.id)
+      try d.keepNote(d.compartment!.key, text: "PRIVATE_FIXTURE_" + key)
+    }
+    ui.visit(d, .first)
+    d.profiles.folder = root.appending(path: "echo-jobs")
+    d.input = "R1:PRIVATE_ECHO"
+    d.address(nil)
+    d.submit()
+    precondition(d.batch?.draft.omitNotes == true && d.batch?.lanes.allSatisfy { $0.pocket.notes.isEmpty } == true)
+    d.relay(nil, replacing: d.batch, omit: false)
+    guard let echo = d.batch else { throw Trouble(code: "profile") }
+    await d.dispatch(echo)
+    guard d.message == nil else { throw Trouble(code: "reconcile") }
+    precondition(d.rows.count == 12 && d.previous.isEmpty && !d.handoff.contains("PRIVATE_FIXTURE"))
+    for (m, key) in zip(team.members, ["A", "B", "G"]) {
+      let pocket = try d.register.pocket(d.book.room.roomKey, m.id)
+      let post = pocket.posts.last!
+      precondition(
+        post.receipt?.protected == true && post.text.trimmingCharacters(in: .newlines) == "PRIVATE_FIXTURE_" + key
+          && d.others(post.id).isEmpty)
+      precondition(pocket.notes.last?.text == post.text.trimmingCharacters(in: .newlines) && !pocket.notes.last!.kept)
+    }
+    let stream = String(decoding: try sortedData(d.book.state!), as: UTF8.self)
+    let reports = String(decoding: try JSONEncoder().encode(d.register.reports), as: UTF8.self)
+    precondition(!stream.contains("PRIVATE_FIXTURE") && !reports.contains("PRIVATE_FIXTURE"))
+    var q = d.book.query
+    q["question"] = "驗證"
+    q["destination"] = "export"
+    let bundle = String(decoding: try sortedData(d.book.call("preview", ["query": q])), as: UTF8.self)
+    precondition(!bundle.contains("PRIVATE_FIXTURE"))
+    print(
+      "R1 Echo: 3 real adapter processes with fake-claude A/B + fake-agy, private markers checked on stdin, local answers isolated."
+    )
     team.leader = team.members.last?.id
     try d.replaceTeam(team)
     d.input = "預設"
@@ -226,6 +264,7 @@ import UniformTypeIdentifiers
   @MainActor static func n3() async throws {
     let root = URL.currentDirectory().appending(path: ".build/n3-\(UUID())")
     let d = Desk(folder: root)
+    try d.replaceTeam(Team(members: Array(Member.catalog.prefix(3))))
     var team = d.team
     let ids = team.members.map(\.id)
     team.leader = ids[2]
@@ -460,6 +499,216 @@ import UniformTypeIdentifiers
     precondition(poses.count == 3)
     print("N4: legacy avatar+picture, 576 distinct 48pt renders with round trips, 100 blink/tilt cycles, 3 poses.")
   }
+  @MainActor static func r1Routes() throws {
+    let root = URL.currentDirectory().appending(path: ".build/r1names-\(UUID())")
+    let opened = Desk(folder: root)
+    let ui = HomeState()
+    let input = SetupForm()
+    input.name = "校園導航"
+    input.add(Member(name: "A", duty: "路徑比較"))
+    input.add(Member(name: "B", duty: "人因研究"))
+    input.team.members[1].automaticTopic = nil
+    input.team.members[1].name = "自訂姓名"
+    let a = input.team.members[0].id
+    try opened.replaceTeam(input.team)
+    ui.enter(opened, .first, a)
+    try opened.keepNote(opened.compartment!.key, text: "ONLY_OLD_ENGINE")
+    let d = Desk(folder: root)
+    let reopen = SetupForm()
+    reopen.name = input.name
+    reopen.team = d.team
+    precondition(reopen.team.members[0].name == "模擬.校園導航")
+    for i in reopen.team.members.indices { reopen.team.members[i].engine = .anthropic }
+    reopen.refreshNames()
+    precondition(reopen.team.members[0].name == "Anthropic.校園導航" && reopen.team.members[1].name == "自訂姓名")
+    ui.enter(d, .first, a)
+    d.privateInput = "核對投影"
+    d.submit()
+    let old = d.batch!
+    try d.replaceTeam(reopen.team)
+    precondition(d.batch == nil && (try? old.consume(current: old.draft, in: d.book, roster: d.register)) == nil)
+    let moved = try d.currentDraft()
+    precondition(moved.omitNotes && moved.direct == a && moved.team.members[0].engine == .anthropic)
+    reopen.team.members[0].engine = .mock
+    reopen.team.members[1].engine = .mock
+    reopen.refreshNames()
+    try d.replaceTeam(reopen.team)
+    var data = d.book
+    let note = try data.add("共同背景", kind: "note")
+    let pin = try data.add("一定要看", kind: "pin")
+    _ = try data.add("無關釘選", kind: "pin")
+    _ = try data.add("無關背景", kind: "note")
+    _ = try data.add("非共享", kind: "note", local: true)
+    let why = try data.add("補上依據", kind: "dissent", refs: [note])
+    let diff = try data.add("不該只看一項", kind: "dissent", refs: [pin])
+    try d.commit(data)
+    d.submit()
+    let direct = d.batch!
+    precondition(direct.draft.omitNotes && !direct.lanes[0].payload.str("question").contains("ONLY_OLD_ENGINE"))
+    let expected = Set([note, pin, why, diff])
+    precondition(Set(direct.lanes[0].quotes.map(\.eventID)) == expected && direct.draft.refs.isEmpty)
+    d.relay(nil, replacing: direct, omit: false)
+    precondition(d.batch?.lanes[0].payload.str("question").contains("ONLY_OLD_ENGINE") == true)
+    ui.visit(d, .first)
+    d.address(nil)
+    d.input = "我們怎麼看"
+    d.submit()
+    let publicCard = d.batch!
+    let lanes = try publicCard.consume(current: d.currentDraft(), in: d.book, roster: d.register)
+    precondition(
+      lanes.count == 2 && lanes.allSatisfy { Set($0.quotes.map(\.eventID)) == expected && $0.pocket.notes.isEmpty })
+    var hidden = data
+    let sensitive = try hidden.add("不轉送", kind: "note", local: true)
+    _ = try hidden.add("隱藏關聯", kind: "dissent", refs: [sensitive])
+    precondition((try? Batch(publicCard.draft, in: hidden, roster: d.register)) == nil)
+    print(
+      "R1 routing: retained auto names and custom names, binding change, public note+pin dependencies only, no missing/private bypass."
+    )
+  }
+  @MainActor static func r1() async throws {
+    let root = URL.currentDirectory().appending(path: ".build/r1-\(UUID())")
+    let d = Desk(folder: root)
+    let ui = HomeState()
+    let form = SetupForm()
+    form.name = "演算法分析"
+    form.add(Member(name: "試用", duty: "驗證", engine: .claudeA))
+    form.add(Member(name: "試用", duty: "驗證", engine: .claudeA))
+    precondition(form.team.valid && form.team.members.map(\.name) == ["ClaudeCodeA.演算法分析", "ClaudeCodeA.演算法分析·2"])
+    var names = d.team
+    let a = names.members[0].id
+    let b = names.members[1].id
+    precondition(names.members.allSatisfy { $0.name.hasPrefix("模擬.") && UUID(uuidString: $0.id) != nil })
+    names.members[0].duty = String(repeating: "守", count: 200)
+    try d.replaceTeam(names)
+    var n = d.book
+    let old = try n.add("週五全部", kind: "decision")
+    let winner = try n.add("週一分批", kind: "decision", old: [old])
+    let reason = try n.add("驗收不足", kind: "dissent", refs: [old])
+    _ = try n.add("保密決定", kind: "decision", local: true)
+    let before = try n.add("不再帶入問題", kind: "ask")
+    _ = try n.add("不再帶入答案", kind: "answer", parent: before)
+    try d.commit(n)
+    d.input = "共享草稿"
+    let ticket = d.ticket
+    ui.enter(d, .first, a)
+    d.receive("遲到貼文", with: ticket)
+    let keyA = d.compartment!.key
+    try d.keepNote(keyA, text: "MEMO_A")
+    d.privateInput = "@所有人 PRIVATE_ASK_A"
+    d.submit()
+    let card = d.batch!
+    precondition(card.lanes.map(\.member.id) == [a] && card.lanes[0].payload.str("question").contains("MEMO_A"))
+    ui.enter(d, .first, b)
+    precondition(d.privateInput.isEmpty && d.compartment?.notes.isEmpty == true && d.batch == nil)
+    await d.dispatch(card)
+    precondition(d.rows.count == 6 && d.compartment?.posts.isEmpty == true)
+    let keyB = d.compartment!.key
+    try d.keepNote(keyB, text: "MEMO_B")
+    precondition((try? d.keepNote(keyA, text: "WRONG")) == nil)
+    d.privateInput = "PRIVATE_ASK_B"
+    ui.enter(d, .first, a)
+    precondition(d.privateInput == "@所有人 PRIVATE_ASK_A")
+    d.submit()
+    await d.dispatch(d.batch!)
+    let draft = d.compartment!.notes.last!
+    precondition(!draft.kept && draft.text.count == 120 && d.compartment?.posts.count == 2 && d.rows.count == 6)
+    try d.reviseNote(keyA, id: draft.id, keep: true)
+    precondition(d.compartment?.notes.last?.kept == true && d.sharedBrain.count == 2)
+    try d.reviseNote(keyA, id: draft.id, keep: false)
+    precondition(d.compartment?.notes.count == 1)
+    ui.enter(d, .first, b)
+    precondition(d.privateInput == "PRIVATE_ASK_B" && d.compartment?.posts.isEmpty == true)
+    ui.visit(d, .first)
+    precondition(
+      d.input == "共享草稿" && !d.handoff.contains("PRIVATE") && !d.handoff.contains("MEMO") && d.handoff.contains("週一分批")
+        && !d.handoff.contains("保密"))
+    d.address(names.members[0])
+    d.address(names.members[1])
+    d.submit()
+    let mixed = d.batch!
+    precondition(mixed.lanes.count == 2)
+    for (i, lane) in mixed.lanes.enumerated() {
+      let packet = String(decoding: try sortedData(lane.wire), as: UTF8.self)
+      precondition(packet.contains(i == 0 ? "MEMO_A" : "MEMO_B") && !packet.contains(i == 0 ? "MEMO_B" : "MEMO_A"))
+      precondition(
+        !packet.contains("PRIVATE") && !packet.contains("不再帶入") && !packet.contains("保密") && packet.contains("可跨職責"))
+      precondition(lane.quotes.map(\.eventID) == [old, winner, reason])
+      let expected =
+        PocketSlice.estimate(lane.payload.str("question"))
+        + lane.quotes.reduce(0) { $0 + PocketSlice.estimate($1.text) + PocketSlice.estimate($1.str("author")) }
+      precondition(lane.tokens == expected && lane.pocket.tokens > 0)
+    }
+    d.relay(nil, replacing: mixed, omit: true)
+    let plain = d.batch!
+    precondition(plain.id != mixed.id && plain.tokens + mixed.lanes.reduce(0) { $0 + $1.pocket.tokens } == mixed.tokens)
+    d.relay(nil, replacing: plain, omit: false)
+    var tampered = d.register
+    tampered.pockets?[keyB]?.notes.removeAll()
+    let stale = d.batch!
+    var renamedRoster = d.register
+    renamedRoster.teams[d.book.room.roomKey]?.members[1].name = "不應通過"
+    precondition((try? Batch(stale.draft, in: d.book, roster: renamedRoster)) == nil)
+    precondition((try? stale.consume(current: stale.draft, in: d.book, roster: tampered)) == nil)
+    d.reset()
+    d.address(names.members[0])
+    d.address(names.members[1])
+    d.input = "同步確認"
+    d.submit()
+    let authorized = d.batch!
+    await d.dispatch(authorized)
+    precondition(
+      d.rows.count == 9 && d.previous.isEmpty && d.register.reports.values.allSatisfy { $0.protected == true })
+    let answerA = d.rows.first { d.register.reports[$0.eventID]?.member.id == a }!
+    precondition((try? d.statement(answerA.eventID)) == nil && d.proposed(answerA.eventID).isEmpty)
+    ui.quote(d, answerA, decision: true)
+    precondition(d.input.isEmpty && d.replyIDs.isEmpty)
+    var q = d.book.query
+    q["question"] = "驗證"
+    q["destination"] = "export"
+    let out = String(decoding: try sortedData(d.book.call("preview", ["query": q])), as: UTF8.self)
+    let audit = String(decoding: try JSONEncoder().encode(d.register.reports), as: UTF8.self)
+    precondition(!out.contains("MEMO") && !out.contains("PRIVATE") && !audit.contains("MEMO") && d.inbox.isEmpty)
+    d.remove(answerA.eventID)
+    ui.enter(d, .first, a)
+    precondition(d.compartment?.notes.count == 1 && d.compartment?.posts.count == 2)
+    var full = Pocket(room: d.book.room.roomKey, member: a)
+    for _ in 0..<6 { full.notes.append(PrivateNote(text: String(repeating: "溫🔥a", count: 36), kept: true)) }
+    for text in ["超舊", "次新", "最新"] { full.summarize(text, source: UUID().uuidString) }
+    full.notes.append(PrivateNote(text: "example.org/private", kept: true))
+    let slice = try PocketSlice(full)
+    precondition(
+      slice.tokens <= 600 && slice.tokens > 250 && slice.folded.count >= 6 && !slice.appendix.contains("private"))
+    precondition(slice.notes.filter { !$0.kept }.map(\.text) == ["最新", "次新"] && !slice.appendix.contains("超舊"))
+    let different = Room(project: "other", title: "其他", id: "ideas", name: "想法")
+    precondition(d.select(different, team: d.team))
+    ui.enter(d, different, a)
+    precondition(d.compartment?.notes.isEmpty == true && d.compartment?.posts.isEmpty == true)
+    ui.enter(d, .first, a)
+    var renamed = d.team
+    renamed.members[0].name = "任意新名"
+    try d.replaceTeam(renamed)
+    precondition(d.compartment?.notes.first?.text == "MEMO_A")
+    renamed.members[0].automaticTopic = nil
+    try d.replaceTeam(renamed)
+    let restored = Desk(folder: root)
+    ui.enter(restored, .first, a)
+    precondition(restored.compartment?.posts.count == 2 && restored.compartment?.notes.count == 1)
+    renamed.members[0].id = UUID().uuidString
+    try restored.replaceTeam(renamed)
+    ui.enter(restored, .first, renamed.members[0].id)
+    precondition(restored.compartment?.notes.isEmpty == true)
+    precondition(restored.archives.count == 1 && restored.archives.first?.notes.first?.text == "MEMO_A")
+    ui.enter(restored, different, a)
+    precondition(restored.archives.isEmpty && (try? restored.clearArchive(keyA)) == nil)
+    ui.enter(restored, .first, renamed.members[0].id)
+    try restored.clearArchive(keyA)
+    precondition(Desk(folder: root).archives.isEmpty && restored.register.pockets?[keyA] == nil)
+    restored.remove(nil, confirmedWipe: true)
+    precondition(Desk(folder: root).register.pockets == nil && restored.lineDrafts.isEmpty)
+    print(
+      "R1: scoped private lines, isolated lane bytes, token cap, note lifecycle, stale consent, export and wipe passed."
+    )
+  }
   @MainActor static func main() async throws {
     var n = Notebook()
     let old = try n.add("週五", kind: "decision")
@@ -515,5 +764,7 @@ import UniformTypeIdentifiers
     try await workflow()
     try await n3()
     try n4()
+    try r1Routes()
+    try await r1()
   }
 }
