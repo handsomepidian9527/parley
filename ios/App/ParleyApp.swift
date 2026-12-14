@@ -1,6 +1,30 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+extension Desk {
+  // Only a decision actually included as current for this reply, with a single direct successor.
+  func changedDecision(for id: String) -> (old: Object, now: Object)? {
+    guard line == nil, let r = register.reports[id], r.protected == false, r.noteCount == 0,
+      r.reviewHash == nil, r.forwarded == nil, let statuses = r.statuses
+    else { return nil }
+    let keys = r.quotes.filter { statuses[$0] == "current" }
+    let room = book.room.roomKey
+    guard keys.count == 1, let key = keys.first,
+      let old = rows.first(where: { $0.eventID == key && $0.status == "history" }),
+      let now = rows.first(where: { $0.status == "current" && $0.replaced == keys }),
+      [old, now].allSatisfy({
+        $0.roomKey == room && $0.str("kind") == "decision" && $0.str("source") == "owner"
+          && $0.str("visibility") == "share" && !$0.text.isEmpty && !privateLink($0.text)
+      }),
+      rows.filter({ $0.replaced.contains(key) }).count == 1,
+      let answer = rows.first(where: { $0.eventID == id }), (try? statement(id)) != nil,
+      let ask = rows.first(where: { $0.eventID == answer.str("parent") && $0.roomKey == room && $0.status == "ask" }),
+      register.mentions[ask.eventID]?.contains(r.member.name) == true
+    else { return nil }
+    return (old, now)
+  }
+}
+
 @MainActor final class HomeState: ObservableObject {
   @Published var openPatch = false
   @Published var pocketOpen = false

@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -503,6 +503,82 @@ struct Plate:View {
   team.members[0].look=AvatarSpec(shape:0,palette:1,eyes:1,accessory:1)
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
+  if CommandLine.arguments.contains("--decision-check") {
+    func capture(_ name: String, memory: Bool = false) throws {
+      for wide in [true,false] { for scheme in [ColorScheme.light,.dark] {
+        if memory && !wide {
+          try plate(MemoryPane(d:d,ui:ui),name,wide,scheme,true)
+        } else {
+          try plate(NativePlate(d:d,ui:ui,wide:wide,memory:memory),name,wide,scheme)
+        }
+      } }
+    }
+    guard d.select(room,team:team) else { throw Trouble(code:"storage") }
+    ui.firstDecision(d)
+    d.input="週五一次開放"
+    d.save()
+    let old=d.rows[0]
+    d.input="這次上線要注意什麼？"
+    d.address(team.members[0])
+    d.submit()
+    guard let plan=d.batch, plan.lanes.count==1, let lane=plan.lanes.first,
+          lane.member.engine == .mock, lane.quotes.map(\.eventID)==[old.eventID],
+          plan.reserve==0, lane.pocket.notes.isEmpty else {throw Trouble(code:"preview")}
+    await d.dispatch(plan)
+    guard let reply=d.rows.last, let report=d.register.reports[reply.eventID], report.mock,
+          report.statuses?[old.eventID]=="current" else {throw Trouble(code:"source")}
+    let id=reply.eventID, key=old.eventID
+    precondition(d.changedDecision(for:id)==nil)
+    try capture("decision-before")
+    ui.reply(d,old,"decision")
+    d.input="改週一分批上線"
+    d.save()
+    guard let change=d.changedDecision(for:id), change.old.eventID==key,
+          change.now.eventID==d.rows.last?.eventID else {throw Trouble(code:"pair")}
+    let file=folder.appending(path:"parley.json")
+    let before=try Data(contentsOf:file)
+    try capture("decision-after")
+    ui.speakerID=report.member.id
+    try capture("decision-seat")
+    ui.resetFilter()
+    try capture("decision-memory",memory:true)
+    for event in [change.old,change.now] {
+      d.jump(event.eventID)
+      precondition(d.focus==event.eventID)
+    }
+    precondition(d.rows.count==4 && d.register.reports.count==1 && d.batch==nil && !d.sending)
+    let after=try Data(contentsOf:file)
+    precondition(before==after)
+    let reopened=Desk(folder:folder)
+    precondition(reopened.select(room) && reopened.changedDecision(for:id)?.old.eventID==key)
+    let rows=d.rows
+    for target in [key,change.now.eventID] {
+      for (field,value) in [("room","elsewhere"),("project","other"),("topic","other"),("status","foreign"),
+                            ("source","model"),("visibility","local"),("body","https://example.org/hidden")] {
+        d.rows=rows.map{$0.eventID==target ? $0.merging([field:value]){_ ,v in v}:$0}
+        precondition(d.changedDecision(for:id)==nil)
+      }
+      d.rows=rows.filter{$0.eventID != target}
+      precondition(d.changedDecision(for:id)==nil)
+    }
+    d.rows=rows
+    var broken=report
+    for flag in [true,nil] as [Bool?] {
+      broken.protected=flag
+      d.register.reports[id]=broken
+      precondition(d.changedDecision(for:id)==nil)
+    }
+    broken=report
+    broken.statuses=[key:"history"]
+    d.register.reports[id]=broken
+    precondition(d.changedDecision(for:id)==nil)
+    d.register.reports[id]=report
+    precondition(d.changedDecision(for:id)?.now.eventID==change.now.eventID)
+    d.remove(reply.str("parent"))
+    precondition(d.changedDecision(for:id)==nil)
+    print("Decision check: same public decision linked before and after replacement; two jump IDs, seat filter and reopen. Missing parent, missing decision, room/project/topic, foreign, masked, link, protected, missing flag and wrong original status rejected. Readback did not change storage or dispatch.")
+    return
+  }
   if CommandLine.arguments.contains("--first-try") {
     func capture(_ name:String) throws {
       for wide in [true,false] { for scheme in [ColorScheme.light,.dark] {

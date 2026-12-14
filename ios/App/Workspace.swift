@@ -391,11 +391,10 @@ struct Studio: View {
                       .presentationCompactAdaptation(.popover)
                     #endif
                 }
-                Button {
-                  ui.memory.toggle()
-                } label: {
-                  Label("記憶與裁決，\(d.here.dissent.count) 則異議", systemImage: "sidebar.trailing")
-                }.keyboardShortcut("i", modifiers: [.command, .option]).help("記憶與裁決")
+                Button(
+                  action: { ui.memory.toggle() },
+                  label: { Label("記憶與裁決，\(d.here.dissent.count) 則異議", systemImage: "sidebar.trailing") }
+                ).keyboardShortcut("i", modifiers: [.command, .option]).help("記憶與裁決")
                 if !wide { Button("設定", systemImage: "gearshape") { ui.settings = true } }
               }
             }
@@ -675,19 +674,29 @@ struct Bubble: View {
   @ViewBuilder func source(_ r: Receipt) -> some View {
     let kind = r.leader ? "current" : r.member.duty.contains("風險") ? "dissent" : "history"
     let id = r.quotes.first(where: { r.statuses?[$0] == kind }) ?? r.quotes.first
-    if let id, let row = d.rows.first(where: { $0.eventID == id }) {
+    if let change = d.changedDecision(for: row.eventID) {
+      VStack(alignment: .leading, spacing: 2) {
+        cue(change.old, "history", "當時帶入 · 已取代")
+        cue(change.now, "current", "現行拍板")
+      }
+    } else if let id, let row = d.rows.first(where: { $0.eventID == id && $0.roomKey == d.book.room.roomKey }),
+      !row.mask, row.str("visibility") == "share", !privateLink(row.text)
+    {
       let state = r.statuses?[id] ?? ""
-      Button(action: { d.jump(id) }) {
-        HStack(spacing: 7) {
-          Capsule().fill(t.spot(state)).frame(width: 1.5, height: 29)
-          VStack(alignment: .leading, spacing: 2) {
-            Text("帶入 · " + (labels[state] ?? "原句")).font(TypeScale.micro.weight(.medium))
-            Text(verbatim: row.text).font(TypeScale.caption).lineLimit(1)
-          }
-          Image(systemName: "arrow.up.left").font(TypeScale.compact)
-        }.foregroundStyle(t.quiet).frame(minHeight: 44).contentShape(Rectangle())
-      }.buttonStyle(.plain).accessibilityHint("回到本次核對時的原句")
+      cue(row, state, "帶入時 · " + (labels[state] ?? "原句"))
     }
+  }
+  func cue(_ row: Object, _ state: String, _ label: String) -> some View {
+    Button(action: { d.jump(row.eventID) }) {
+      HStack(spacing: 7) {
+        Capsule().fill(t.spot(state)).frame(width: 1.5, height: 29)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(label).font(TypeScale.micro.weight(.medium))
+          Text(verbatim: row.text).font(TypeScale.caption).lineLimit(1)
+        }
+        Image(systemName: "arrow.up.left").font(TypeScale.compact)
+      }.foregroundStyle(t.quiet).frame(minHeight: 44).contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityHint("跳到決定或引文的原句")
   }
   @ViewBuilder func forwarded(_ ids: [String]) -> some View {
     ForEach(ids, id: \.self) { id in
@@ -1135,6 +1144,12 @@ struct DirectLinks: View {
   @Published var removing: String?
   @Published var text = ""
   @Published var error = ""
+  func apply(_ operation: () throws -> Void) {
+    do {
+      try operation()
+      error = ""
+    } catch { self.error = error.localizedDescription }
+  }
 }
 struct DirectLine: View {
   @ObservedObject var d: Desk
@@ -1150,24 +1165,19 @@ struct DirectLine: View {
           Text(verbatim: seat.name).font(TypeScale.key)
           Text("1:1 專線 · " + seat.engine.routeLabel).font(TypeScale.caption).foregroundStyle(t.quiet)
         }.frame(maxWidth: .infinity, alignment: .leading)
-        Button {
-          ui.pocketOpen = true
-        } label: {
-          Label("口袋 \(pocket.notes.count)", systemImage: "tray").miniPrimary(t)
-        }
+        Button(
+          action: { ui.pocketOpen = true },
+          label: { Label("口袋 \(pocket.notes.count)", systemImage: "tray").miniPrimary(t) })
       }
       HStack {
-        Button {
-          ui.visit(d, d.book.room)
-        } label: {
-          Label("回共用議室", systemImage: "arrow.turn.up.left").frame(minHeight: 44)
-        }
+        Button(
+          action: { ui.visit(d, d.book.room) },
+          label: { Label("回共用議室", systemImage: "arrow.turn.up.left").frame(minHeight: 44) })
         Spacer()
-        Button {
-          editor.dotOpen = true
-        } label: {
-          Label("Dot 交接", systemImage: "tray.and.arrow.down").frame(minHeight: 44)
-        }.sheet(isPresented: $editor.dotOpen) {
+        Button(
+          action: { editor.dotOpen = true },
+          label: { Label("Dot 交接", systemImage: "tray.and.arrow.down").frame(minHeight: 44) }
+        ).sheet(isPresented: $editor.dotOpen) {
           DotPanel(d: d, key: pocket.key).typePage(t).fittedSheet(500)
         }
       }.font(TypeScale.caption.weight(.medium)).disabled(d.sending)
@@ -1194,11 +1204,7 @@ struct DirectLine: View {
           Text(verbatim: row.text).font(TypeScale.small)
         }
       }
-      Button {
-        copy()
-      } label: {
-        Label(editor.copied ? "已複製共享摘要" : "複製交接短文", systemImage: "doc.on.doc").minorAction(t)
-      }
+      Button(action: copy) { Label(editor.copied ? "已複製共享摘要" : "複製交接短文", systemImage: "doc.on.doc").minorAction(t) }
       Text("只複製共享拍板與異議摘要，不含專線和筆記。").font(TypeScale.caption).foregroundStyle(t.quiet)
     }.padding(15).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
   }
@@ -1214,11 +1220,10 @@ struct DirectLine: View {
         if p.fromRoom {
           Text("議室私有回覆").font(TypeScale.caption).foregroundStyle(t.quiet)
         } else {
-          Button {
-            editor.removing = p.id
-          } label: {
-            Image(systemName: "xmark").foregroundStyle(t.quiet).font(TypeScale.caption).iconHit("移除這句")
-          }
+          Button(
+            action: { editor.removing = p.id },
+            label: { Image(systemName: "xmark").foregroundStyle(t.quiet).font(TypeScale.caption).iconHit("移除這句") }
+          )
           .disabled(d.sending)
         }
       }
@@ -1250,11 +1255,9 @@ struct DirectLine: View {
         Text(d.privateInput.isEmpty ? "只問這一席…" : d.privateInput).foregroundStyle(t.quiet).padding(.vertical, 12)
       #endif
       Spacer(minLength: 1)
-      Button {
-        if d.compartment?.key == pocket.key { d.submit() }
-      } label: {
-        Text(d.sending ? "等待回覆" : "核對").miniPrimary(t)
-      }
+      Button(
+        action: { if d.compartment?.key == pocket.key { d.submit() } },
+        label: { Text(d.sending ? "等待回覆" : "核對").miniPrimary(t) })
     }.padding(11).paper(t.card).padding(.horizontal, 14).padding(.vertical, 10).frost(t.canvas).disabled(d.sending)
   }
   var body: some View {
@@ -1298,12 +1301,6 @@ struct PocketPanel: View {
   let seat: Member, key: String
   @StateObject var editor = PocketEditor()
   @Environment(\.tones) var t
-  func apply(_ operation: () throws -> Void) {
-    do {
-      try operation()
-      editor.error = ""
-    } catch { editor.error = error.localizedDescription }
-  }
   func context(_ item: NoteTrace) -> String {
     let provider = (item.mock && item.engine != .mock ? "模擬 · " : "") + item.engine.label
     return (item.direct ? "1:1 專線" : "共用議室") + " · " + provider
@@ -1362,17 +1359,13 @@ struct PocketPanel: View {
       references(note)
       HStack(spacing: 10) {
         if !note.kept {
-          Button {
-            apply { try d.reviseNote(key, id: note.id, keep: true) }
-          } label: {
-            Text("保留為長期筆記").miniPrimary(t)
-          }
+          Button(
+            action: { editor.apply { try d.reviseNote(key, id: note.id, keep: true) } },
+            label: { Text("保留為長期筆記").miniPrimary(t) })
         }
-        Button {
-          apply { try d.reviseNote(key, id: note.id, keep: false) }
-        } label: {
-          Text(note.kept ? "移除筆記" : "捨棄").minorAction(t)
-        }
+        Button(
+          action: { editor.apply { try d.reviseNote(key, id: note.id, keep: false) } },
+          label: { Text(note.kept ? "移除筆記" : "捨棄").minorAction(t) })
       }
     }.padding(14).paper(t.card)
   }
@@ -1432,7 +1425,7 @@ struct PocketPanel: View {
               #endif
               Spacer(minLength: 1)
               Button {
-                apply {
+                editor.apply {
                   try d.keepNote(key, text: editor.text)
                   editor.text = ""
                 }
@@ -1456,12 +1449,6 @@ struct DotPanel: View {
   @StateObject var editor = PocketEditor()
   @Environment(\.tones) var t
   @Environment(\.dismiss) var dismiss
-  func act(_ f: () throws -> Void) {
-    do {
-      try f()
-      editor.error = ""
-    } catch { editor.error = error.localizedDescription }
-  }
   @ViewBuilder var input: some View {
     VStack(alignment: .leading, spacing: 10) {
       if let draft = d.dotDraft, draft.key == key {
@@ -1470,14 +1457,10 @@ struct DotPanel: View {
         Text("有效至 " + draft.until.formatted(date: .omitted, time: .standard)).font(TypeScale.caption).foregroundStyle(
           t.quiet)
         HStack {
-          Button {
-            d.cancelDot()
-          } label: {
-            Text("返回修改").minorAction(t)
-          }
+          Button(action: d.cancelDot) { Text("返回修改").minorAction(t) }
           Spacer()
           Button {
-            act {
+            editor.apply {
               try d.confirmDot(draft, raw: editor.text)
               editor.text = ""
             }
@@ -1496,11 +1479,9 @@ struct DotPanel: View {
             editor.text.isEmpty ? t.quiet : t.ink)
         #endif
         Text("限一行、最多 120 字，不含連結或點名。").font(TypeScale.caption).foregroundStyle(t.quiet)
-        Button {
-          act { try d.previewDot(key, raw: editor.text) }
-        } label: {
-          Text("預覽交接").miniPrimary(t)
-        }
+        Button(
+          action: { editor.apply { try d.previewDot(key, raw: editor.text) } }, label: { Text("預覽交接").miniPrimary(t) }
+        )
         .disabled(editor.text.isEmpty)
         DisclosureGroup("進階：JSON 範例") {
           Text(verbatim: #"{"v":1,"kind":"handoff","note":"下一步"}"#).font(TypeScale.caption.monospaced())
@@ -1532,11 +1513,8 @@ struct DotPanel: View {
               ForEach(Array(notes.enumerated()), id: \.element.id) { index, item in
                 VStack(alignment: .leading, spacing: 8) {
                   Text(verbatim: item.text).lineSpacing(5)
-                  Button {
-                    editor.removing = item.id.uuidString
-                  } label: {
-                    Text("刪除交接").minorAction(t)
-                  }.accessibilityLabel("刪除第 \(index + 1) 則交接，共 \(notes.count) 則")
+                  Button(action: { editor.removing = item.id.uuidString }, label: { Text("刪除交接").minorAction(t) })
+                    .accessibilityLabel("刪除第 \(index + 1) 則交接，共 \(notes.count) 則")
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
               }
             }
@@ -1551,7 +1529,7 @@ struct DotPanel: View {
       ) { value in
         Button("取消", role: .cancel) {}
         Button("刪除", role: .destructive) {
-          if let id = UUID(uuidString: value) { act { try d.deleteDot(key, id: id, confirmed: true) } }
+          if let id = UUID(uuidString: value) { editor.apply { try d.deleteDot(key, id: id, confirmed: true) } }
         }
       }
   }

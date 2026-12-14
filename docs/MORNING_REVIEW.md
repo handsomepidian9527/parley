@@ -1,4 +1,21 @@
-# Parley｜先試兩席，不用連接帳號
+# Parley｜決定改了，哪些回覆值得重看？
+
+「週五一次開放」後來改成「改週一分批上線」。回去看先前那則回覆，按「當時帶入 · 已取代」查看週五原句，或按「現行拍板」查看週一新句。從席位名單只看一位的發言，也能找到這兩個入口。
+
+1. 在新的共用議室放一席本機模擬，先記一條可分享的決定。點名該席，核對時確認有帶入這句，確認後看回覆下方的「帶入時 · 現行決定」。
+2. 從原決定的更多動作選「更新決定」，寫新內容並收錄。回覆本身不變；上下兩行分別指向當時帶入的舊決定、直接取代它的現行拍板。「記憶與裁決」可核對同一關係。
+3. 這表示核對時附上了舊句，**不代表模型採信它或回答已失效**。不自動追問或轉送。只核對同一議室可分享的本人決定；沒有當時回條、提問或原句，或遇到待裁決、多項合併、間接取代，均不推測。專線、帶私有筆記、Git 摘錄和跨席轉述不做新舊對照。
+
+| 情境 | Mac | iPhone |
+|---|---|---|
+| 週五仍是現行拍板 | [淺](previews/native/mac-decision-before-light.png)／[深](previews/native/mac-decision-before-dark.png) | [淺](previews/native/phone-decision-before-light.png)／[深](previews/native/phone-decision-before-dark.png) |
+| 同一則回覆，拍板已改成週一 | [淺](previews/native/mac-decision-after-light.png)／[深](previews/native/mac-decision-after-dark.png) | [淺](previews/native/phone-decision-after-light.png)／[深](previews/native/phone-decision-after-dark.png) |
+| 只看該席發言 | [淺](previews/native/mac-decision-seat-light.png)／[深](previews/native/mac-decision-seat-dark.png) | [淺](previews/native/phone-decision-seat-light.png)／[深](previews/native/phone-decision-seat-dark.png) |
+| 檢查同一組決策演變 | [淺](previews/native/mac-decision-memory-light.png)／[深](previews/native/mac-decision-memory-dark.png) | [淺](previews/native/phone-decision-memory-light.png)／[深](previews/native/phone-decision-memory-dark.png) |
+
+`bash tools/render_previews/render.sh --decision-check` 以隔離假資料執行本機模擬與 SwiftUI 靜態渲染。實際測過兩句的定位識別碼、改動前後存檔與重開；沒有操作系統捲動、鍵盤、VoiceOver 或真實服務。
+
+## 先試兩席，不用連接帳號
 
 1. 在「我的筆記 → 想法」的初始空議室，按「用兩席模擬試一次」。標頭列出全部三席，這次只點名代碼審查員和前端設計師。這一步只填入可改的範例題，不建新房。
 2. 可以加上「週一」，按 ↑ 核對兩席。先按「取消」看看：草稿還在，沒有回覆。再按 ↑，確認兩席都是本機模擬、金額為零，才按「確認派送給 2 席」。

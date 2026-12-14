@@ -146,9 +146,8 @@ extension Desk {
     d.submit()
     precondition(d.batch?.lanes.count == 3 && d.batch?.draft.text.hasPrefix("請報到") == true)
     d.reset()
-    d.input = "「領隊：文字裡的 @所有人 不派工」"
-    d.submit()
-    precondition(d.batch?.lanes.map(\.member.id) == [group.leader!])
+    let leadership = try d.testCard("「領隊：文字裡的 @所有人 不派工」")
+    precondition(leadership.lanes.map(\.member.id) == [group.leader!])
     d.reset()
     d.input = "@所有人 預設不可洩漏"
     d.local = true
@@ -161,8 +160,7 @@ extension Desk {
     precondition(form.name.count > 80 && !form.canSave(editing: false) && form.canSave(editing: true))
     var n = d.book
     let old = try n.add("舊", kind: "decision")
-    let a = try n.add("甲", kind: "decision", old: [old])
-    let b = try n.add("乙", kind: "decision")
+    let (a, b) = try (n.add("甲", kind: "decision", old: [old]), n.add("乙", kind: "decision"))
     try d.commit(n)
     ui.reply(d, d.rows.first { $0.eventID == old }!, "decision")
     precondition(d.old.isEmpty && d.kind == "note")
@@ -263,9 +261,8 @@ extension Desk {
     print("R1 Echo: actual Rust adapters, isolated stdin and local answers for fake A/B/G passed.")
     team.leader = team.members.last?.id
     try d.replaceTeam(team)
-    d.input = "預設"
-    d.submit()
-    precondition(d.batch?.lanes.map(\.member.id) == [team.leader!])
+    let leadership = try d.testCard("預設")
+    precondition(leadership.lanes.map(\.member.id) == [team.leader!])
     d.background = true
     d.submit()
     precondition(d.batch == nil && d.rows.last?.status == "note")
@@ -306,8 +303,7 @@ extension Desk {
       dest, ctx.makeImage()!,
       [kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: marker]] as CFDictionary)
     precondition(CGImageDestinationFinalize(dest))
-    let original = try Data(contentsOf: source)
-    precondition(original.range(of: Data(marker.utf8)) != nil)
+    precondition((try? Data(contentsOf: source))?.range(of: Data(marker.utf8)) != nil)
     let compressed = try PortraitFile.load(source)
     precondition(PortraitFile.picture(compressed)?.width == 144 && compressed.range(of: Data(marker.utf8)) == nil)
     let png = try PortraitFile.thumbnail(compressed)
@@ -333,9 +329,8 @@ extension Desk {
     let topic = "原本問題不應夾帶"
     let first = try d.testCard(topic)
     let packet = String(decoding: try sortedData(first.lanes[0].wire), as: UTF8.self)
-    precondition(
-      first.lanes.count == 1 && first.lanes[0].member.id == ids[2] && !packet.contains(key)
-        && !packet.contains(compressed.base64EncodedString()))
+    precondition(first.lanes.map(\.member.id) == [ids[2]])
+    precondition(!packet.contains(key) && !packet.contains(compressed.base64EncodedString()))
     await d.dispatch(first)
     let host = d.rows.last!
     let action = RelayChoice.recommendation(host.eventID)
@@ -379,18 +374,15 @@ extension Desk {
     d.reset()
     let rebuttal = RelayChoice.respond(a.eventID, [ids[1]])
     let review = try d.testRelay(rebuttal)
-    precondition(
-      review.lanes.count == 1 && review.lanes[0].payload.str("question").contains(a.text)
-        && review.lanes[0].member.id == ids[1])
+    precondition(review.lanes.map(\.member.id) == [ids[1]] && review.lanes[0].payload.str("question").contains(a.text))
     await d.dispatch(review)
     let b = d.rows.last!.eventID
     precondition(d.register.reports[b]?.forwarded == [a.eventID] && d.rows.last!.mask)
     let close = RelayChoice.respond(b, [ids[2]])
     await d.dispatch(try d.testRelay(close))
     let reopened = Desk(folder: root)
-    precondition(
-      reopened.register.reports.count == 5 && reopened.register.reports[reopened.rows.last!.eventID]?.forwarded == [b])
     let finalRow = reopened.rows.last!
+    precondition(reopened.register.reports.count == 5 && reopened.register.reports[finalRow.eventID]?.forwarded == [b])
     precondition(d.previous == [finalRow.eventID])
     d.remove(finalRow.str("parent"))
     precondition(
@@ -398,8 +390,7 @@ extension Desk {
     d.remove(finalRow.eventID)
     precondition(d.previous.isEmpty && Desk(folder: root).previous.isEmpty)
     let export = try d.testExport()
-    precondition(
-      !export.contains(key) && !export.contains(host.text) && !export.contains(a.text) && !export.contains(topic))
+    precondition(![key, host.text, a.text, topic].contains(where: export.contains))
     let expired = try d.testRelay(close)
     precondition((try? expired.consume(current: expired.draft, in: d.book, now: .distantFuture)) == nil)
     d.reset()
@@ -418,7 +409,7 @@ extension Desk {
     precondition(d.select(room, team: team) && (try? d.currentDraft(choice: close)) == nil)
     precondition(d.select(.first))
     var testBook = d.book
-    let parent = try testBook.add("測試", kind: "ask", local: true)
+    let parent = host.str("parent")
     var registry = d.register
     let sourceReceipt = registry.reports[host.eventID]!
     func synthetic(_ body: String) throws -> String {
@@ -427,9 +418,8 @@ extension Desk {
       registry.reports[id] = sourceReceipt
       return id
     }
-    let hidden = try synthetic("private.example.org/private")
+    let (hidden, repeated) = try (synthetic("private.example.org/private"), synthetic("請 @代碼審查員、@代碼審查員 檢查"))
     let oversized = try synthetic(String(repeating: "長", count: 1900))
-    let repeated = try synthetic("請 @代碼審查員、@代碼審查員 檢查")
     let invalid = try ["請 @代碼審查員、@陌生人 分工", "讓我自行派送給全員吧", "請 @前端設計師-extra 執行"].map(synthetic)
     try d.commit(testBook, roster: registry)
     precondition(d.proposed(repeated).map(\.id) == [ids[0]])
@@ -441,16 +431,37 @@ extension Desk {
     let deleted = try d.testRelay(rebuttal)
     d.remove(a.eventID)
     await d.dispatch(deleted)
-    precondition(
-      d.batch == nil && d.rows.allSatisfy { $0.eventID != a.eventID } && d.register.reports[b]?.forwarded == [a.eventID]
-    )
+    precondition(d.batch == nil && !d.rows.contains { $0.eventID == a.eventID })
+    precondition(d.register.reports[b]?.forwarded == [a.eventID])
+    // The first approved answer cited both an old history and that round's current decision.
+    // Reuse its ask and receipt for the bad-link and protected-answer controls.
+    let change = { d.changedDecision(for: host.eventID) }
+    precondition(change() == nil)
+    var revised = d.book
+    let latest = try revised.add("改週二", kind: "decision", old: [current])
+    d.register.reports[repeated]?.protected = true
+    try d.commit(revised)
+    let (stamp, file) = (d.ticket, root.appending(path: "parley.json"))
+    let before = try Data(contentsOf: file)
+    precondition(change()?.old.eventID == current && change()?.now.eventID == latest)
+    precondition([hidden, repeated, b].allSatisfy { d.changedDecision(for: $0) == nil })
+    precondition(d.ticket == stamp && d.input.isEmpty && d.batch == nil && !d.sending)
+    precondition((try? Data(contentsOf: file)) == before)
+    precondition(d.select(room) && change() == nil && d.select(.first))
+    let conflict = try revised.add("私案", kind: "decision", local: true)
+    try d.commit(revised)
+    precondition(change() == nil)
+    d.remove(conflict)
+    precondition(change() != nil)
+    d.remove(current)
+    precondition(change() == nil)
     var fresh = d.team
     fresh.members[0].engine = .openai
     try d.replaceTeam(fresh)
     precondition(d.proposed(host.eventID).isEmpty)
     d.remove(nil, confirmedWipe: true)
     precondition(Desk(folder: root).register.portraits?.isEmpty != false && d.register.reports.isEmpty)
-    print("N3: 47 checks: 144 renders, JPEG + PNG, handoff, rebuttal, private source, expiry and wipe.")
+    print("N3: 47 checks + decision change (room, private, conflict, delete, read-only); 144 renders and relay.")
   }
   @MainActor static func n4() throws {
     let key = UUID().uuidString
@@ -467,7 +478,6 @@ extension Desk {
     precondition(unique.count == 576)
     precondition(!AvatarSpec(shape: 2, palette: 0, eyes: 0, accessory: 4).valid)
     let seed = 2.73
-    var poses = Set<Data>()
     for k in 0..<100 {
       let (a, b) = (Glance.blink(Double(k), seed: seed), Glance.blink(Double(k + 1), seed: seed))
       precondition((3...5).contains(b - a))
@@ -476,13 +486,10 @@ extension Desk {
       let idle = Glance.at(a + 0.4, seed: seed, thinking: false)
       precondition(abs(idle.angle) <= 3 && abs(idle.lift) <= 2)
     }
-    for pose in [
-      Glance(), Glance.at(Glance.blink(0, seed: seed) + 0.06, seed: seed, thinking: false),
-      Glance.at(0.5, seed: seed, thinking: true),
-    ] {
-      poses.insert(try render(avatar, pose: pose))
-    }
-    precondition(poses.count == 3)
+    let blink = Glance.at(Glance.blink(0, seed: seed) + 0.06, seed: seed, thinking: false)
+    let poses = [Glance(), blink, Glance.at(0.5, seed: seed, thinking: true)]
+    let frames = try poses.map { try render(avatar, pose: $0) }
+    precondition(Set(frames).count == 3)
     print("N4: legacy avatar+picture, 576 distinct 48pt renders with round trips, 100 blink/tilt cycles, 3 poses.")
   }
   @MainActor static func r1Routes() throws {
@@ -586,9 +593,8 @@ extension Desk {
     ui.enter(d, .first, b)
     precondition(d.privateInput == "PRIVATE_ASK_B" && d.compartment?.posts.isEmpty == true)
     ui.visit(d, .first)
-    precondition(
-      d.input == "共享草稿" && !d.handoff.contains("PRIVATE") && !d.handoff.contains("MEMO") && d.handoff.contains("週一分批")
-        && !d.handoff.contains("保密"))
+    precondition(d.input == "共享草稿" && d.handoff.contains("週一分批"))
+    precondition(!["PRIVATE", "MEMO", "保密"].contains(where: d.handoff.contains))
     for seat in names.members.prefix(2) { d.address(seat) }
     let mixed = try d.testCard()
     precondition(mixed.lanes.count == 2)
@@ -670,8 +676,7 @@ extension Desk {
   @MainActor static func main() async throws {
     var n = Notebook()
     let old = try n.add("週五", kind: "decision")
-    let dissent = try n.add("太趕", kind: "dissent", refs: [old])
-    let changed = try n.add("週一", kind: "decision", old: [old])
+    let (dissent, changed) = try (n.add("太趕", kind: "dissent", refs: [old]), n.add("週一", kind: "decision", old: [old]))
     let hidden = try n.add("私有", kind: "note", local: true)
     let ask = try n.add("上一輪", kind: "ask")
     _ = try n.add("不該混入", kind: "answer", parent: ask)
@@ -700,11 +705,8 @@ extension Desk {
     precondition((try? cancelled.consume(current: proposal, in: n)) == nil)
     let implicit = try Batch(draft([]), in: n)
     precondition(implicit.lanes.map(\.member.id) == [ids[0]])
-    for invalid in [
-      draft(["unknown"]), draft(ids + ids), draft(ids, ref: hidden), draft(ids, text: "data:image/png,x"),
-    ] {
-      precondition((try? Batch(invalid, in: n)) == nil)
-    }
+    let bad = [draft(["unknown"]), draft(ids + ids), draft(ids, ref: hidden), draft(ids, text: "data:image/png,x")]
+    precondition(bad.allSatisfy { (try? Batch($0, in: n)) == nil })
     var changedTeam = team
     changedTeam.members[0].engine = .anthropic
     for change in [draft(ids, team: changedTeam), draft(ids, ref: changed), draft(ids, text: "改問題"), draft([])] {
