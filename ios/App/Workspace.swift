@@ -1122,7 +1122,9 @@ struct DirectLinks: View {
     }
   }
 }
-@MainActor private final class PocketEditor: ObservableObject {
+@MainActor final class PocketEditor: ObservableObject {
+  @Published var opened: String?
+  @Published var selected: String?
   @Published var copied = false
   @Published var removing: String?
   @Published var text = ""
@@ -1265,8 +1267,7 @@ struct DirectLine: View {
         Button("刪除", role: .destructive) {
           d.attempt {
             try d.changePocket(pocket.key) { p in
-              p.posts.removeAll { $0.id == id && !$0.fromRoom }
-              p.notes.removeAll { $0.source == id }
+              if p.posts.contains(where: { $0.id == id && !$0.fromRoom }) { p.forget(id) }
             }
           }
         }
@@ -1278,13 +1279,59 @@ struct PocketPanel: View {
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
   let seat: Member, key: String
-  @StateObject private var editor = PocketEditor()
+  @StateObject var editor = PocketEditor()
   @Environment(\.tones) var t
   func apply(_ operation: () throws -> Void) {
     do {
       try operation()
       editor.error = ""
     } catch { editor.error = error.localizedDescription }
+  }
+  func context(_ item: NoteTrace) -> String {
+    let provider = (item.mock && item.engine != .mock ? "模擬 · " : "") + item.engine.label
+    return (item.direct ? "1:1 專線" : "共用議室") + " · " + provider
+  }
+  @ViewBuilder func links(_ items: [NoteTrace]) -> some View {
+    ForEach(items) { item in
+      Button {
+        editor.selected = item.id
+      } label: {
+        HStack(alignment: .center, spacing: 10) {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(context(item)).foregroundStyle(t.ink).font(TypeScale.small)
+            Text(item.date.formatted(date: .numeric, time: .shortened) + " · " + item.id.prefix(6))
+          }
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.forward").accessibilityHidden(true)
+        }.frame(minHeight: 44).contentShape(Rectangle())
+      }.accessibilityHint("查看這次核對的提問和本席回覆")
+    }
+  }
+  @ViewBuilder func references(_ note: PrivateNote) -> some View {
+    let items = d.history(key, noteID: note.id)
+    if !items.isEmpty {
+      let label = Text("曾附於 \(items.count) 次核對")
+      VStack(alignment: .leading, spacing: 6) {
+        #if os(iOS) || PARLEY_MAC
+          DisclosureGroup(
+            isExpanded: Binding(
+              get: { editor.opened == note.id },
+              set: { editor.opened = $0 ? note.id : nil }
+            )
+          ) {
+            links(items)
+          } label: {
+            label.frame(minHeight: 44)
+          }.tint(t.quiet)
+        #else
+          HStack {
+            Image(systemName: editor.opened == note.id ? "chevron.down" : "chevron.forward")
+            label
+          }.frame(minHeight: 44)
+          if editor.opened == note.id { links(items) }
+        #endif
+      }.font(TypeScale.caption).foregroundStyle(t.quiet)
+    }
   }
   @ViewBuilder func card(_ note: PrivateNote, _ included: Bool) -> some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -1295,6 +1342,7 @@ struct PocketPanel: View {
         Text(included ? "下次核對" : "只留本機").font(TypeScale.caption).foregroundStyle(t.quiet)
       }
       Text(verbatim: note.text).font(TypeScale.body).lineSpacing(5)
+      references(note)
       HStack(spacing: 10) {
         if !note.kept {
           Button {
@@ -1312,6 +1360,35 @@ struct PocketPanel: View {
     }.padding(14).paper(t.card)
   }
   var body: some View {
+    if let opened = editor.opened, let selected = editor.selected,
+      let trace = d.history(key, noteID: opened).first(where: { $0.id == selected }),
+      let record = d.reviewed(key, noteID: opened, batch: selected)
+    {
+      VStack(spacing: 0) {
+        SheetTitle(name: "當次核對", caption: "回筆記") { editor.selected = nil }
+        Viewport {
+          VStack(alignment: .leading, spacing: 18) {
+            Text(context(trace)).font(TypeScale.key)
+            Text(trace.date.formatted(date: .abbreviated, time: .standard)).font(TypeScale.caption).foregroundStyle(
+              t.quiet)
+            readback("當時的提問", record.question)
+            readback("本席回覆", record.response ?? "本機沒有保留這次回覆。")
+            Text("當時已確認附上這則筆記，不代表模型已採納。").font(TypeScale.small).foregroundStyle(t.quiet)
+            Text(verbatim: "批次 " + trace.id).font(TypeScale.caption.monospaced()).foregroundStyle(t.quiet)
+          }.padding(18).frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }.background(t.canvas)
+    } else {
+      notes
+    }
+  }
+  func readback(_ title: String, _ value: String) -> some View {
+    VStack(alignment: .leading, spacing: 7) {
+      Text(title).font(TypeScale.caption).foregroundStyle(t.quiet)
+      Text(verbatim: value).font(TypeScale.body).lineSpacing(5)
+    }.padding(14).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
+  }
+  var notes: some View {
     VStack(spacing: 0) {
       SheetTitle(name: "私有口袋", caption: "完成") { ui.pocketOpen = false }
       Viewport {

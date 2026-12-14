@@ -1,4 +1,16 @@
-# Parley｜R2 兩個分身，核對同一份變更
+# Parley｜從一則筆記回看當次核對
+
+開啟 **1:1 專線 → 口袋**，找到「曾附於 N 次核對」。展開後，從新到舊列出核對時間、專線或共用議室、當時引擎及批次短碼。按其中一筆，只讀當時的提問與本席回覆；不會重送。次數指本人確認附上，不代表模型已收件或採納。
+
+| 操作 | Mac | iPhone |
+|---|---|---|
+| 專線筆記 | [淺](previews/native/mac-backlinks-light.png)／[深](previews/native/mac-backlinks-dark.png) | [淺](previews/native/phone-backlinks-light.png)／[深](previews/native/phone-backlinks-dark.png) |
+| 展開兩次核對 | [淺](previews/native/mac-history-light.png)／[深](previews/native/mac-history-dark.png) | [淺](previews/native/phone-history-light.png)／[深](previews/native/phone-history-dark.png) |
+| 回看其中一批 | [淺](previews/native/mac-readback-light.png)／[深](previews/native/mac-readback-dark.png) | [淺](previews/native/phone-readback-light.png)／[深](previews/native/phone-readback-dark.png) |
+
+`bash tools/render_previews/render.sh --reflect` 使用兩次本機模擬核准及共用 SwiftUI 內容，展開箭頭、表單與系統外框是靜態對照。只計有逐筆證據且提問仍在的核對，不回推舊資料。取消、只看預覽、折疊、取消勾選或重放都不新增。刪筆記或提問會移除對應連結；只有回覆已刪除時仍可看提問。
+
+## R2 兩個分身，核對同一份變更
 
 **無帳號試跑**：專案根目錄 `bash scripts/check_mac.sh` 建置未簽署 Mac App，從封裝內取出 helper 走 App 的 Desk → Rust 核准 → 假 Claude A/B，並驗證同一個 helper 拒絕 AGY；另以不打包的測試 helper 驗證 A/B 與假 AGY 三路並行。它只使用一次性的合成 Git 專案，不開 App 視窗。輸出 R2 PASS 表示各路同時在等彼此、都有同一摘錄和拍板、每路只拿到本席筆記。**不是實際登入、額度、上傳或真人使用介面測試。**
 

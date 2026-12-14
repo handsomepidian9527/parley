@@ -1,6 +1,6 @@
 # Parley v0.1
 
-**[R2 新圖 22 張與歷史 175 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+**[私有筆記核對紀錄 12 張與歷史 197 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
 
 這是原生 iPhone、iPad 與 macOS 共用 SwiftUI 的離線優先議室工作台。角色可以回覆，只有你能決定哪些人看到哪些原句。已實作的主持人只提議，不執行後續派工。這不是第三方帳號匯入、個人 Dot 連接或雲端同步。
 

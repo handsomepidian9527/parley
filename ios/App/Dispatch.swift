@@ -329,6 +329,20 @@ extension Desk {
         if registry.latest == nil { registry.latest = [:] }
         registry.latest?[book.room.roomKey] = ask
       }
+      // Index exactly what all lanes just approved. The question and index commit atomically.
+      let confirmed = Date()
+      for lane in routes where !lane.pocket.notes.isEmpty {
+        var p = try registry.pocket(consent.draft.ticket.room, lane.member.id)
+        let engine = lane.member.engine
+        let trace = NoteTrace(
+          id: consent.id, request: lane.id, ask: ask, date: confirmed, engine: engine,
+          direct: consent.draft.direct != nil,
+          mock: engine == .mock || (engine.gateway && consent.draft.access?.live == false),
+          noteIDs: lane.pocket.notes.map(\.id))
+        if p.traces == nil { p.traces = [] }
+        p.traces?.append(trace)
+        registry.store(p)
+      }
       registry.teams[book.room.roomKey] = team
       try commit(n, roster: registry)
       if line != nil {

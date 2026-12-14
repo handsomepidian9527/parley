@@ -1,5 +1,11 @@
 驗證結果只寫實際執行過的結果；程式已寫但未實測的項目一律標明未驗證
 
+## [2026-12-14] 口袋｜從私有筆記反查核對紀錄
+
+- 由 `4051a5a` 續作。只有全批核准後才以本機口袋索引記錄當路未折疊的筆記 ID，和提問一起保存。索引只保留批次／請求／提問／筆記識別碼、時間、當時引擎與專線／模擬狀態，沒有正文副本。查閱時重新限定當前專線，從留存原句及逐路回條還原。未替舊資料補造歷史。[12 張合成案例圖](docs/MORNING_REVIEW.md) 與既有索引 209/209 已核對。
+- 驗收路徑相對於 `.build/reflect-worktree/`。`.build/logs/full-g1G5Nx` 通過 Rust 14、Python 5、授權 46/46、完整 Swift 回歸與封裝 helper 離線測試。新增 ReflectFlow 測取消、未勾、重播、同名新席、改綁、跨案、重啟、刪除、清空；`.build/trace-scope.c4ac2G/result.log` 另驗雙席共享核對、超量不附、獨立回看、公開檢視／回條／交接無新增索引、刪除後重開。非 UI 4000/4000（含工作樹指標），UI 6597/6800，未改預算。
+- 原 iOS 工程副本 `.build/direct.3sBy6k/build.log`、隔離 iOS `.build/logs/simulator-20261214T081555-66139.log` 和 Mac `.build/mac-target.3Ny09z/build.log` 均建置成功，編譯警告／錯誤 0/0，服務層另外有 CoreSimulator 等診斷。原工程、簽署設定、雙切片及三份隱私清單已核。圖取自 `.build/logs/reflect-render.0SnPFi` 對應的 SwiftUI 靜態渲染；未測真機、GUI、帳戶或模型。未做外部交接。
+
 ## [2026-12-14] 功能 R2｜Mac 分身、Git 摘錄和個人閘道
 
 - 從 `794588b`（`parley-func-r1`）分開實作 Mac 與個人閘道，再於隔離工作樹 `.build/r2-mac-worktree/` 合併驗收。下列記錄路徑相對於該工作樹。新入口和 [22 張明暗圖](docs/MORNING_REVIEW.md) 由 `.build/logs/r2-render.74J0tZ` 產生，既有 175 張保留，索引 197/197。SwiftUI 靜態內容不代替原生視窗、VoiceOver、選檔、鍵盤、實機或帳戶實測。

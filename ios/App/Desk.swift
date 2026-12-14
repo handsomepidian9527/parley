@@ -90,8 +90,40 @@ final class Walkthrough: ObservableObject, Identifiable {
   func reviseNote(_ key: String, id: String, keep: Bool) throws {
     try changePocket(key) { p in
       guard let index = p.notes.firstIndex(where: { $0.id == id }) else { throw Trouble(code: "hidden") }
-      if keep { p.notes[index].kept = true } else { p.notes.remove(at: index) }
+      if keep {
+        p.notes[index].kept = true
+      } else {
+        p.notes.remove(at: index)
+        p.trimTraces()
+      }
     }
+  }
+  func history(_ key: String, noteID: String) -> [NoteTrace] {
+    guard let p = compartment, p.key == key, p.archiveName == nil,
+      p.notes.contains(where: { $0.id == noteID }), let items = p.traces
+    else { return [] }
+    return items.reversed().filter { $0.noteIDs.contains(noteID) }
+  }
+  func reviewed(_ key: String, noteID: String, batch: String) -> (question: String, response: String?)? {
+    guard let p = compartment, let item = history(key, noteID: noteID).first(where: { $0.id == batch })
+    else { return nil }
+    func belongs(_ r: Receipt?) -> Bool {
+      guard let r else { return false }
+      return r.member.id == p.member && r.member.engine == item.engine && r.batch == batch && r.request == item.request
+    }
+    let answer = p.posts.first { $0.fromRoom != item.direct && belongs($0.receipt) }?.text
+    if item.direct {
+      guard let q = p.posts.first(where: { !$0.fromRoom && $0.id == item.ask && $0.receipt == nil }) else { return nil }
+      return (q.text, answer)
+    }
+    guard register.mentions[item.ask] != nil,
+      let q = rows.first(where: { $0.eventID == item.ask && $0.str("kind") == "ask" })
+    else { return nil }
+    let open = rows.first { row in
+      guard row.str("parent") == item.ask, let r = register.reports[row.eventID] else { return false }
+      return r.protected == false && belongs(r)
+    }
+    return (q.text, answer ?? open?.text)
   }
   var sharedBrain: [Object] {
     rows.filter { !$0.mask && ["current", "conflict", "dissent"].contains($0.status) && !privateLink($0.text) }

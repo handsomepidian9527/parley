@@ -136,7 +136,26 @@ struct PrivatePost: Codable, Identifiable {
   var receipt: Receipt?
   var fromRoom = false
 }
+// A local index of committed approvals, never requests, answers or account paths.
+struct NoteTrace: Codable, Identifiable {
+  let id: String, request: String, ask: String
+  let date: Date, engine: Engine, direct: Bool, mock: Bool
+  var noteIDs: [String]
+}
 struct Pocket: Codable {
+  var traces: [NoteTrace]?
+  mutating func trimTraces(removing ask: String? = nil) {
+    guard var items = traces else { return }
+    let ids = Set(notes.map(\.id))
+    for i in items.indices { items[i].noteIDs.removeAll { !ids.contains($0) } }
+    items.removeAll { $0.noteIDs.isEmpty || $0.ask == ask }
+    traces = items.isEmpty ? nil : items
+  }
+  mutating func forget(_ id: String) {
+    posts.removeAll { $0.id == id }
+    notes.removeAll { $0.source == id }
+    trimTraces(removing: id)
+  }
   let room: String, member: String
   var notes = [PrivateNote]()
   var posts = [PrivatePost]()
@@ -204,8 +223,7 @@ struct Register: Codable {
   }
   mutating func forget(_ id: String) {
     for key in pockets?.keys.map({ $0 }) ?? [] {
-      pockets?[key]?.notes.removeAll { $0.source == id }
-      pockets?[key]?.posts.removeAll { $0.id == id }
+      pockets?[key]?.forget(id)
     }
   }
   var latest: [String: String]?

@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines","--tools"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--native","--lines","--tools","--reflect"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -529,7 +529,7 @@ struct Plate:View {
       t.canvas
       if wide && sheet {
         NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))
-        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:680,height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
+        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:(["backlinks","history","readback"].contains(name) ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
       .environment(\.locale,Locale(identifier:"zh_Hant_TW"))
@@ -580,7 +580,8 @@ struct Plate:View {
     for wide in [true,false]{for scheme in [ColorScheme.light,.dark]{try plate(BatchPane(d:d,batch:offline),"gateway",wide,scheme,true)}}
     return
   }
-  if CommandLine.arguments.contains("--lines"){
+  let reflect=CommandLine.arguments.contains("--reflect")
+  if reflect || CommandLine.arguments.contains("--lines"){
     let space=Room(project:"studio",title:"課間專題",id:"private",name:"校園導航")
     var a=team.members[0],b=team.members[1]
     a.name="模擬.演算法分析";a.duty="比較步行距離與轉彎次數。"
@@ -600,6 +601,29 @@ struct Plate:View {
     guard let line=d.batch else{throw Trouble(code:"no_line")}
     await d.dispatch(line)
     guard let visible=d.compartment,visible.posts.count==2 else{throw Trouble(code:"no_private_reply")}
+    if reflect {
+      ui.visit(d,space)
+      d.input="兩條路要怎麼比較？"
+      d.address(nil); d.submit()
+      guard let pair=d.batch else{throw Trouble(code:"no_pair")}
+      await d.dispatch(pair)
+      ui.enter(d,space,a.id)
+      guard let note=visible.notes.first else{throw Trouble(code:"no_note")}
+      for draft in d.compartment!.notes where !draft.kept {try d.reviseNote(visible.key,id:draft.id,keep:false)}
+      let links=d.history(visible.key,noteID:note.id)
+      guard links.map({$0.id})==[pair.id,line.id], d.reviewed(visible.key,noteID:note.id,batch:pair.id)?.response != nil else{throw Trouble(code:"no_trace")}
+      for wide in [false,true] {
+        for scheme in [ColorScheme.light,.dark] {
+          for name in ["backlinks","history","readback"]{
+            let editor=PocketEditor()
+            editor.opened=name=="backlinks" ? nil:note.id; editor.selected=name=="readback" ? pair.id:nil
+            let panel=PocketPanel(d:d,ui:ui,seat:a,key:visible.key,editor:editor)
+            try plate(panel,name,wide,scheme,true)
+          }
+        }
+      }
+      return
+    }
     for wide in [false,true] {
       for scheme in [ColorScheme.light,.dark] {
         try plate(NativePlate(d:d,ui:ui,wide:wide),"direct",wide,scheme)
