@@ -57,7 +57,7 @@ struct RoomIndex: View {
               Spacer()
               Image(systemName: "arrow.up.right").foregroundStyle(t.action).accessibilityHidden(true)
             }
-            Text(previous.events.isEmpty ? "輸入 @ 喚醒成員，或記下第一個決定" : previous.summary)
+            Text(previous.events.isEmpty ? "輸入 @ 點名席位，或記下第一個決定" : previous.summary)
               .font(TypeScale.body).lineLimit(2)
             if !previous.dissent.isEmpty {
               let note = previous.dissentCue.map { " · " + $0 } ?? ""
@@ -99,12 +99,12 @@ struct RoomIndex: View {
           }.paper(t.card)
         }
       }
-      if matched.isEmpty { Blank(symbol: "magnifyingglass", title: "找不到相符的房間", detail: "試試專案名稱或決定中的關鍵字。") }
+      if matched.isEmpty { Blank(symbol: "magnifyingglass", title: "找不到相符的議室", detail: "試試專案名稱或決定中的關鍵字。") }
       if d.rooms.count == 1 && ui.search.isEmpty {
         Button {
           ui.startRoom(d)
         } label: {
-          Label("新建群聊", systemImage: "plus.circle").rowHit().foregroundStyle(t.action)
+          Label("開新議室", systemImage: "plus.circle").rowHit().foregroundStyle(t.action)
         }.buttonStyle(.plain)
       }
     }.padding(16)
@@ -152,7 +152,7 @@ struct Decisions: View {
                       Image(systemName: "chevron.right").font(TypeScale.caption).foregroundStyle(t.quiet)
                         .accessibilityHidden(true)
                     }.padding(15)
-                  }.buttonStyle(.plain).accessibilityHint("進入房間，定位這句原文")
+                  }.buttonStyle(.plain).accessibilityHint("進入議室，定位這句原文")
                 }
               }
             }.paper(t.card)
@@ -160,8 +160,8 @@ struct Decisions: View {
         }
       }
       if !all.contains(where: { !$0.heads.isEmpty || !$0.dissent.isEmpty }) {
-        Blank(symbol: "checkmark.seal", title: "還沒有要裁決的事", detail: "到房間寫下第一項決定，異議也會一起保留。")
-        MainAction("回到房間") { ui.tab = 0 }
+        Blank(symbol: "checkmark.seal", title: "還沒有要裁決的事", detail: "到議室寫下第一項決定，異議也會一起保留。")
+        MainAction("回到議室") { ui.tab = 0 }
       }
     }.padding(16)
   }
@@ -174,7 +174,7 @@ struct InboxLead: View {
     HStack {
       VStack(alignment: .leading, spacing: 5) {
         Text("待核對 · \(d.inbox.count)").font(TypeScale.key)
-        Text("選好房間再收錄，只留本機。").font(TypeScale.caption).foregroundStyle(t.quiet)
+        Text("選好議室再收錄，只留本機。").font(TypeScale.caption).foregroundStyle(t.quiet)
       }
       Spacer()
       let ticket = d.ticket
@@ -226,13 +226,13 @@ struct Envelope: View {
         ForEach(d.rooms, id: \.roomKey) { r in Button(r.label) { ui.targets[item.id] = r } }
       } label: {
         choice(room)
-      }.accessibilityLabel("選擇房間，目前為\(room?.label ?? "尚未指定")")
+      }.accessibilityLabel("選擇議室，目前為\(room?.label ?? "尚未指定")")
     #else
       choice(room)
     #endif
   }
   func choice(_ room: Room?) -> some View {
-    Label(room?.label ?? "選擇房間", systemImage: "chevron.up.chevron.down")
+    Label(room?.label ?? "選擇議室", systemImage: "chevron.up.chevron.down")
       .font(TypeScale.caption.bold()).foregroundStyle(t.action).frame(minHeight: 44)
   }
   func save(_ room: Room?) -> some View {
@@ -245,7 +245,7 @@ struct Envelope: View {
       Text("收錄").font(TypeScale.small.bold()).padding(.horizontal, 16).frame(minHeight: 44)
         .foregroundStyle(room == nil ? t.quiet : t.onAction).paper(room == nil ? t.wash : t.action, 14)
     }.buttonStyle(.plain).disabled(room == nil || item.body == nil || d.sending)
-      .accessibilityLabel("只在本機收錄至\(room?.label ?? "尚未指定的房間")")
+      .accessibilityLabel("只在本機收錄至\(room?.label ?? "尚未指定的議室")")
   }
 }
 #if os(iOS) || PARLEY_MAC

@@ -52,7 +52,7 @@ struct ReviewContent: View {
         if p.query["helper"] != nil {
           Text(verbatim: p.rows.first.map { "指定原句：「\($0.text)」" } ?? "不附原句。助手沒有連線，不會產生回答。")
         } else {
-          Label("不用連線也能查看房間裡的原句，不會產生新回答。", systemImage: "text.quote").font(TypeScale.small)
+          Label("不用連線也能查看議室裡的原句，不會產生新回答。", systemImage: "text.quote").font(TypeScale.small)
         }
         Text("需要模型時，到「設定」→「個人閘道與限時憑證」，設定好再重新預覽。")
           .font(TypeScale.caption).foregroundStyle(t.quiet)
@@ -68,7 +68,7 @@ struct ReviewContent: View {
           .font(TypeScale.caption.bold()).foregroundStyle(t.action)
         Text(speaker(p.destination)).font(TypeScale.title)
         if p.local {
-          Text("這些是房間裡的既有紀錄，沒有請模型產生新回答。")
+          Text("這些是議室裡的既有紀錄，沒有請模型產生新回答。")
             .font(TypeScale.small).foregroundStyle(t.quiet)
         }
         if p.network {
@@ -173,13 +173,13 @@ struct PlanNotes: View {
       Label("方案草案 · 目前沒有販售", systemImage: "info.circle").font(TypeScale.small.bold()).foregroundStyle(t.action)
       VStack(alignment: .leading, spacing: 10) {
         Text("標準版 · 免費").font(TypeScale.key).accessibilityAddTraits(.isHeader)
-        Text("本機收錄、個別助手角色、搜尋、回看原句與異議、匯出和刪除。")
+        Text("本機收錄、自訂席位、搜尋、回看原句與異議、匯出和刪除。")
         Text("閱讀字級、隱私保護與送出前核對，兩種方案都保留。").font(TypeScale.small).foregroundStyle(t.quiet)
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
       VStack(alignment: .leading, spacing: 10) {
         Text("Pro · 規劃中").font(TypeScale.key).accessibilityAddTraits(.isHeader)
         Text("考慮一次買斷 NT$290，尚未定價。").font(TypeScale.small.bold()).foregroundStyle(t.action)
-        Text("構想是把多間房的決定整理成簡報，對照不同輪次的意見，並重用多輪審查流程。這些功能尚未提供。")
+        Text("構想是把多間議室的決定整理成簡報，對照不同輪次的意見，並重用多輪審查流程。這些功能尚未提供。")
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
       Text("模型費用另計").font(TypeScale.body.bold()).accessibilityAddTraits(.isHeader)
       Text("兩種方案都不含模型用量。連接個人閘道後，服務商可能另行收費。預覽的估算與預留額不是帳單上限。")
@@ -248,9 +248,9 @@ struct SettingsIndex: View {
         SectionLabel(name: "連線")
         route("個人閘道與限時憑證", "network") { Credentials() }.paper(t.card)
         #if PARLEY_MAC
-          if let desk { route("本機引擎與隔離設定檔", "terminal") { ProfileEditor(d: desk) }.paper(t.card) }
+          if let desk { route("本機工具與隔離設定檔", "terminal") { ProfileEditor(d: desk) }.paper(t.card) }
         #elseif os(macOS)
-          if desktopPreview { PolicyRow(title: "本機引擎與隔離設定檔", symbol: "terminal").paper(t.card) }
+          if desktopPreview { PolicyRow(title: "本機工具與隔離設定檔", symbol: "terminal").paper(t.card) }
         #endif
         Text("本機整理不需連線。每次換模型都要先預覽。").font(TypeScale.caption).foregroundStyle(t.quiet).padding(.horizontal, 4)
       }
@@ -371,7 +371,7 @@ struct SettingsIndex: View {
               if d.message == nil { dismiss() }
             }
           } message: {
-            Text("清除房間、正文、收件與裝置端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
+            Text("清除議室、正文、收件與裝置端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
           }
           .alert("清除未完成", isPresented: present($d.message), presenting: d.message) { _ in
             Button("好") {}

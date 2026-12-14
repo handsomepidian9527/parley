@@ -224,7 +224,7 @@ final class Walkthrough: ObservableObject, Identifiable {
   }
   func select(_ room: Room, team: Team? = nil) -> Bool {
     guard !sending else {
-      message = "正在等待回覆，完成後可切換房間。"
+      message = "正在等待回覆，完成後可切換議室。"
       return false
     }
     do {
@@ -316,6 +316,20 @@ final class Walkthrough: ObservableObject, Identifiable {
       }
       var n = book
       let bookmark = kind == "bookmark" || privateLink(input)
+      if kind == "decision", !replyIDs.isEmpty {
+        guard !bookmark,
+          replyIDs.allSatisfy({ id in
+            rows.contains {
+              $0.eventID == id && $0.status != "foreign" && (!$0.mask || local)
+            }
+          }),
+          old.allSatisfy({ id in
+            rows.contains {
+              $0.eventID == id && $0.status == "current" && $0.mask == local
+            }
+          })
+        else { throw Trouble(code: "hidden") }
+      }
       let id = try n.add(
         input, kind: bookmark ? "bookmark" : kind, source: bookmark ? "link" : "owner",
         refs: replyIDs, old: kind == "decision" && !bookmark ? old : [], local: local)
@@ -427,7 +441,7 @@ final class Walkthrough: ObservableObject, Identifiable {
   ) {
     attempt {
       var q = book.query
-      q["question"] = question ?? (destination == "export" ? "匯出這個房間" : input)
+      q["question"] = question ?? (destination == "export" ? "匯出這個議室" : input)
       guard !q.str("question").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
         throw Trouble(code: "empty")
       }

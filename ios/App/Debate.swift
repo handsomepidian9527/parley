@@ -92,8 +92,10 @@ struct Quotation: View {
       HStack(spacing: 10) {
         Capsule().fill(t.action).frame(width: 3).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
-          Text(title == "取代" ? "取代先前決定" : "\(title) \(target?.author ?? "")").font(TypeScale.caption.bold())
-            .foregroundStyle(t.action)
+          Text(title == "取代" ? "取代先前決定" : title == "反對" ? "反對這句" : "\(title) \(target?.author ?? "")").font(
+            TypeScale.caption.bold()
+          )
+          .foregroundStyle(t.action)
           Text(verbatim: target?.text ?? "這句已刪除或尚未匯入").lineLimit(2).font(TypeScale.small).foregroundStyle(t.ink)
         }
         Spacer(minLength: 0)
@@ -155,7 +157,7 @@ struct Entry: View {
     {
       return "挑戰"
     }
-    return row.helper ? "本房角色" : labels[row.status] ?? "紀錄"
+    return row.helper ? "本議室角色" : labels[row.status] ?? "紀錄"
   }
   @ViewBuilder var more: some View {
     if !row.mask && !privateLink(row.text) { Button("引用這句提問") { ui.reply(d, row, "note") } }
@@ -290,7 +292,7 @@ struct EmptyRoom: View {
         Label("試看三句範例", systemImage: "play.circle").font(TypeScale.body.bold())
           .foregroundStyle(t.action).frame(minHeight: 44).contentShape(Rectangle())
       }.buttonStyle(.plain).disabled(d.loading || d.sending)
-      Text("範例只在本機顯示，不會加入房間。").font(TypeScale.caption).foregroundStyle(t.quiet)
+      Text("範例只在本機顯示，不會加入議室。").font(TypeScale.caption).foregroundStyle(t.quiet)
         .multilineTextAlignment(.center)
     }.padding(.horizontal, 16)
   }
@@ -304,7 +306,7 @@ struct DemoTimeline: View {
   let reveal: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Label("只在本機試看，不會加入房間", systemImage: "lock").font(TypeScale.caption).foregroundStyle(t.quiet)
+      Label("只在本機試看，不會加入議室", systemImage: "lock").font(TypeScale.caption).foregroundStyle(t.quiet)
       Text("B 當時反對的是哪一天？").font(TypeScale.key).accessibilityAddTraits(.isHeader)
       ForEach(example.rows.reversed(), id: \.eventID) { row in
         let source = row.eventID == example.original

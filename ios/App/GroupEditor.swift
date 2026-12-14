@@ -4,7 +4,6 @@ import SwiftUI
   @Published var name = ""
   @Published var project = ""
   @Published var title = ""
-  @Published var tab = 0
   @Published var team = Team()
   @Published var filter = ""
   @Published var error = ""
@@ -30,7 +29,6 @@ struct GroupEditor: View {
   @ObservedObject var ui: HomeState
   @StateObject var form = SetupForm()
   @Environment(\.tones) var t
-  var titles: [String] { ["角色 Roles", "原生 Harness", "已有會話"] }
   var projects: [Room] {
     var seen = Set<String>()
     return d.rooms.filter { seen.insert($0.project).inserted }
@@ -74,131 +72,162 @@ struct GroupEditor: View {
       ui.creation = false
     } catch { form.error = error.localizedDescription }
   }
+
   var body: some View {
-    GeometryReader { geo in
-      let wide = geo.size.width >= 720
+    #if os(iOS) || PARLEY_MAC
+      NavigationStack {
+        Form { sections }.formStyle(.grouped)
+          .navigationTitle(ui.editing ? "管理席位" : "開新議室").inlineBar()
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { ui.creation = false } }
+            ToolbarItem(placement: .confirmationAction) {
+              Button(ui.editing ? "儲存" : "開啟", action: save).disabled(!form.canSave(editing: ui.editing) || d.sending)
+            }
+          }
+      }.onAppear(perform: start)
+    #else
       VStack(spacing: 0) {
-        SheetTitle(name: ui.editing ? "添加與管理成員" : "新建群聊", caption: "取消") { ui.creation = false }
-        Viewport {
-          VStack(alignment: .leading, spacing: 14) {
-            if !ui.editing {
-              let layout = wide ? AnyLayout(HStackLayout(spacing: 18)) : AnyLayout(VStackLayout(spacing: 8))
-              layout {
-                VStack(alignment: .leading, spacing: 4) {
-                  Text("群名稱（可選）").font(TypeScale.caption.bold())
-                  #if os(iOS) || PARLEY_MAC
-                    TextField("留空依成員命名", text: $form.name).textFieldStyle(.plain).padding(10).paper(t.card, 10)
-                  #else
-                    Text(form.name.isEmpty ? "留空依成員命名" : form.name).rowHit().padding(.horizontal, 10).paper(t.card, 10)
-                  #endif
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                  Text("預設專案／工作區").font(TypeScale.caption.bold())
-                  #if os(iOS) || PARLEY_MAC
-                    Menu {
-                      ForEach(projects, id: \.project) { room in
-                        Button(room.title) {
-                          form.title = room.title
-                          form.project = room.project
-                        }
-                      }
-                      Button("新增工作區") {
-                        form.project = ""
-                        form.title = ""
-                      }
-                    } label: {
-                      projectLabel
-                    }
-                    if form.project.isEmpty { TextField("新工作區名稱", text: $form.title).textFieldStyle(.roundedBorder) }
-                  #else
-                    projectLabel
-                  #endif
-                }
-              }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-              #if os(iOS) || PARLEY_MAC
-                Toggle(
-                  "領隊模式",
-                  isOn: Binding(
-                    get: { form.team.leader != nil }, set: { form.team.leader = $0 ? form.team.members.first?.id : nil }
-                  )
-                )
-                .toggleStyle(.switch).disabled(form.team.members.isEmpty)
-              #else
-                HStack {
-                  Text("領隊模式")
-                  Spacer()
-                  Image(systemName: form.team.leader == nil ? "switch.2" : "crown.fill").foregroundStyle(t.verdict)
-                }
-              #endif
-              Text("只有領隊能提議分工，其餘成員向領隊匯報。不指定對象時預設喚醒領隊；派送前仍由你核對。").font(TypeScale.caption).foregroundStyle(t.quiet)
-            }.padding(13).paper(t.wash, 13)
-            if ui.editing
-              && d.rows.contains(where: { row in row.helper && !d.team.members.contains { $0.id == row.eventID } })
-            {
-              Text("有未列入的舊助手。用房內篩選搜尋「Parley 助手」可查看原本的本機紀錄。")
-                .font(TypeScale.caption).foregroundStyle(t.quiet)
-            }
-            if wide {
-              HStack(alignment: .top, spacing: 20) {
-                library.frame(width: geo.size.width * 0.43)
-                Divider()
-                selected
-              }
-            } else {
-              selected
-              library
-            }
-          }.padding(.horizontal, 17).padding(.vertical, 8)
-        }
-        if !form.error.isEmpty { Text(form.error).foregroundStyle(t.concern).font(TypeScale.caption) }
-        let ok = form.canSave(editing: ui.editing)
-        if !ok && !form.team.members.isEmpty { Text("名稱請勿重複或含網址，任務須填寫。每群最多 10 位。").font(TypeScale.caption) }
-        MainAction(ui.editing ? "儲存變更" : "創建群聊", disabled: !ok || d.sending, action: save).padding(16)
-      }
-    }.onAppear(perform: start)
-  }
-  var projectLabel: some View {
-    HStack {
-      Text(verbatim: form.title.isEmpty ? "新增工作區" : form.title)
-      Spacer()
-      Image(systemName: "chevron.down")
-    }.rowHit().padding(.horizontal, 10).paper(t.card, 10)
-  }
-  var library: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      #if os(iOS) || PARLEY_MAC
-        Picker("來源", selection: $form.tab) { ForEach(titles.indices, id: \.self) { i in Text(titles[i]).tag(i) } }
-          .pickerStyle(.segmented).labelsHidden()
-        TextField("搜尋成員與職責", text: $form.filter).textFieldStyle(.roundedBorder)
-      #else
         HStack {
-          ForEach(titles, id: \.self) { item in
-            Text(item).font(TypeScale.caption.bold()).foregroundStyle(item == titles[0] ? t.action : t.quiet)
+          Text("取消").foregroundStyle(t.action)
+          Spacer()
+          Text(ui.editing ? "管理席位" : "開新議室").bold()
+          Spacer()
+          Text(ui.editing ? "儲存" : "開啟").foregroundStyle(t.action).bold()
+        }.padding(18)
+        Viewport { VStack(spacing: 20) { sections }.padding(18) }
+      }
+    #endif
+  }
+  @ViewBuilder func segment<Content: View>(_ name: String, @ViewBuilder rows: () -> Content) -> some View {
+    #if os(iOS) || PARLEY_MAC
+      Section(name) { rows() }
+    #else
+      VStack(alignment: .leading, spacing: 8) {
+        SectionLabel(name: name)
+        VStack(alignment: .leading, spacing: 10) { rows() }.padding(13).paper(t.card, 13)
+      }
+    #endif
+  }
+  @ViewBuilder var sections: some View {
+    if !ui.editing {
+      segment("議室與主題") {
+        #if os(iOS) || PARLEY_MAC
+          TextField("議室名稱（留空依席位命名）", text: $form.name)
+          Picker("歸屬專案", selection: $form.project) {
+            ForEach(projects, id: \.project) { room in Text(room.title).tag(room.project) }
+            Text("新增工作區").tag("")
+          }.onChange(of: form.project) { _, value in form.title = projects.first { $0.project == value }?.title ?? "" }
+          if form.project.isEmpty { TextField("本機工作區名稱", text: $form.title) }
+        #else
+          LabeledContent("議室名稱", value: form.name)
+          Divider()
+          LabeledContent("歸屬專案", value: form.title + "  ⌄")
+        #endif
+      }
+    }
+    segment("入席角色 · \(form.team.members.count) 席") {
+      ForEach($form.team.members) { $m in
+        VStack(alignment: .leading, spacing: 10) {
+          HStack {
+            Button {
+              form.edit = form.edit == m.id ? nil : m.id
+            } label: {
+              HStack(spacing: 11) {
+                Face(member: m, size: 38)
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(m.name.isEmpty ? "自訂席位" : m.name).font(TypeScale.small.bold())
+                  Text(m.duty.isEmpty ? "寫下一句任務" : m.duty).font(TypeScale.caption).foregroundStyle(t.quiet).lineLimit(2)
+                }.rowHit()
+                Text(m.engine.label).font(TypeScale.caption).foregroundStyle(t.action)
+              }
+            }.buttonStyle(.plain).accessibilityHint("展開編輯")
+            Button {
+              let id = m.id
+              if form.team.leader == id { form.team.leader = nil }
+              form.team.members.removeAll { $0.id == id }
+            } label: {
+              Image(systemName: "checkmark.circle.fill").foregroundStyle(t.verdict).iconHit("移除" + m.name)
+            }.buttonStyle(.plain)
+          }
+          if form.edit == m.id {
+            Label("選擇肖像", systemImage: "person.crop.square").font(TypeScale.caption.bold())
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)]) {
+              ForEach(Face.names.indices, id: \.self) { i in
+                Button {
+                  m.mark = i
+                } label: {
+                  Face(member: Member(name: "", duty: "", mark: i), size: 34).iconHit(Face.names[i])
+                    .background(m.mark == i ? t.wash : .clear, in: RoundedRectangle(cornerRadius: 12))
+                    .overlay { if m.mark == i { RoundedRectangle(cornerRadius: 12).stroke(t.action, lineWidth: 2) } }
+                }.buttonStyle(.plain).accessibilityLabel(Face.names[i]).accessibilityAddTraits(
+                  m.mark == i ? .isSelected : [])
+              }
+            }
+            #if os(iOS) || PARLEY_MAC
+              TextField("角色名（最多 24 字）", text: $m.name)
+              TextField("任務（最多 300 字）", text: $m.duty, axis: .vertical).lineLimit(1...5)
+              Picker("引擎", selection: $m.engine) {
+                ForEach(engines.filter { $0 != .codex }, id: \.self) { e in Text(e.label).tag(e) }
+              }
+            #else
+              LabeledContent("引擎", value: m.engine.label)
+            #endif
           }
         }
-        Label("搜尋成員與職責", systemImage: "magnifyingglass").font(TypeScale.caption).foregroundStyle(t.quiet).rowHit()
-      #endif
-      if form.tab == 0 {
-        ForEach(form.roles) { option($0) }
-        Button {
-          form.add(Member(name: "", duty: "", mark: 5))
-        } label: {
-          Label("自訂角色", systemImage: "plus").rowHit()
-        }.buttonStyle(.plain).disabled(form.team.members.count >= 10)
-      } else if form.tab == 1 {
-        Text("只使用你在設定中指定的引擎。不會自動切換或登入。").font(TypeScale.caption)
-        ForEach(engines, id: \.self) { engine in
-          option(Member(name: engine.label, duty: "獨立核對本次問題與原句。", engine: engine, mark: 5))
-        }
-      } else {
-        Text("從裝置內的會話選取角色，不帶原群組的訊息或記憶。").font(TypeScale.caption)
-        ForEach(d.rooms, id: \.roomKey) { room in
-          SectionLabel(name: room.label)
-          ForEach(d.roster(room).members) { option($0) }
-        }
+        Divider()
       }
+      #if os(iOS) || PARLEY_MAC
+        DisclosureGroup("從範本加入") {
+          TextField("搜尋角色與任務", text: $form.filter)
+          ForEach(form.roles) { option($0) }
+          #if PARLEY_MAC
+            DisclosureGroup("本機工具") {
+              ForEach(engines.filter { $0.cli || $0 == .codex }, id: \.self) { e in
+                option(Member(name: e.label, duty: "獨立核對本次提問與原句。", engine: e, mark: 5))
+              }
+            }
+          #endif
+          DisclosureGroup("沿用席位範本") {
+            Text("只複製角色，不帶入原議室內容。").font(TypeScale.caption)
+            ForEach(d.rooms, id: \.roomKey) { room in
+              SectionLabel(name: room.label)
+              ForEach(d.roster(room).members) { option($0) }
+            }
+          }
+        }
+      #else
+        Label("從範本加入", systemImage: "chevron.right").font(TypeScale.small)
+      #endif
+      Button {
+        form.add(Member(name: "", duty: "", mark: 5))
+      } label: {
+        Label("自訂席位", systemImage: "plus").foregroundStyle(t.action).rowHit()
+      }.disabled(form.team.members.count >= 10)
+      if ui.editing
+        && d.rows.contains(where: { row in row.helper && !d.team.members.contains { $0.id == row.eventID } })
+      {
+        Text("搜尋「Parley 助手」可找回未入席的舊本機紀錄。").font(TypeScale.caption)
+      }
+    }
+    segment("討論節奏") {
+      #if os(iOS) || PARLEY_MAC
+        Picker(
+          "主持人統籌",
+          selection: Binding(get: { form.team.leader ?? "" }, set: { form.team.leader = $0.isEmpty ? nil : $0 })
+        ) {
+          Text("自由點名").tag("")
+          ForEach(form.team.members) { m in Text(m.name + " 主持").tag(m.id) }
+        }
+      #else
+        LabeledContent("主持人統籌", value: form.team.members.first { $0.id == form.team.leader }?.name ?? "自由點名")
+      #endif
+      Text(form.team.leader == nil ? "自由點名時，未指定席位只記錄觀點。每一輪都由你一次核對後再派送。" : "未點名時由主持人回覆。主持人只能提案分工，每一輪都由你一次核對後再派送。").font(
+        TypeScale.caption
+      ).foregroundStyle(t.quiet)
+    }
+    if !form.error.isEmpty { Text(form.error).foregroundStyle(t.concern) }
+    if !form.team.members.isEmpty && !form.canSave(editing: ui.editing) {
+      Text("名稱不可重複，角色名與任務不可空白或有網址。議室和專案名最多 80 字。").font(TypeScale.caption)
     }
   }
   @ViewBuilder func option(_ m: Member) -> some View {
@@ -206,61 +235,16 @@ struct GroupEditor: View {
       Button {
         form.add(m)
       } label: {
-        HStack(spacing: 9) {
+        HStack {
           Face(member: m)
-          VStack(alignment: .leading, spacing: 4) {
+          VStack(alignment: .leading) {
             Text(m.name + " · " + m.engine.label).font(TypeScale.small.bold())
-            Text(verbatim: m.duty).font(TypeScale.caption).foregroundStyle(t.quiet).lineLimit(2)
-          }
-          Spacer()
-          Image(systemName: m.engine == .codex ? "lock" : "plus.circle").foregroundStyle(t.action)
-        }.rowHit()
+            Text(m.duty).font(TypeScale.caption).lineLimit(2)
+          }.rowHit()
+          Image(systemName: m.engine == .codex ? "lock" : "plus.circle")
+        }
       }.buttonStyle(.plain).disabled(m.engine == .codex || form.team.members.count >= 10)
     }
-  }
-  var selected: some View {
-    VStack(alignment: .leading, spacing: 9) {
-      Text("已選成員 (\(form.team.members.count))").font(TypeScale.body.bold())
-      if form.team.members.isEmpty { Text("選角色或自訂，加入後可編輯任務。").font(TypeScale.small).foregroundStyle(t.quiet) }
-      ForEach($form.team.members) { $m in
-        VStack(alignment: .leading, spacing: 6) {
-          HStack(spacing: 6) {
-            Face(member: m)
-            Button {
-              form.edit = form.edit == m.id ? nil : m.id
-            } label: {
-              VStack(alignment: .leading, spacing: 4) {
-                Text(m.name.isEmpty ? "自訂角色" : m.name).font(TypeScale.small.bold())
-                Text(m.engine.label + (form.team.leader == m.id ? " · 領隊" : "")).font(TypeScale.caption)
-                  .foregroundStyle(t.verdict)
-              }.rowHit()
-            }
-            Button {
-              form.team.leader = form.team.leader == m.id ? nil : m.id
-            } label: {
-              Image(systemName: form.team.leader == m.id ? "crown.fill" : "crown").foregroundStyle(t.action).iconHit(
-                "設定領隊")
-            }
-            Button {
-              let key = m.id
-              if form.team.leader == key { form.team.leader = nil }
-              form.team.members.removeAll { $0.id == key }
-            } label: {
-              Image(systemName: "minus.circle").foregroundStyle(t.concern).iconHit("移除")
-            }
-          }.buttonStyle(.plain)
-          #if os(iOS) || PARLEY_MAC
-            if form.edit == m.id {
-              TextField("角色名（最多 24 字）", text: $m.name)
-              TextField("一句任務（最多 300 字）", text: $m.duty, axis: .vertical).lineLimit(1...5)
-              Picker("引擎", selection: $m.engine) {
-                ForEach(engines.filter { $0 != .codex }, id: \.self) { e in Text(e.label).tag(e) }
-              }
-            }
-          #endif
-        }.padding(.horizontal, 10).padding(.vertical, 8).textFieldStyle(.roundedBorder).paper(t.card, 13)
-      }
-    }.frame(maxWidth: .infinity, alignment: .leading)
   }
 }
 #if PARLEY_MAC
@@ -285,7 +269,7 @@ struct GroupEditor: View {
           }
         }
         Button("清除本次設定") { d.profiles = Profiles() }.disabled(d.sending)
-      }.padding(20).disabled(d.sending).navigationTitle("本機引擎")
+      }.padding(20).disabled(d.sending).navigationTitle("本機工具")
     }
   }
 #endif

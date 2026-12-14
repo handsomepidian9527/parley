@@ -52,6 +52,12 @@ extension Desk {
     input = parsed.text
     wake = true
   }
+  var completing: Bool {
+    guard kind == "note", !local, old.isEmpty, !work, !background, !privateLink(input),
+      let pos = input.lastIndex(of: "@"), pos == input.startIndex || input[input.index(before: pos)].isWhitespace
+    else { return false }
+    return !input[pos...].contains(where: \.isWhitespace)
+  }
   var candidates: [Member] {
     guard let part = input.split(separator: "@", omittingEmptySubsequences: false).last, input.contains("@"),
       !part.contains(where: \.isWhitespace)
@@ -145,7 +151,8 @@ extension Desk {
               if lane.member.engine == .mock {
                 try await Task.sleep(for: .milliseconds(420 + index * 375))
                 outcome = (
-                  "報到！我會" + lane.member.duty, true
+                  (lane.member.id == prepared.team.leader ? "我來統籌：" : index == 0 ? "我會" : "我負責") + lane.member.duty,
+                  true
                 )
               } else if lane.member.engine.gateway, let account = prepared.access {
                 outcome = try await account.send(lane.proof, to: lane.member.engine.rawValue, key: lane.id)

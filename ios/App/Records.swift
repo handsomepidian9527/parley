@@ -62,11 +62,11 @@ struct Trouble: LocalizedError {
   var code: String
   var errorDescription: String? {
     switch code {
-    case "hidden": return "指定原句、關聯或網址無法分享。請改選本群公開原句，或只在本機記錄。"
-    case "mention": return "請將 @成員名 放在訊息開頭，以空白分開，或直接點選成員。未送出。"
-    case "members": return "請選擇本群成員，並檢查名稱、任務與領隊設定。"
-    case "profile": return "本機引擎尚未綁定或設定已變更。請先核對電腦上的路徑與身分。"
-    case "narrow_topic": return "資料太多。請縮小範圍或另開房間，重要異議不會自動刪減。"
+    case "hidden": return "指定原句、關聯或網址無法分享。請改選本議室公開原句，或只在本機記錄。"
+    case "mention": return "請將 @席位名 放在訊息開頭，以空白分開，或直接點選席位。未送出。"
+    case "members": return "請選擇本議室席位，並檢查名稱、任務與主持人設定。"
+    case "profile": return "本機工具尚未綁定或設定已變更。請先核對電腦上的路徑與身分。"
+    case "narrow_topic": return "資料太多。請縮小範圍或另開議室，重要異議不會自動刪減。"
     case "hash_mismatch", "quarantined", "invalid_pack": return "檔案內容有衝突或已變更。這批未匯入。"
     case "expired", "approval_invalid": return "預覽過期、缺少引用或內容已更動，請重新核對。"
     case "unconfigured": return "請先設定 HTTPS 測試閘道與限時憑證。本機功能不受影響。"

@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if CommandLine.arguments.dropFirst().first=="--groups" {
+    if CommandLine.arguments.dropFirst().first=="--native" {
       try await groupPlates()
       return
     }
@@ -437,8 +437,64 @@ struct Plate:View {
 }
 
 // True Parley components with an isolated notebook and real local simulation; no NSWindow is opened.
+// ImageRenderer cannot paint NSToolbar, AppKit List/Form, UISplitViewController or inspector chrome.
+// The scaffold below constrains real component bodies. It is not a screen capture of the running OS.
+@MainActor struct NativePlate:View {
+  @ObservedObject var d:Desk
+  @ObservedObject var ui:HomeState
+  let wide:Bool
+  var memory=false
+  var seats=false
+  @Environment(\.tones) var t
+  var body:some View {
+    HStack(spacing:0) {
+      if wide {
+        VStack(alignment:.leading,spacing:16){
+          HStack{
+            Image(systemName:"sidebar.left")
+            Text("議室").font(TypeScale.key)
+            Spacer()
+            Image(systemName:"square.and.pencil")
+          }.frame(height:37)
+          Label("專案或拍板",systemImage:"magnifyingglass").foregroundStyle(t.quiet).font(TypeScale.small).padding(9).frame(maxWidth:.infinity,alignment:.leading).paper(t.card,9)
+          Label("決策總覽",systemImage:"checkmark.seal")
+          Label("收件匣",systemImage:"tray")
+          Divider()
+          ForEach(d.overview){item in IndexLine(d:d,item:item)}
+          Spacer()
+          Label("設定",systemImage:"gearshape").font(TypeScale.small)
+        }.padding(16).frame(width:238).background(t.canvas)
+        Divider()
+      }
+      VStack(spacing:0) {
+        HStack(spacing:wide ? 16:10){
+          if !wide {Image(systemName:"chevron.left").foregroundStyle(t.action)}
+          VStack(alignment:.leading) {
+            Text(d.book.room.name).font(TypeScale.body.bold())
+            if wide {Text(d.book.room.title).font(TypeScale.caption).foregroundStyle(t.quiet)}
+          }
+          Spacer()
+          SeatBadge(d:d)
+          Image(systemName:"sidebar.trailing").foregroundStyle(memory ? t.action:t.ink)
+          if !wide {Image(systemName:"gearshape")}
+        }.padding(.horizontal,wide ? 24:16).frame(height:wide ? 63:55).background(t.paperTone)
+        Divider()
+        Studio(d:d,ui:ui,wide:wide)
+      }.overlay(alignment:.topTrailing) {
+        if seats{
+          SeatPicker(d:d,ui:ui).frame(width:318,height:419).paper(t.card,18)
+          .compositingGroup().shadow(color:.black.opacity(0.18),radius:22,y:8).padding(.trailing,wide ? 52:18).padding(.top,52)
+        }
+      }
+      if memory && wide {
+        Divider()
+        MemoryPane(d:d,ui:ui,side:true).frame(width:315)
+      }
+    }
+  }
+}
 @MainActor func groupPlates() async throws {
-  let out=URL(fileURLWithPath:"docs/previews/groupchat")
+  let out=URL(fileURLWithPath:"docs/previews/native")
   try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)
   let folder=URL(fileURLWithPath:".build/plates-\(UUID())")
   let d=Desk(folder:folder), ui=HomeState()
@@ -470,8 +526,8 @@ struct Plate:View {
     let content=ZStack{
       t.canvas
       if wide && sheet {
-        Studio(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.25))
-        view.frame(width:name=="create" ? 950:700,height:730).background(t.canvas).clipShape(RoundedRectangle(cornerRadius:24))
+        NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))
+        view.frame(width:["create","avatars"].contains(name) ? 540:680,height:750).background(t.canvas).clipShape(RoundedRectangle(cornerRadius:24))
           .compositingGroup().shadow(color:.black.opacity(0.17),radius:18,y:8)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
@@ -488,24 +544,27 @@ struct Plate:View {
     for scheme in [ColorScheme.light,.dark] {
       d.reset()
       d.focus=nil
-      ui.panel=true
-      try plate(Studio(d:d,ui:ui,wide:wide),"room",wide,scheme)
-      if wide { ui.panel=false }
+      try plate(NativePlate(d:d,ui:ui,wide:wide),"room",wide,scheme)
+      try plate(NativePlate(d:d,ui:ui,wide:wide,seats:true),"seats",wide,scheme)
+      d.input="@"
+      try plate(NativePlate(d:d,ui:ui,wide:wide),"mention",wide,scheme)
+      d.reset()
       d.input="這輪請各自提出一個盲點。"
       d.address(nil)
       d.submit()
       guard let preview=d.batch else {throw Trouble(code:"preview")}
-      try plate(Studio(d:d,ui:ui,wide:wide),"mention",wide,scheme)
       try plate(BatchPane(d:d,batch:preview),"review",wide,scheme,true)
       d.reset()
-      ui.panel=true
       try plate(AuditPane(d:d,ui:ui,id:report),"audit",wide,scheme,true)
       if wide {
-        ui.sidebar=false
-        try plate(Studio(d:d,ui:ui,wide:true),"memory",wide,scheme)
-        ui.sidebar=true
+        try plate(NativePlate(d:d,ui:ui,wide:true,memory:true),"memory",wide,scheme)
       } else { try plate(MemoryPane(d:d,ui:ui),"memory",wide,scheme) }
       try plate(create,"create",wide,scheme,true)
+      ui.editing=true
+      form.edit=team.members.first?.id
+      try plate(create,"avatars",wide,scheme,true)
+      ui.editing=false
+      form.edit=nil
       let settings=VStack(spacing:0){SheetTitle(name:"設定"){};Viewport{SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}}
       try plate(settings,"settings",wide,scheme,true)
       let privacy=VStack(spacing:0){SheetTitle(name:Policy.privacy.rawValue){};Viewport{PolicyBody(page:.privacy)}}

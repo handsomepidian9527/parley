@@ -10,9 +10,33 @@ import UniformTypeIdentifiers
   @Published var editing = false
   @Published var editingID: String?
   @Published var memory = false
-  @Published var sidebar = true
-  @Published var panel = true
-  @Published var finding = false
+  @Published var seats = false
+  @Published var speakerID: String?
+  func resetFilter() {
+    speakerID = nil
+    filter = ""
+    seats = false
+  }
+  func manage(_ member: Member? = nil) {
+    seats = false
+    editingID = member?.id
+    editing = true
+    creation = true
+  }
+  func propose(_ d: Desk, reason: Object) {
+    guard canBegin(d), !d.sending, !d.loading, !d.work, !d.wake,
+      let live = d.rows.first(where: { $0.eventID == reason.eventID && $0.status == "dissent" })
+    else {
+      d.message = "請先完成目前的草稿，或重新選擇反對理由。"
+      return
+    }
+    d.kind = "decision"
+    d.local = d.local || live.mask
+    d.replyIDs = [live.eventID]
+    d.mentions = []
+    memory = false
+    edit = UUID()
+  }
   @Published var report: String?
   @Published var removing: String?
   func quote(_ d: Desk, _ row: Object, decision: Bool = false, dissent: Bool = false) {
@@ -44,7 +68,7 @@ import UniformTypeIdentifiers
   func visit(_ d: Desk, _ room: Room, at target: String? = nil) {
     guard d.select(room) else { return }
     expanded = false
-    filter = ""
+    resetFilter()
     tab = 0
     path = [room]
     if let target { d.jump(target) }
@@ -59,7 +83,7 @@ import UniformTypeIdentifiers
     removing = nil
     editingID = nil
     attaching = false
-    finding = false
+    resetFilter()
     search = ""
     filter = ""
     expanded = false
@@ -122,7 +146,8 @@ extension View {
         folder: URL.applicationSupportDirectory.appending(path: "dev.parley.localdesktop"))
       var body: some Scene {
         Window("Parley", id: "workspace") { Home(d: desk).frame(minWidth: 880, minHeight: 570) }.defaultSize(
-          width: 1280, height: 800)
+          width: 1280, height: 800
+        ).windowToolbarStyle(.unified)
       }
     #endif
   }
@@ -134,23 +159,24 @@ extension View {
     @Environment(\.openURL) var openURL
     private var t: Tones { Tones(scheme) }
     #if os(iOS)
+      @Environment(\.horizontalSizeClass) private var sizeClass
       @ToolbarContentBuilder private func tools(create: Bool = false) -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-          if create { Button("新建群聊", systemImage: "plus") { ui.startRoom(d) } }
+          if create { Button("開新議室", systemImage: "plus") { ui.startRoom(d) } }
           Button("設定", systemImage: "gearshape") { ui.settings = true }
         }
       }
       var compact: some View {
         TabView(selection: $ui.tab) {
           NavigationStack(path: $ui.path) {
-            ScrollView { RoomIndex(d: d, ui: ui) }.background(t.canvas).navigationTitle("群聊與專案").inlineBar().toolbar {
+            ScrollView { RoomIndex(d: d, ui: ui) }.background(t.canvas).navigationTitle("議室").inlineBar().toolbar {
               tools(create: true)
             }
-            .searchable(text: $ui.search, prompt: "找群聊、專案或決定")
+            .searchable(text: $ui.search, prompt: "找議室、專案或決定")
             .navigationDestination(for: Room.self) { _ in
-              Studio(d: d, ui: ui, wide: false).toolbar(.hidden, for: .tabBar, .navigationBar)
+              Studio(d: d, ui: ui, wide: false).toolbar(.hidden, for: .tabBar)
             }
-          }.tabItem { Label("群聊", systemImage: "bubble.left.and.bubble.right") }.tag(0)
+          }.tabItem { Label("議室", systemImage: "bubble.left.and.bubble.right") }.tag(0)
           NavigationStack {
             ScrollView { Decisions(d: d, ui: ui) }.background(t.canvas).navigationTitle("決策與異議").inlineBar().toolbar {
               tools()
@@ -162,16 +188,28 @@ extension View {
         }
       }
     #endif
-    var body: some View {
-      GeometryReader { geo in
-        #if os(iOS)
-          if geo.size.width < 850 { compact } else { Studio(d: d, ui: ui, wide: true) }
-        #else
+    var split: some View {
+      NavigationSplitView {
+        GroupIndex(d: d, ui: ui).navigationSplitViewColumnWidth(min: 210, ideal: 244, max: 360)
+      } detail: {
+        if ui.tab == 1 {
+          ScrollView { Decisions(d: d, ui: ui) }.navigationTitle("決策總覽")
+        } else if ui.tab == 2 {
+          Inbox(d: d, ui: ui).navigationTitle("收件匣")
+        } else {
           Studio(d: d, ui: ui, wide: true)
+        }
+      }.navigationSplitViewStyle(.balanced)
+    }
+    var body: some View {
+      Group {
+        #if os(iOS)
+          if sizeClass == .compact { compact } else { split }
+        #else
+          split
         #endif
       }.typePage(t)
-        .sheet(isPresented: $ui.creation) { GroupEditor(d: d, ui: ui).typePage(t).fittedSheet(790) }
-        .sheet(isPresented: $ui.memory) { MemoryPane(d: d, ui: ui).typePage(t).fittedSheet() }
+        .sheet(isPresented: $ui.creation) { GroupEditor(d: d, ui: ui).typePage(t).fittedSheet(525) }
         .sheet(isPresented: $ui.attaching) { PickQuote(d: d, ui: ui).typePage(t).fittedSheet() }
         .sheet(isPresented: present($ui.report)) {
           if let id = ui.report { AuditPane(d: d, ui: ui, id: id).typePage(t).fittedSheet() }
@@ -191,7 +229,7 @@ extension View {
           d.attempt { _ = try result.get() }
           d.pack = nil
         }
-        .alert("移除成員？保留先前問答。", isPresented: present($ui.removing), presenting: ui.removing) { id in
+        .alert("移除席位？保留先前問答。", isPresented: present($ui.removing), presenting: ui.removing) { id in
           Button("取消", role: .cancel) {}
           Button("移除", role: .destructive) {
             var team = d.team

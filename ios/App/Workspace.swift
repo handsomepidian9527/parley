@@ -21,246 +21,237 @@ struct Viewport<Content: View>: View {
 }
 
 struct Face: View {
-  @Environment(\.tones) var t
-  var member: Member
-  var size: CGFloat = 30
+  let member: Member
+  var size: CGFloat = 32
+  static let names = ["夜梟", "赤狐", "芽芽", "金蝶", "月兔", "潮鯨"]
+  // Cut paper silhouettes, with a crease swept across the left cheek.
+  private static let outlines: [[Int]] = [
+    [8, 6, 36, 19, 63, 19, 92, 6, 89, 47, 96, 65, 79, 88, 50, 97, 21, 88, 4, 65, 11, 47],
+    [5, 10, 32, 24, 50, 21, 70, 25, 93, 3, 88, 47, 99, 61, 80, 73, 50, 97, 21, 73, 1, 61, 12, 47],
+    [
+      18, 44, 42, 31, 13, 26, 7, 8, 38, 8, 50, 24, 68, 4, 92, 3, 84, 24, 56, 32, 84, 44, 95, 67, 81, 89, 53, 96, 25, 92,
+      6, 69,
+    ],
+    [3, 14, 27, 17, 50, 38, 72, 16, 97, 8, 96, 42, 82, 57, 92, 77, 75, 95, 50, 80, 22, 96, 8, 77, 17, 58, 4, 43],
+    [
+      13, 70, 16, 55, 25, 46, 17, 8, 31, 3, 46, 43, 55, 42, 68, 4, 82, 9, 74, 47, 89, 61, 85, 82, 65, 96, 32, 94, 16,
+      83,
+    ],
+    [2, 59, 9, 34, 30, 19, 54, 23, 75, 49, 75, 21, 99, 13, 93, 40, 97, 57, 85, 55, 77, 78, 48, 94, 20, 88, 5, 74],
+  ]
   var body: some View {
-    let i = (0...5).contains(member.mark) ? member.mark : 5
-    let color = [t.action, t.partner, t.verdict, t.concern, t.rival, t.ink][i]
-    ZStack {
-      Circle().fill(t.card)
-      Circle().fill(color.opacity(0.13))
-      Image(
-        systemName: [
-          "chevron.left.forwardslash.chevron.right", "paintbrush.pointed.fill", "point.3.connected.trianglepath.dotted",
-          "hourglass", "checkmark.seal", "person.fill",
-        ][i]
-      )
-      .font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(color)
-    }.frame(width: size, height: size).overlay(Circle().stroke(t.card, lineWidth: 1.5)).accessibilityHidden(true)
+    let i = (0..<6).contains(member.mark) ? member.mark : 5
+    let base = [0x3C5FDC, 0xDB5135, 0x08866A, 0xCD740D, 0x8450CF, 0x147895][i]
+    let color = Tones().pair(base, base)
+    Canvas { g, s in
+      g.scaleBy(x: s.width / 100, y: s.height / 100)
+      func shape(_ points: [Int]) -> Path {
+        var p = Path()
+        p.addLines(stride(from: 0, to: points.count, by: 2).map { CGPoint(x: points[$0], y: points[$0 + 1]) })
+        p.closeSubpath()
+        return p
+      }
+      let outline = shape(Self.outlines[i])
+      g.stroke(outline, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 6, lineJoin: .round))
+      g.clip(to: outline)
+      g.fill(outline, with: .color(color))
+      g.fill(shape([0, 0, 100, 0, 0, 78]), with: .color(.white.opacity(0.23)))
+      g.fill(shape([100, 20, 100, 100, 28, 100]), with: .color(.black.opacity(0.13)))
+      let y = [53, 52, 63, 55, 65, 57][i]
+      func oval(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ fill: Color) {
+        g.fill(Path(ellipseIn: CGRect(x: x, y: y, width: w, height: h)), with: .color(fill))
+      }
+      let paper = Color(red: 1, green: 0.95, blue: 0.81)
+      if i == 0 {
+        for x in [14, 50] { oval(x, y - 17, 36, 37, paper) }
+      } else if i == 1 {
+        g.fill(shape([10, 33, 50, 51, 90, 33, 80, 63, 50, 83, 20, 63]), with: .color(paper))
+      } else {
+        oval(i == 5 ? 9 : 18, y - 18, 64, 41, paper)
+      }
+      let ink = Color(red: 0.12, green: 0.13, blue: 0.26)
+      for x in [28, 60] { oval(x - (i == 5 ? 9 : 0), y - 8, 11, 16, ink) }
+      if i == 0 {
+        g.fill(shape([42, 66, 57, 66, 50, 78]), with: .color(.yellow))
+      } else if i == 1 {
+        oval(44, 63, 12, 9, ink)
+      } else {
+        oval(i == 5 ? 37 : 46, y + 7, 8, 5, color)
+      }
+    }.frame(width: size, height: size).accessibilityHidden(true)
   }
 }
-struct Rail<Content: View>: View {
-  @ViewBuilder var content: () -> Content
-  var body: some View {
-    Viewport(horizontal: true) { HStack(spacing: 7, content: content).padding(.horizontal, 12) }
-      .frame(height: 46)
-  }
-}
+
 struct Studio: View {
-  @Environment(\.tones) var t
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
+  @Environment(\.tones) var t
   let wide: Bool
   var body: some View {
-    GeometryReader { geo in
-      HStack(spacing: 0) {
-        if wide && ui.sidebar {
-          GroupIndex(d: d, ui: ui).frame(width: geo.size.width > 1100 ? 238 : 210)
-          Divider()
-        }
-        VStack(spacing: 0) {
-          RoomHeader(d: d, ui: ui, wide: wide)
-          Divider()
-          ChatTimeline(d: d, ui: ui, wide: wide)
-          if !d.progress.isEmpty {
-            Text("等待回覆 · " + d.progress.joined(separator: "、")).font(TypeScale.caption).foregroundStyle(t.quiet)
+    VStack(spacing: 0) {
+      if ui.speakerID != nil || !ui.filter.isEmpty {
+        Button("正在篩選發言 · 顯示全部") { ui.resetFilter() }.buttonStyle(.plain).font(TypeScale.caption).foregroundStyle(
+          t.action
+        ).rowHit().padding(.horizontal)
+      }
+      ChatTimeline(d: d, ui: ui, wide: wide)
+      if !d.progress.isEmpty {
+        Text("等待回覆 · " + d.progress.joined(separator: "、")).font(TypeScale.caption).foregroundStyle(t.quiet)
+      }
+      MessageBar(d: d, ui: ui).disabled(d.sending || d.loading)
+    }.frame(maxWidth: 760, maxHeight: .infinity).frame(maxWidth: .infinity).background(t.paperTone)
+      #if os(iOS) || PARLEY_MAC
+        .navigationTitle(d.book.room.name).inlineBar()
+          #if os(macOS)
+            .navigationSubtitle(d.book.room.title)
+          #endif
+        .toolbar {
+          ToolbarItemGroup(placement: .primaryAction) {
+            Button {
+              ui.seats.toggle()
+            } label: {
+              SeatBadge(d: d)
+            }
+            .popover(isPresented: $ui.seats) {
+              SeatPicker(d: d, ui: ui).frame(idealWidth: 340, idealHeight: 440).typePage(t)
+                #if os(iOS)
+                  .presentationCompactAdaptation(.popover)
+                #endif
+            }
+            Button {
+              ui.memory.toggle()
+            } label: {
+              Label("記憶與裁決，\(d.here.dissent.count) 則異議", systemImage: "sidebar.trailing")
+            }.keyboardShortcut("i", modifiers: [.command, .option]).help("記憶與裁決")
+            if !wide { Button("設定", systemImage: "gearshape") { ui.settings = true } }
           }
-          MessageBar(d: d, ui: ui).disabled(d.sending || d.loading)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(t.card)
-        if wide && ui.panel {
-          Divider()
-          MemoryPane(d: d, ui: ui, side: true).frame(width: geo.size.width > 1100 ? 305 : 237)
         }
-      }.background(t.canvas)
-    }
+        .inspector(isPresented: $ui.memory) {
+          MemoryPane(d: d, ui: ui, side: wide).inspectorColumnWidth(min: 270, ideal: 310, max: 450)
+        }
+      #endif
+  }
+}
+struct SeatBadge: View {
+  @ObservedObject var d: Desk
+  var body: some View {
+    HStack(spacing: 4) {
+      HStack(spacing: -6) { ForEach(d.team.members.prefix(3)) { Face(member: $0, size: 23) } }
+      Text("\(d.team.members.count) 席").font(TypeScale.caption.bold())
+      Image(systemName: "chevron.down").font(TypeScale.compact)
+    }.accessibilityLabel("\(d.team.members.count) 席，管理與篩選發言")
   }
 }
 struct GroupIndex: View {
-  @Environment(\.tones) var t
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
   var body: some View {
-    VStack(spacing: 10) {
-      HStack {
-        ZStack {
-          Counterpoint().fill(t.action)
-          Counterpoint().fill(t.verdict).rotationEffect(.degrees(180))
-        }.frame(width: 29, height: 29)
-        Text("Parley").font(TypeScale.title)
-        Spacer()
-        Button {
-          ui.startRoom(d)
-        } label: {
-          Image(systemName: "square.and.pencil").iconHit("新建群聊")
-        }
-      }.padding(.leading, 15)
-      ForEach(["群聊與專案", "決策總覽", "收件匣"], id: \.self) { title in
-        let tab = title == "群聊與專案" ? 0 : title == "決策總覽" ? 1 : 2
-        Button {
-          ui.tab = tab
-        } label: {
-          Label(title, systemImage: ["bubble.left.and.bubble.right", "checkmark.seal", "tray"][tab]).font(
-            TypeScale.small.bold()
-          )
-          .foregroundStyle(ui.tab == tab ? t.action : t.quiet).rowHit().padding(.horizontal, 12).paper(
-            ui.tab == tab ? t.wash : .clear, 12)
-        }.padding(.horizontal, 10)
-      }
-      Divider()
-      if ui.tab == 0 {
-        VStack(alignment: .leading) {
-          #if os(iOS) || PARLEY_MAC
-            TextField("找群聊與決定", text: $ui.search).textFieldStyle(.roundedBorder).padding(.horizontal, 12)
-          #else
-            Label("找群聊與決定", systemImage: "magnifyingglass").font(TypeScale.caption).foregroundStyle(t.quiet).padding(12)
-          #endif
-          Viewport {
-            VStack(alignment: .leading, spacing: 10) {
-              ForEach(
-                d.overview.filter {
-                  ui.search.isEmpty || ($0.room.label + $0.summary).localizedCaseInsensitiveContains(ui.search)
-                }
-              ) { item in
-                Button {
-                  ui.visit(d, item.room)
-                } label: {
-                  VStack(alignment: .leading, spacing: 5) {
-                    Text(verbatim: item.room.title).font(TypeScale.caption).foregroundStyle(t.quiet)
-                    Text(verbatim: item.room.name).font(TypeScale.body.bold()).lineLimit(2)
-                    Text(verbatim: item.summary).font(TypeScale.caption).foregroundStyle(t.quiet).lineLimit(2)
-                  }.rowHit().padding(11).paper(item.id == d.book.room.roomKey ? t.card : .clear, 13)
-                }
-              }
-            }.padding(.horizontal, 10)
+    #if os(iOS) || PARLEY_MAC
+      List {
+        Button("決策總覽", systemImage: "checkmark.seal") { ui.tab = 1 }
+        Button("收件匣", systemImage: "tray") { ui.tab = 2 }.badge(d.inbox.count)
+        Section("議室") {
+          ForEach(
+            d.overview.filter {
+              ui.search.isEmpty || ($0.room.label + $0.summary).localizedCaseInsensitiveContains(ui.search)
+            }
+          ) { item in
+            Button {
+              ui.visit(d, item.room)
+            } label: {
+              IndexLine(d: d, item: item)
+            }
+            .buttonStyle(.plain)
           }
         }
-      } else if ui.tab == 1 {
-        Viewport { Decisions(d: d, ui: ui) }
-      } else {
-        #if os(iOS) || PARLEY_MAC
-          Inbox(d: d, ui: ui)
-        #endif
-      }
-      Spacer(minLength: 0)
-      Button {
-        ui.startRoom(d)
-      } label: {
-        Label("新建群聊", systemImage: "plus").rowHit().foregroundStyle(t.action)
-      }.padding(.horizontal, 18)
-    }.padding(.vertical, 12).buttonStyle(.plain)
+      }.listStyle(.sidebar).navigationTitle("議室").searchable(text: $ui.search, prompt: "專案或拍板")
+        .toolbar {
+          Button("開新議室", systemImage: "square.and.pencil") { ui.startRoom(d) }
+          Button("設定", systemImage: "gearshape") { ui.settings = true }
+        }
+    #else
+      EmptyView()
+    #endif
   }
 }
-struct RoomHeader: View {
+struct IndexLine: View {
   @Environment(\.tones) var t
   @ObservedObject var d: Desk
-  @ObservedObject var ui: HomeState
-  let wide: Bool
+  let item: Overview
   var body: some View {
-    HStack(spacing: 0) {
-      Button {
-        if wide { ui.sidebar.toggle() } else { ui.path = [] }
-      } label: {
-        Image(systemName: wide ? "sidebar.left" : "chevron.left").iconHit("群聊與專案")
-      }
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: wide ? -10 : -9) {
-          ForEach(d.team.members.prefix(3)) { Face(member: $0, size: wide ? 31 : 21) }
-        }.fixedSize().padding(.trailing, wide ? 10 : 5)
-        Color.clear.frame(width: 0, height: 0)
-      }.layoutPriority(-1)
-      VStack(alignment: .leading, spacing: 3) {
-        Text(verbatim: d.book.room.name).font(TypeScale.body.bold()).lineLimit(1)
-        Text(verbatim: d.book.room.title).font(TypeScale.compact).foregroundStyle(t.quiet).padding(.horizontal, 7)
-          .padding(.vertical, 2).paper(t.canvas, 7).lineLimit(1)
-      }
-      Spacer(minLength: 2)
-      Button {
-        if wide { ui.panel.toggle() } else { ui.memory = true }
-      } label: {
-        HStack(spacing: 3) {
-          Image(systemName: "sparkles")
-          ViewThatFits(in: .horizontal) {
-            Text("共享記憶").fixedSize()
-            Text("記憶").fixedSize()
-          }
-          if !d.here.dissent.isEmpty {
-            Text("\(d.here.dissent.count)").font(TypeScale.compact.bold()).foregroundStyle(t.concern)
-          }
-        }.font(TypeScale.caption.bold()).foregroundStyle(t.action).padding(.horizontal, 9).padding(.vertical, 7).paper(
-          t.wash, 18
-        ).iconHit("共享記憶，\(d.here.dissent.count) 則異議")
-      }
-      Button {
-        ui.editingID = nil
-        ui.editing = true
-        ui.creation = true
-      } label: {
-        ViewThatFits(in: .horizontal) {
-          if wide {
-            Label("添加成員", systemImage: "person.badge.plus").font(TypeScale.caption.bold()).fixedSize().padding(
-              .horizontal, 9)
-          }
-          Image(systemName: "person.badge.plus")
-        }.iconHit("添加成員")
-      }.disabled(d.sending)
-      Button {
-        ui.settings = true
-      } label: {
-        Image(systemName: "gearshape").iconHit("設定")
-      }
-    }.buttonStyle(.plain).padding(.vertical, 8).padding(.horizontal, 4)
-    HStack(spacing: 0) {
-      Button {
-        ui.finding.toggle()
-        ui.filter = ""
-      } label: {
-        Image(systemName: "line.3.horizontal.decrease.circle").iconHit("篩選訊息")
-      }.buttonStyle(.plain)
-      Rail {
-        if d.team.members.isEmpty {
-          Button("＋ 添加成員") {
-            ui.editing = true
-            ui.creation = true
-          }
-        }
-        ForEach(d.team.members) { m in
-          #if os(iOS) || PARLEY_MAC
-            Menu {
-              Button("檢視或編輯任務") {
-                ui.editingID = m.id
-                ui.editing = true
-                ui.creation = true
-              }
-              Button(d.team.leader == m.id ? "取消領隊" : "設為領隊") {
-                var team = d.team
-                team.leader = team.leader == m.id ? nil : m.id
-                d.attempt { try d.replaceTeam(team) }
-              }
-              Button("移除成員…", role: .destructive) { ui.removing = m.id }
-            } label: {
-              chip(m)
-            }.buttonStyle(.plain).fixedSize().disabled(d.sending)
-          #else
-            chip(m)
-          #endif
-        }
-      }
-    }.padding(.bottom, 3)
-    if ui.finding { TextField("找人名或原文", text: $ui.filter).textFieldStyle(.roundedBorder).padding(10) }
+    VStack(alignment: .leading, spacing: 4) {
+      Text(verbatim: item.room.title).font(TypeScale.caption).foregroundStyle(t.quiet)
+      Text(verbatim: item.room.name).font(TypeScale.body.bold()).lineLimit(2)
+      Text(verbatim: item.summary).font(TypeScale.caption).foregroundStyle(t.quiet).lineLimit(2)
+    }.rowHit().padding(9).paper(item.id == d.book.room.roomKey ? t.wash : .clear, 10)
   }
-  func chip(_ m: Member) -> some View {
-    HStack(spacing: 6) {
-      Face(member: m, size: 23)
-      Text(verbatim: m.name).font(TypeScale.caption.bold())
-      if m.id == d.team.leader { Image(systemName: "crown.fill").font(TypeScale.compact).foregroundStyle(t.verdict) }
-      Circle().fill(d.progress.contains(m.name) ? t.concern : m.engine == .mock ? t.verdict : t.quiet).frame(
-        width: 6, height: 6)
-      Image(systemName: "ellipsis").font(TypeScale.caption).foregroundStyle(t.quiet)
-    }.padding(.leading, 5).padding(.trailing, 10).padding(.vertical, 5).paper(t.canvas, 18).frame(minHeight: 44)
-      .accessibilityLabel(
-        m.name + (m.id == d.team.leader ? "，領隊，" : "，") + m.engine.label + "，"
-          + (d.progress.contains(m.name) ? "等待中" : m.engine == .mock ? "本機就緒" : "核對時檢查連線"))
+}
+struct SeatPicker: View {
+  @ObservedObject var d: Desk
+  @ObservedObject var ui: HomeState
+  @Environment(\.tones) var t
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      SheetTitle(name: "入席與發言") { ui.seats = false }
+      #if os(iOS) || PARLEY_MAC
+        TextField("搜尋發言與原句", text: $ui.filter).textFieldStyle(.roundedBorder).padding(.horizontal)
+      #else
+        Label("搜尋發言與原句", systemImage: "magnifyingglass").foregroundStyle(t.quiet).padding(.horizontal)
+      #endif
+      Viewport {
+        VStack(spacing: 4) {
+          Button {
+            ui.resetFilter()
+          } label: {
+            Label("顯示全部", systemImage: "text.bubble").rowHit()
+          }
+          ForEach(d.team.members) { m in
+            Divider()
+            HStack {
+              Button {
+                ui.filter = ""
+                ui.speakerID = m.id
+                ui.seats = false
+              } label: {
+                HStack {
+                  Face(member: m, size: 36)
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text(m.name + (d.team.leader == m.id ? " · 主持" : "")).font(TypeScale.small.bold())
+                    Text(
+                      m.engine.label + " · "
+                        + (d.progress.contains(m.name) ? "等待中" : m.engine == .mock ? "本機就緒" : "核對時確認")
+                    ).font(TypeScale.caption).foregroundStyle(t.quiet)
+                  }.rowHit()
+                }
+              }.accessibilityHint("只看這席的發言")
+              #if os(iOS) || PARLEY_MAC
+                Menu {
+                  Button("編輯肖像、任務與引擎") { ui.manage(m) }
+                  Button(d.team.leader == m.id ? "取消主持" : "設為主持人") {
+                    var team = d.team
+                    team.leader = team.leader == m.id ? nil : m.id
+                    d.attempt { try d.replaceTeam(team) }
+                  }
+                  Button("移除席位…", role: .destructive) {
+                    ui.seats = false
+                    ui.removing = m.id
+                  }
+                } label: {
+                  Image(systemName: "ellipsis").iconHit("編輯 " + m.name)
+                }.disabled(d.sending)
+              #else
+                Image(systemName: "ellipsis").iconHit("編輯")
+              #endif
+            }
+          }
+        }.padding(.horizontal, 16)
+      }
+      Button {
+        ui.manage()
+      } label: {
+        Label("增減席位", systemImage: "person.badge.plus").foregroundStyle(t.action).rowHit()
+      }.disabled(d.sending).padding(.horizontal)
+    }.buttonStyle(.plain).font(TypeScale.small).padding(.bottom, 10)
   }
 }
 struct ChatTimeline: View {
@@ -273,7 +264,8 @@ struct ChatTimeline: View {
   var body: some View {
     let migrated = Set(d.team.members.map(\.id))
     let rows = d.rows.filter {
-      (!$0.helper || (!migrated.contains($0.eventID) && !ui.filter.isEmpty))
+      (ui.speakerID == nil || d.register.reports[$0.eventID]?.member.id == ui.speakerID)
+        && (!$0.helper || (!migrated.contains($0.eventID) && !ui.filter.isEmpty))
         && (ui.filter.isEmpty || ($0.text + $0.author).localizedCaseInsensitiveContains(ui.filter))
     }
     #if os(iOS) || PARLEY_MAC
@@ -289,12 +281,12 @@ struct ChatTimeline: View {
   }
   func stream(_ rows: [Object]) -> some View {
     Viewport(bottom: true) {
-      VStack(alignment: .leading, spacing: wide ? 25 : 18) {
+      VStack(alignment: .leading, spacing: 11) {
         if rows.isEmpty {
-          if !ui.filter.isEmpty {
+          if !ui.filter.isEmpty || ui.speakerID != nil {
             Blank(symbol: "magnifyingglass", title: "沒有相符訊息", detail: "改用另一個關鍵字。")
           } else {
-            Blank(symbol: "person.3", title: "這輪想請誰看？", detail: "點 @ 所有人，再按 ↑ 先看完整內容。\n模擬成員只在本機報到，不呼叫模型。")
+            Blank(symbol: "person.3", title: "這輪想請誰看？", detail: "輸入 @ 或從下方選單點名，按 ↑ 先核對。\n模擬席位只在本機報到，不呼叫模型。")
             Button("寫下第一個決定") { ui.firstDecision(d) }.foregroundStyle(t.action).rowHit().buttonStyle(.plain)
             Button("試看三句範例", action: d.sample).buttonStyle(.plain).foregroundStyle(t.action)
           }
@@ -312,7 +304,7 @@ struct ChatTimeline: View {
   }
   func focus(_ proxy: ScrollViewProxy) async {
     guard let key = d.focus else { return }
-    ui.filter = ""
+    ui.resetFilter()
     focused = nil
     try? await Task.sleep(for: .milliseconds(110))
     guard !Task.isCancelled else { return }
@@ -335,7 +327,7 @@ struct Bubble: View {
     if let receipt = report, !privateLink(row.text) {
       Button("引用追問 · 複製到待核對草稿") { ui.quote(d, row) }
       if receipt.leader && d.team.leader == receipt.member.id {
-        Button("依領隊提案選擇成員…") {
+        Button("依主持人提案選擇席位…") {
           guard ui.canBegin(d), !d.local, !d.wake, !d.work else {
             d.message = "請先完成目前草稿。"
             return
@@ -370,104 +362,187 @@ struct Bubble: View {
       Image(systemName: "ellipsis").font(TypeScale.caption).foregroundStyle(t.quiet).iconHit("更多動作")
     #endif
   }
+
+  @ViewBuilder func source(_ r: Receipt) -> some View {
+    let kind = r.leader ? "current" : r.member.duty.contains("風險") ? "dissent" : "history"
+    let id = r.quotes.first(where: { r.statuses?[$0] == kind }) ?? r.quotes.first
+    if let id, let row = d.rows.first(where: { $0.eventID == id }) {
+      let state = r.statuses?[id] ?? ""
+      Button {
+        d.jump(id)
+      } label: {
+        HStack(spacing: 7) {
+          Capsule().fill(state == "dissent" ? t.concern : state == "current" ? t.verdict : t.quiet).frame(
+            width: 2, height: 29)
+          VStack(alignment: .leading, spacing: 2) {
+            Text("帶入 · " + (labels[state] ?? "原句")).font(TypeScale.compact.bold())
+            Text(verbatim: row.text).font(TypeScale.caption).lineLimit(1)
+          }
+          Image(systemName: "arrow.up.left").font(TypeScale.compact)
+        }.foregroundStyle(t.quiet).frame(minHeight: 44).contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityHint("回到本次核對時的原句")
+    }
+  }
+  var topic: (String, Color) {
+    if let report {
+      if report.leader { return ("主持觀點", t.action) }
+      if report.member.duty.contains("風險") { return ("風險檢視", t.concern) }
+      if report.member.duty.contains("可用性") { return ("體驗觀點", t.partner) }
+      return ("席位觀點", t.action)
+    }
+    if row.status == "dissent" { return ("反對理由", t.concern) }
+    if row.status == "current" { return ("現行拍板", t.verdict) }
+    return (labels[row.status] ?? "觀點", t.quiet)
+  }
   var body: some View {
-    HStack(alignment: .top, spacing: 10) {
-      if own {
-        Spacer(minLength: 34)
-        more
-      } else {
-        Face(member: report?.member ?? Member(name: row.author, duty: "", mark: 5), size: wide ? 37 : 32)
-      }
-      VStack(alignment: own ? .trailing : .leading, spacing: 6) {
-        if !own {
-          HStack(spacing: 7) {
-            Text(verbatim: row.author).font(TypeScale.small.bold())
-            if let report {
-              Text((report.mock && report.member.engine != .mock ? "模擬 · " : "") + report.member.engine.label)
-                .font(TypeScale.compact.bold()).foregroundStyle(t.verdict).padding(.horizontal, 7).padding(.vertical, 3)
-                .paper(t.verdict.opacity(0.10), 7)
-            }
+    VStack(alignment: .leading, spacing: wide ? 4 : 7) {
+      HStack(alignment: .center, spacing: 10) {
+        if !own { Face(member: report?.member ?? Member(name: row.author, duty: "", mark: 5), size: wide ? 40 : 34) }
+        VStack(alignment: .leading, spacing: 3) {
+          Text(
+            verbatim: row.author + (own && ["note", "ask"].contains(row.status) ? "" : "  ·  " + topic.0)
+              + (row.mask && own && row.status != "ask" ? " · 本機" : "")
+          ).font(TypeScale.small.bold()).foregroundStyle(
+            topic.1)
+          if let report {
+            Text((report.mock && report.member.engine != .mock ? "模擬 · " : "") + report.member.engine.label).font(
+              TypeScale.caption
+            ).foregroundStyle(t.quiet)
           }
-          HStack(spacing: 10) {
-            Text(row.clock)
-            if let report {
-              Text("工作了 " + seconds(report.elapsed))
-              Button {
-                ui.report = row.eventID
-              } label: {
-                Text("查看過程 ↗").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-              }.buttonStyle(.plain).foregroundStyle(t.action)
-            }
-          }.font(TypeScale.caption).foregroundStyle(t.quiet)
         }
-        ForEach(row.replaced + row.related, id: \.self) { id in
-          Quotation(
-            title: row.status == "dissent" ? "反對" : row.replaced.contains(id) ? "取代" : "引用",
-            target: d.rows.first { $0.eventID == id }
-          ) { d.jump(id) }
-        }
-        if let comparison = Entry(d: d, ui: ui, row: row).comparison {
-          Quotation(title: "同題最近另一答 · \(comparison.0)", target: comparison.1) { d.jump(comparison.1.eventID) }
-        }
-        if ["history", "current", "conflict", "dissent", "bookmark", "pin", "work", "foreign"].contains(row.status) {
-          Text((labels[row.status] ?? row.status) + (row.mask ? " · 本機" : "")).font(TypeScale.caption.bold())
-            .foregroundStyle(row.status == "dissent" ? t.concern : t.verdict)
-        }
-        VStack(alignment: .leading, spacing: 6) {
-          if let names = d.register.mentions[row.eventID] {
-            Text(
-              verbatim: (names.count == d.team.members.count && Set(names) == Set(d.team.members.map(\.name))
-                ? "@所有人" : names.map { "@" + $0 }.joined(separator: " "))
-            ).font(TypeScale.caption.bold()).foregroundStyle(t.action)
-          }
-          Text(verbatim: row.text).font(TypeScale.body).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-        }.padding(.horizontal, own ? 14 : 0).padding(.vertical, own ? 10 : 0).paper(own ? t.wash : .clear)
-        if own { Text(row.clock).font(TypeScale.compact).foregroundStyle(t.quiet) }
-      }
-      if !own {
-        Spacer(minLength: 0)
+        Spacer(minLength: 1)
+        Text(row.clock).font(TypeScale.compact).foregroundStyle(t.quiet)
         more
       }
-    }.frame(maxWidth: .infinity, alignment: own ? .trailing : .leading)
-      #if os(iOS) || PARLEY_MAC
-        .contextMenu { if !d.sending { commands } }
-      #endif
+      if let names = d.register.mentions[row.eventID] {
+        Text(verbatim: names.map { "@" + $0 }.joined(separator: "  ")).font(TypeScale.caption.bold()).foregroundStyle(
+          t.action)
+      }
+      Text(verbatim: row.text).font(TypeScale.body).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+        .textSelection(.enabled)
+      ForEach(row.replaced + row.related, id: \.self) { key in
+        Quotation(
+          title: row.status == "dissent" ? "反對" : row.replaced.contains(key) ? "取代" : "引用",
+          target: d.rows.first { $0.eventID == key }
+        ) { d.jump(key) }
+      }
+      if let comparison = Entry(d: d, ui: ui, row: row).comparison {
+        Quotation(title: "同題最近另一答 · \(comparison.0)", target: comparison.1) { d.jump(comparison.1.eventID) }
+      }
+      if let r = report {
+        HStack(spacing: 10) {
+          Button {
+            ui.report = row.eventID
+          } label: {
+            Label(seconds(r.elapsed) + " · 引文與核准", systemImage: "text.quote").font(TypeScale.caption.bold())
+              .foregroundStyle(t.action)
+              .padding(.horizontal, 10).padding(.vertical, 6).paper(t.wash, 9).frame(minHeight: 44).contentShape(
+                Rectangle())
+          }.buttonStyle(.plain)
+          source(r)
+        }
+      }
+    }
+    .padding(.horizontal, own ? 15 : 0).padding(.vertical, own ? (wide ? 6 : 10) : 0)
+    .paper(own ? t.wash.opacity(0.7) : .clear, 16)
+    .overlay(alignment: .leading) {
+      if ["dissent", "current"].contains(row.status) {
+        Capsule().fill(topic.1).frame(width: 3).offset(x: own ? 0 : -9)
+      }
+    }
+    .padding(.leading, own ? 25 : 0).padding(.trailing, own ? 0 : 4)
+    #if os(iOS) || PARLEY_MAC
+      .contextMenu { if !d.sending { commands } }
+    #endif
   }
 }
-func seconds(_ ms: Int) -> String { String(format: "%.1f s", Double(ms) / 1000) }
+func seconds(_ ms: Int) -> String { String(format: "%.1f 秒", Double(ms) / 1000) }
 struct MessageBar: View {
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
   @Environment(\.tones) var t
   @FocusState private var typing: Bool
+
   var mode: String {
-    d.waking
-      ? (!d.typedRecipients && d.mentions.isEmpty && d.team.leader != nil ? "預設喚醒領隊" : "喚醒所選成員")
-      : d.kind == "note"
-        ? "僅記錄背景" : d.kind == "decision" ? "拍板為決定" : d.kind == "dissent" ? "標記為異議" : labels[d.kind] ?? "本機"
+    if d.waking {
+      if d.typedRecipients { return "確認點名" }
+      if d.mentions.isEmpty, let host = d.team.members.first(where: { $0.id == d.team.leader }) {
+        return host.name + " 主持"
+      }
+      if d.mentions.count == 1 { return d.team.members.first(where: { $0.id == d.mentions.first })?.name ?? "單一席位" }
+      if d.mentions.count == d.team.members.count && !d.mentions.isEmpty { return "點名：全員 \(d.mentions.count) 席" }
+      return d.mentions.isEmpty ? "點名席位" : "點名：\(d.mentions.count) 席"
+    }
+    if d.local && d.kind == "note" { return "僅記本機" }
+    return (d.local ? "本機 · " : "") + (d.kind == "note" ? "記錄觀點" : labels[d.kind] ?? "本機")
+  }
+  var reason: Object? {
+    d.kind == "decision" ? d.rows.first { $0.status == "dissent" && d.replyIDs.contains($0.eventID) } : nil
   }
   var blocked: Bool {
     (d.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && d.mentions.isEmpty)
       || (d.kind == "dissent" && d.replyIDs.isEmpty)
   }
-  func tag(_ name: String, _ selected: Bool, _ tap: @escaping () -> Void) -> some View {
-    Button(action: tap) {
-      Text(verbatim: name).font(TypeScale.caption.bold()).foregroundStyle(selected ? t.onAction : t.action)
-        .padding(.horizontal, 11).padding(.vertical, 7).paper(selected ? t.action : t.wash, 17).frame(minHeight: 44)
-    }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+  var suggestions: some View {
+    Viewport {
+      VStack(alignment: .leading, spacing: 0) {
+        if d.input.hasSuffix("@") && !d.team.members.isEmpty {
+          Button {
+            d.address(nil)
+            typing = true
+          } label: {
+            Label("全員 \(d.team.members.count) 席", systemImage: "person.3").rowHit()
+          }
+        }
+        ForEach(d.candidates) { m in
+          Button {
+            d.address(m)
+            typing = true
+          } label: {
+            HStack {
+              Face(member: m, size: 29)
+              Text(m.name).bold()
+              Spacer()
+              Text(m.engine.label).foregroundStyle(t.quiet)
+            }.rowHit()
+          }.accessibilityAddTraits(d.mentions.contains(m.id) ? .isSelected : [])
+        }
+        if d.candidates.isEmpty { Text("找不到這個席位").rowHit() }
+      }.font(TypeScale.small).buttonStyle(.plain)
+    }.padding(.horizontal, 12).frame(maxWidth: 340).frame(
+      height: CGFloat(max(1, min(4, d.candidates.count + (d.input.hasSuffix("@") ? 1 : 0)))) * 44
+    )
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+    .overlay(RoundedRectangle(cornerRadius: 16).stroke(t.quiet.opacity(0.25)))
   }
   var body: some View {
     VStack(spacing: 0) {
-      Rail {
-        tag("@ 所有人", !d.mentions.isEmpty && d.mentions.count == d.team.members.count) { d.address(nil) }.disabled(
-          d.team.members.isEmpty)
-        ForEach(d.candidates) { m in
-          tag(m.name, d.mentions.contains(m.id)) { d.address(m) }
-            .accessibilityLabel(m.name + (m.id == d.team.leader ? "，領隊" : ""))
-        }
+      if d.completing {
+        suggestions.padding(.horizontal, 12).padding(.bottom, 6).frame(maxWidth: .infinity, alignment: .leading)
       }
       VStack(alignment: .leading, spacing: 4) {
-        if d.old.count > 1 {
+        if let reason {
+          HStack {
+            VStack(alignment: .leading, spacing: 4) {
+              Text(verbatim: "依據反對理由 · " + reason.text).font(TypeScale.caption.bold()).lineLimit(2)
+              if let head = d.here.heads.first(where: { $0.status == "current" && $0.mask == d.local }) {
+                Toggle(
+                  "取代「" + head.text + "」",
+                  isOn: Binding(get: { d.old == [head.eventID] }, set: { d.old = $0 ? [head.eventID] : [] })
+                )
+                .font(TypeScale.caption).toggleStyle(.switch)
+              }
+              if d.old.isEmpty { Text("另立新案，不取代原有決定").font(TypeScale.caption) }
+            }
+            Spacer()
+            Button {
+              d.old = []
+              d.replyIDs = []
+            } label: {
+              Image(systemName: "xmark").iconHit("取消依據")
+            }
+          }.buttonStyle(.plain)
+        } else if d.old.count > 1 {
           HStack {
             Button("裁決同範圍 \(d.old.count) 項 · 檢視原句") { ui.attaching = true }.rowHit()
             Button {
@@ -489,7 +564,7 @@ struct MessageBar: View {
             }
           }.font(TypeScale.caption.bold()).foregroundStyle(t.action)
         }
-        let hint = "發送群消息… 輸入 @ 選擇要喚醒的成員"
+        let hint = "寫下觀點，或輸入 @ 點名席位…"
         #if os(iOS) || PARLEY_MAC
           TextField(hint, text: Binding(get: { d.input }, set: { d.typed($0) }), axis: .vertical).lineLimit(1...4)
             .focused($typing).textFieldStyle(.plain)
@@ -498,27 +573,34 @@ struct MessageBar: View {
           Text(verbatim: d.input.isEmpty ? hint : d.input).foregroundStyle(d.input.isEmpty ? t.quiet : t.ink)
         #endif
         HStack(spacing: 1) {
-          let ticket = d.ticket
-          PasteTarget { [weak d] text in d?.receive(text, with: ticket) }
-          Button {
-            ui.attaching = true
-          } label: {
-            Image(systemName: "paperclip").iconHit("附加原句")
-          }.disabled(!d.old.isEmpty)
           #if os(iOS) || PARLEY_MAC
             Menu {
+              if !d.team.members.isEmpty && !d.local && !d.work && d.old.isEmpty && d.kind == "note" {
+                Section("點名") {
+                  Button("全員 \(d.team.members.count) 席") { d.address(nil) }
+                  ForEach(d.team.members) { m in
+                    Button {
+                      d.address(m)
+                    } label: {
+                      Label(
+                        m.name + " · " + m.engine.label,
+                        systemImage: d.mentions.contains(m.id) ? "checkmark.circle.fill" : "circle")
+                    }
+                  }
+                }
+              }
               ForEach(["note", "decision", "dissent", "wake", "pin", "work", "bookmark"], id: \.self) { k in
                 Button(
-                  ["note": "僅記錄背景", "decision": "拍板為決定", "dissent": "標記為異議", "wake": "喚醒所選成員"][k] ?? labels[k] ?? ""
+                  ["note": "僅記錄背景", "decision": "拍板為決定", "dissent": "標記為異議", "wake": "點名席位"][k] ?? labels[k] ?? ""
                 ) {
                   d.kind = k == "wake" ? "note" : k
                   d.wake = k == "wake"
                   d.background = k == "note"
                   if !d.wake { d.mentions = [] }
                   if k == "dissent" && d.replyIDs.isEmpty { ui.attaching = true }
-                }.disabled(!d.old.isEmpty || (k == "wake" && (d.local || d.work)))
+                }.disabled(reason != nil || !d.old.isEmpty || (k == "wake" && (d.local || d.work)))
               }
-              Toggle("只留本機", isOn: $d.local).disabled(d.kind == "bookmark" || !d.old.isEmpty || d.wake)
+              Toggle("只留本機", isOn: $d.local).disabled(d.kind == "bookmark" || reason != nil || !d.old.isEmpty || d.wake)
               Toggle("工作證據模式", isOn: $d.work).disabled(d.wake)
               Button("本機記憶預覽") { d.prepare("local", refs: d.replyIDs, work: d.work) }
               ForEach(["openai", "anthropic"], id: \.self) { name in
@@ -532,6 +614,13 @@ struct MessageBar: View {
           #else
             selector
           #endif
+          let ticket = d.ticket
+          PasteTarget { [weak d] text in d?.receive(text, with: ticket) }
+          Button {
+            ui.attaching = true
+          } label: {
+            Image(systemName: "paperclip").iconHit("附加原句")
+          }.disabled(!d.old.isEmpty || reason != nil)
           Spacer(minLength: 0)
           Button {
             typing = false
@@ -542,12 +631,17 @@ struct MessageBar: View {
                 d.waking ? "先核對" : "收錄")
           }.disabled(blocked)
         }.buttonStyle(.plain)
-      }.font(TypeScale.small).padding(.horizontal, 13).padding(.top, 12).padding(.bottom, 5).paper(t.canvas, 21)
+      }.font(TypeScale.small).padding(.horizontal, 13).padding(.top, 12).padding(.bottom, 6).paper(t.card, 19)
+        .overlay(RoundedRectangle(cornerRadius: 19).stroke(t.quiet.opacity(0.25)))
         .padding(.horizontal, 12).padding(.bottom, 10)
     }
   }
   var selector: some View {
-    Label(privateLink(d.input) ? "私人網址" : (d.local ? "本機 · " : "") + mode, systemImage: "chevron.down")
-      .font(TypeScale.caption.bold()).foregroundStyle(t.action).frame(minHeight: 44)
+    HStack(spacing: 4) {
+      Text(privateLink(d.input) ? "私人網址" : mode).lineLimit(2)
+      Image(systemName: "chevron.down")
+    }.font(TypeScale.caption.bold()).foregroundStyle(t.action).padding(.horizontal, 11).padding(.vertical, 7).paper(
+      t.wash, 18
+    ).frame(minHeight: 44)
   }
 }

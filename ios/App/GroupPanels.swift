@@ -14,63 +14,116 @@ struct SheetTitle: View {
     }.padding(.horizontal, 17).padding(.vertical, 7)
   }
 }
+
 struct MemoryPane: View {
   @Environment(\.tones) var t
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
   var side = false
   func show(_ id: String) {
-    ui.memory = false
+    if !side { ui.memory = false }
+    ui.resetFilter()
     d.jump(id)
   }
+  // One group per actual supersession step. Multiple direct parents are peers, never a chain.
+  func predecessors(_ row: Object) -> [[String]] {
+    var levels = [[String]]()
+    var keys = row.replaced
+    var seen = Set<String>()
+    while !keys.isEmpty && seen.isDisjoint(with: keys) {
+      levels.append(keys)
+      seen.formUnion(keys)
+      guard keys.count == 1, let parent = original(keys[0]) else { break }
+      keys = parent.replaced
+    }
+    return levels.reversed()
+  }
+  func original(_ key: String) -> Object? { d.rows.first { $0.eventID == key } }
   var body: some View {
     VStack(spacing: 0) {
-      SheetTitle(name: "✨ 共享記憶") { if side { ui.panel = false } else { ui.memory = false } }
+      SheetTitle(name: "記憶與裁決") { ui.memory = false }
       Viewport {
         VStack(alignment: .leading, spacing: 15) {
-          Text("這個群聊的原句。只有核對卡上列出的內容會帶給成員。").font(TypeScale.caption).foregroundStyle(t.quiet)
-          ForEach(["current", "conflict", "dissent", "history", "pin"], id: \.self) { status in
-            let items = d.rows.filter { $0.status == status }
-            if !items.isEmpty {
-              Label(
-                (["dissent": "未解異議", "conflict": "尚待裁決"][status] ?? labels[status] ?? "") + " · \(items.count)",
-                systemImage: status == "current" ? "checkmark.seal" : "bubble.left"
-              )
-              .foregroundStyle(status == "dissent" || status == "conflict" ? t.concern : t.verdict).font(
-                TypeScale.small.bold())
-              ForEach(items, id: \.eventID) { row in
-                VStack(alignment: .leading, spacing: 6) {
+          Label("決策演變", systemImage: "arrow.triangle.branch").font(TypeScale.small.bold())
+          if d.here.heads.isEmpty { Text("還沒有拍板。").foregroundStyle(t.quiet) }
+          ForEach(d.here.heads, id: \.eventID) { row in
+            VStack(alignment: .leading, spacing: 6) {
+              ForEach(predecessors(row), id: \.self) { level in
+                if level.count > 1 {
+                  Label("同時取代 \(level.count) 項", systemImage: "arrow.triangle.merge").font(TypeScale.caption.bold())
+                    .foregroundStyle(t.quiet)
+                }
+                ForEach(level, id: \.self) { key in
                   Button {
-                    show(row.eventID)
+                    show(key)
                   } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                      Text(verbatim: row.text).font(TypeScale.body.weight(.medium)).fixedSize(
-                        horizontal: false, vertical: true)
-                      Text(row.author + " · " + row.clock + (row.mask ? " · 本機" : "") + " ↗").font(TypeScale.caption)
-                        .foregroundStyle(t.quiet)
-                    }.rowHit()
-                  }.buttonStyle(.plain)
-                  ForEach(row.replaced + row.related, id: \.self) { key in
-                    Quotation(
-                      title: row.status == "dissent" ? "反對" : row.replaced.contains(key) ? "取代" : "引用",
-                      target: d.rows.first { $0.eventID == key }
-                    ) { show(key) }
-                  }
-                  if ["current", "conflict"].contains(row.status) {
-                    Button(row.status == "conflict" ? "裁決同範圍 \(row.decisions(in: d.rows).count) 項" : "更新決定") {
-                      ui.memory = false
-                      ui.reply(d, row, "decision", resolveAll: true)
-                    }
-                    .buttonStyle(.plain).font(TypeScale.caption.bold()).foregroundStyle(t.action).disabled(d.sending)
-                  }
-                }.padding(13).rowHit().paper(t.card, 15)
+                    Text(verbatim: (level.count > 1 ? "• " : "") + (original(key)?.text ?? "原句已移除")).foregroundStyle(
+                      t.quiet
+                    ).rowHit()
+                  }.disabled(original(key) == nil)
+                }
+                Image(systemName: "arrow.down").foregroundStyle(t.quiet)
               }
+              let conflict = row.status == "conflict"
+              Button {
+                show(row.eventID)
+              } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                  Text((conflict ? "尚待裁決" : "現行拍板") + (row.mask ? " · 本機" : "")).font(TypeScale.caption.bold())
+                    .foregroundStyle(conflict ? t.concern : t.verdict)
+                  Text(verbatim: row.text).font(TypeScale.body.bold())
+                  Text(row.author + " · " + row.clock).font(TypeScale.caption).foregroundStyle(t.quiet)
+                }.rowHit()
+              }
+              ForEach(row.related, id: \.self) { key in
+                Quotation(title: "依據", target: original(key)) { show(key) }
+              }
+              Button(conflict ? "裁決同範圍 \(row.decisions(in:d.rows).count) 項" : "更新決定") {
+                ui.memory = false
+                ui.reply(d, row, "decision", resolveAll: true)
+              }.foregroundStyle(t.action).rowHit()
+            }.padding(.leading, 14).overlay(alignment: .leading) {
+              RoundedRectangle(cornerRadius: 2).fill(row.status == "conflict" ? t.concern : t.verdict).frame(width: 3)
             }
           }
-          if d.here.heads.isEmpty && d.here.dissent.isEmpty {
-            Text("還沒拍板。從訊息選單擷取決定，也可以直接記錄。").foregroundStyle(t.quiet).font(TypeScale.small)
+          Divider()
+          Label("未解反對理由 · \(d.here.dissent.count)", systemImage: "quote.opening").foregroundStyle(t.concern).font(
+            TypeScale.small.bold())
+          ForEach(d.here.dissent, id: \.eventID) { row in
+            VStack(alignment: .leading, spacing: 5) {
+              Button {
+                show(row.eventID)
+              } label: {
+                Text(verbatim: row.text).font(TypeScale.body.weight(.medium)).rowHit()
+              }.accessibilityHint("跳回理由原文")
+              Text(row.author + " · " + row.clock + (row.mask ? " · 本機" : "")).font(TypeScale.caption).foregroundStyle(
+                t.quiet)
+              ForEach(row.related, id: \.self) { key in
+                Quotation(title: "反對", target: original(key)) { show(key) }
+              }
+              Button("以此理由另立新決定") { ui.propose(d, reason: row) }.foregroundStyle(t.action).rowHit()
+              if row.related.count == 1, let key = row.related.first {
+                Button("跳回原句") { show(key) }.foregroundStyle(t.action).rowHit().disabled(original(key) == nil)
+              }
+            }.padding(.leading, 14).overlay(alignment: .leading) {
+              RoundedRectangle(cornerRadius: 2).fill(t.concern).frame(width: 3)
+            }
           }
           Divider()
+          ForEach(d.rows.filter { ["history", "pin"].contains($0.status) }, id: \.eventID) { row in
+            Button {
+              show(row.eventID)
+            } label: {
+              VStack(alignment: .leading) {
+                Text((labels[row.status] ?? "歷史") + (row.mask ? " · 本機" : "")).font(TypeScale.caption).foregroundStyle(
+                  t.quiet)
+                Text(verbatim: row.text)
+                ForEach(row.replaced, id: \.self) { key in
+                  Text(verbatim: "取代「" + (original(key)?.text ?? "原句已移除") + "」").font(TypeScale.caption)
+                }
+              }.rowHit()
+            }
+          }
           Button {
             ui.memory = false
             if ui.canBegin(d) {
@@ -80,7 +133,7 @@ struct MemoryPane: View {
             }
             ui.edit = UUID()
           } label: {
-            Label("記錄共享記憶", systemImage: "square.and.pencil").rowHit()
+            Label("記錄議室記憶", systemImage: "square.and.pencil").rowHit()
           }
           Button {
             ui.memory = false
@@ -124,7 +177,7 @@ struct PickQuote: View {
                 ui.attaching = false
               }.disabled(d.wake && row.mask)
             }
-            if d.rows.isEmpty { Text("先在群聊記錄一句話。") }
+            if d.rows.isEmpty { Text("先在議室記錄一句話。") }
           }
         }.padding(16)
       }
@@ -148,7 +201,7 @@ struct BatchPane: View {
         Viewport {
           VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 8) {
-              Text("\(count) 位成員 · 約 \(batch.tokens) tokens").font(TypeScale.key)
+              Text("\(count) 席 · 約 \(batch.tokens) tokens").font(TypeScale.key)
               Text("閘道總預留上限 " + reserveLabel(batch.reserve)).font(TypeScale.body.bold()).foregroundStyle(t.action)
               Text(
                 cli
@@ -195,7 +248,8 @@ struct BatchPane: View {
                   VStack(alignment: .leading, spacing: 4) {
                     Text((labels[q.status] ?? q.status) + " · " + q.author).font(TypeScale.caption.bold())
                       .foregroundStyle(
-                        q.status == "dissent" ? t.concern : t.verdict)
+                        ["dissent", "conflict"].contains(q.status)
+                          ? t.concern : q.status == "current" ? t.verdict : t.quiet)
                     Text(verbatim: q.text).font(TypeScale.small)
                     if let source {
                       Text(verbatim: (q.status == "dissent" ? "反對「" : "關聯「") + source.text + "」").font(
@@ -207,7 +261,7 @@ struct BatchPane: View {
                 }
               }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("只帶本頁列出的原句、作者、狀態、關聯、識別碼與各自的角色指令。群聊問答不自動轉送。").font(TypeScale.caption).foregroundStyle(t.quiet)
+            Text("只帶本頁列出的原句、作者、狀態、關聯、識別碼與各自的角色指令。議室問答不自動轉送。").font(TypeScale.caption).foregroundStyle(t.quiet)
           }.padding(.horizontal, 18).padding(.vertical, 8)
         }
       }
@@ -216,7 +270,7 @@ struct BatchPane: View {
           "核准期限 · " + Date(timeIntervalSince1970: Double(batch.expires)).formatted(.dateTime.hour().minute().second())
         )
         .font(TypeScale.caption).foregroundStyle(t.quiet)
-        MainAction("確認喚醒 \(count) 位成員", disabled: d.sending) { Task { await d.dispatch(batch) } }
+        MainAction("確認派送給 \(count) 席", disabled: d.sending) { Task { await d.dispatch(batch) } }
       }.padding(14).background(t.card)
     }
   }
@@ -228,7 +282,7 @@ struct AuditPane: View {
   @Environment(\.tones) var t
   var body: some View {
     VStack(spacing: 0) {
-      SheetTitle(name: "查看過程") { ui.report = nil }
+      SheetTitle(name: "引文與核准") { ui.report = nil }
       Viewport {
         if let r = d.register.reports[id], let row = d.rows.first(where: { $0.eventID == id }) {
           VStack(alignment: .leading, spacing: 15) {
@@ -252,7 +306,7 @@ struct AuditPane: View {
               ui.report = nil
               d.jump(parent)
             }
-            SectionLabel(name: "當時帶入的共享記憶 · \(r.quotes.count)")
+            SectionLabel(name: "當時帶入的議室記憶 · \(r.quotes.count)")
             ForEach(r.quotes, id: \.self) { key in
               let target = d.rows.first { $0.eventID == key }
               let status = r.statuses?[key] ?? target?.str("kind") ?? ""

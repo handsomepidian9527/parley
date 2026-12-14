@@ -39,17 +39,18 @@ struct Tones {
     let n = scheme == .dark ? dark : light
     return Color(.sRGB, red: Double(n >> 16) / 255, green: Double(n >> 8 & 255) / 255, blue: Double(n & 255) / 255)
   }
-  var canvas: Color { pair(0xF4F6FA, 0x10151E) }
-  var card: Color { pair(0xFFFFFF, 0x1B2330) }
-  var ink: Color { pair(0x162237, 0xF3F6FF) }
-  var quiet: Color { pair(0x515F73, 0xB7C4DA) }
-  var action: Color { pair(0x184DB8, 0xA7C5FF) }
+  var canvas: Color { pair(0xF3F3F6, 0x191A1C) }
+  var paperTone: Color { pair(0xFEFDFB, 0x1C1C1E) }
+  var card: Color { pair(0xFFFFFF, 0x242529) }
+  var ink: Color { pair(0x20212B, 0xF3F6FF) }
+  var quiet: Color { pair(0x565968, 0xC0C2CF) }
+  var action: Color { pair(0x204BC7, 0xAFC7FF) }
   var onAction: Color { pair(0xFFFFFF, 0x102450) }
-  var verdict: Color { pair(0x006755, 0x77ECD0) }
-  var concern: Color { pair(0xA33614, 0xFFB797) }
+  var verdict: Color { pair(0x007354, 0x7DE4BB) }
+  var concern: Color { pair(0xA2402C, 0xFFB09B) }
   var partner: Color { pair(0x6643A8, 0xD5B9FF) }
   var rival: Color { pair(0x93401F, 0xFFC1A3) }
-  var wash: Color { pair(0xE3EEFF, 0x233656) }
+  var wash: Color { pair(0xE9EFFF, 0x293452) }
   func speaker(_ row: Object) -> (String, Color) {
     if row.str("status") == "foreign" { return ("doc.text", quiet) }
     switch row.str("author").lowercased() {

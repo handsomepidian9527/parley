@@ -1,6 +1,90 @@
 import Foundation
 
 @main struct GroupFlow {
+  @MainActor static func native() throws {
+    let folder = URL.currentDirectory().appending(path: ".build/chamber-\(UUID())")
+    let d = Desk(folder: folder)
+    let ui = HomeState()
+    let pane = MemoryPane(d: d, ui: ui)
+    var state = d.book
+    let old = try state.add("週五", kind: "decision")
+    let reason = try state.add("驗收半天", kind: "dissent", refs: [old])
+    let current = try state.add("週一", kind: "decision", old: [old])
+    let secret = try state.add("私人理由", kind: "dissent", refs: [old], local: true)
+    try d.commit(state)
+    let row = d.rows.first { $0.eventID == reason }!
+    d.input = "保留原稿"
+    ui.propose(d, reason: row)
+    precondition(d.input == "保留原稿" && d.kind == "note" && d.replyIDs.isEmpty)
+    d.reset()
+    d.message = nil
+    ui.propose(d, reason: row)
+    precondition(d.replyIDs == [reason] && d.old.isEmpty && d.kind == "decision" && !d.local && d.batch == nil)
+    d.reset()
+    precondition(d.rows.count == 4 && d.old.isEmpty && d.replyIDs.isEmpty)
+    ui.propose(d, reason: row)
+    d.input = "改週二"
+    d.old = [old]
+    d.submit()
+    precondition(d.rows.count == 4 && d.input == "改週二" && d.batch == nil)
+    d.message = nil
+    d.old = [current]
+    d.submit()
+    precondition(
+      d.rows.count == 5 && d.rows.last?.status == "current" && d.rows.last?.related == [reason]
+        && d.rows.last?.replaced == [current])
+    precondition(pane.predecessors(d.rows.last!) == [[old], [current]])
+    ui.propose(d, reason: d.rows.first { $0.eventID == secret }!)
+    precondition(d.local && d.replyIDs == [secret])
+    d.input = "只留本機"
+    d.local = false
+    d.submit()
+    precondition(d.rows.count == 5 && d.batch == nil)
+    d.local = true
+    d.submit()
+    precondition(d.rows.count == 6 && d.rows.last?.mask == true && d.rows.last?.related == [secret])
+    d.reset()
+    d.message = nil
+    d.typed("@")
+    precondition(d.completing && d.candidates.count == 3)
+    d.typed("@前端")
+    precondition(d.candidates.count == 1)
+    d.address(d.candidates.first!)
+    precondition(!d.completing && d.input.isEmpty && d.mentions.count == 1)
+    d.submit()
+    guard let approved = d.batch else { throw Trouble(code: "preview") }
+    let ids = approved.lanes[0].quotes.map(\.eventID)
+    precondition(ids.contains(reason) && ids.contains(current) && !ids.contains(secret))
+    var team = d.team
+    team.members[1].mark = 5
+    try d.replaceTeam(team)
+    precondition(d.batch == nil && (try? approved.consume(current: approved.draft, in: d.book)) == nil)
+    let back = Desk(folder: folder)
+    precondition(
+      back.team.members[1].id == team.members[1].id && back.team.members[1].mark == 5 && Set(Face.names).count == 6)
+    d.reset()
+    d.local = true
+    d.typed("@前端")
+    precondition(!d.completing && !d.waking)
+    d.reset()
+    d.typed("mail@example.org")
+    precondition(!d.completing)
+    ui.speakerID = team.members.first?.id
+    ui.filter = "無關"
+    pane.show(reason)
+    precondition(ui.speakerID == nil && ui.filter.isEmpty && d.focus == reason)
+    let saved = d.book
+    var chain = saved
+    let peer = try chain.add("獨立提案", kind: "decision")
+    guard let first = d.here.heads.first(where: { !$0.mask })?.eventID else { throw Trouble(code: "test_head") }
+    let merged = try chain.add("兩案裁決", kind: "decision", old: [first, peer])
+    try d.commit(chain)
+    precondition(pane.predecessors(d.rows.last!) == [[first, peer]])
+    _ = try chain.add("裁決後的新案", kind: "decision", old: [merged])
+    try d.commit(chain)
+    precondition(pane.predecessors(d.rows.last!) == [[first, peer], [merged]])
+    print("Native: 20 checks; isolated snapshots, decisions, mentions, portrait identity and filter reset.")
+  }
   @MainActor static func interaction() throws {
     let folder = URL.currentDirectory().appending(path: ".build/scenario-\(UUID())")
     let d = Desk(folder: folder)
@@ -186,6 +270,7 @@ import Foundation
     _ = try n.add("週二", kind: "decision", old: [changed])
     precondition((try? stale.consume(current: proposal, in: n)) == nil)
     print("Group: 17 contract checks, no dispatch in this suite.")
+    try native()
     try interaction()
     try await workflow()
   }

@@ -22,7 +22,7 @@ def lines():
                 continue
             if p.parent == Path("tools/render_previews") and f in {"Marks.swift", "Render.swift", "render.sh"}:
                 continue
-            if p.suffix == ".png" and (p.parent in {Path("docs/previews", d) for d in ("icons", "main", "variants", "groupchat")} or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"):
+            if p.suffix == ".png" and (p.parent in {Path("docs/previews", d) for d in ("icons", "main", "variants", "groupchat", "native")} or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"):
                 data = p.read_bytes()
                 if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
                     sys.exit(f"invalid PNG {p}")
