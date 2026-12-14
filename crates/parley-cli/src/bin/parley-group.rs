@@ -30,6 +30,18 @@ fn main() -> R<()> {
     let proof = &v["proof"];
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "time")?.as_secs();
     verify(proof, "local", now)?;
+    let binding = &v["binding"];
+    let target = json!({
+        "profile":v["profile"], "binary":v["binary"], "binaryId":v["binaryId"],
+        "home":v["home"], "homeId":v["homeId"]
+    });
+    check(
+        binding["target"] == target.to_string()
+            && binding["engine"] == v["profile"]
+            && binding["key"].as_str() == cwd.file_name().and_then(|x| x.to_str())
+            && proof["payload"]["endpoint"] == hash(&hash(binding)),
+        "binding",
+    )?;
     let input = proof["payload"].to_string();
     check(fits(&proof["payload"]) && proof["payload"]["missing"] == json!([]) && input.len() <= 4096, "input")?;
     let adapter: &dyn Adapter = match s(&v, "profile") {

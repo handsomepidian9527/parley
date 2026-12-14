@@ -1,6 +1,64 @@
 import Foundation
 
 @main struct GroupFlow {
+  @MainActor static func interaction() throws {
+    let folder = URL.currentDirectory().appending(path: ".build/scenario-\(UUID())")
+    let d = Desk(folder: folder)
+    let ui = HomeState()
+    var group = d.team
+    group.leader = group.members.last?.id
+    let first = group.members[0]
+    let second = group.members[1]
+    try d.replaceTeam(group)
+    d.typed("@前端設計師")
+    d.submit()
+    precondition(d.batch?.lanes.map(\.member.id) == [second.id] && d.batch?.draft.text.hasPrefix("請報到") == true)
+    d.reset()
+    d.receive("@前端設計師 @代碼審查員 @前端設計師 看一下", with: d.ticket)
+    d.submit()
+    precondition(d.batch?.lanes.map(\.member.id) == [first.id, second.id] && d.input == "看一下")
+    d.reset()
+    let raw = "@代碼審查員 @找不到 檢查"
+    d.typed(raw)
+    d.submit()
+    precondition(d.message != nil && d.batch == nil && d.input == raw && d.mentions.isEmpty && d.rows.isEmpty)
+    d.reset()
+    d.message = nil
+    d.typed("@所有人")
+    d.typed(d.input + "  \n ")
+    d.submit()
+    precondition(d.batch?.lanes.count == 3 && d.batch?.draft.text.hasPrefix("請報到") == true)
+    d.reset()
+    d.input = "「領隊：文字裡的 @所有人 不派工」"
+    d.submit()
+    precondition(d.batch?.lanes.map(\.member.id) == [group.leader!])
+    d.reset()
+    d.input = "@所有人 預設不可洩漏"
+    d.local = true
+    d.submit()
+    precondition(d.batch == nil && d.rows.count == 1 && d.rows[0].mask)
+    let form = SetupForm()
+    form.team = Team(members: (1...4).map { Member(name: String(repeating: "A", count: 21) + String($0), duty: "核對") })
+    form.name = form.team.members.map(\.name).joined(separator: "、")
+    form.title = "合成測試"
+    precondition(form.name.count > 80 && !form.canSave(editing: false) && form.canSave(editing: true))
+    var n = d.book
+    let old = try n.add("舊", kind: "decision")
+    let a = try n.add("甲", kind: "decision", old: [old])
+    let b = try n.add("乙", kind: "decision")
+    try d.commit(n)
+    ui.reply(d, d.rows.first { $0.eventID == old }!, "decision")
+    precondition(d.old.isEmpty && d.kind == "note")
+    ui.reply(d, d.rows.first { $0.eventID == b }!, "decision")
+    precondition(d.old == [b])
+    d.input = "新乙"
+    d.submit()
+    precondition(
+      d.rows.first { $0.eventID == a }?.status == "conflict" && d.rows.first { $0.eventID == b }?.status == "history")
+    ui.reply(d, d.rows.last!, "decision", resolveAll: true)
+    precondition(d.old == [a, d.rows.last!.eventID])
+    print("Group interaction: 11 checks; mentions, explicit target, long generated names and conflict scope.")
+  }
   @MainActor static func workflow() async throws {
     let root = URL.currentDirectory().appending(path: ".build/group-\(UUID().uuidString)").resolvingSymlinksInPath()
     let bin = URL.currentDirectory().appending(path: "target/debug").resolvingSymlinksInPath()
@@ -57,6 +115,14 @@ import Foundation
     precondition(
       d.rows.count == 8 && Set(d.rows.suffix(3).map { String($0.text.prefix(6)) }) == ["mock-A", "mock-B", "mock-G"])
     precondition(d.register.reports.count == 6 && d.progress.isEmpty && !d.sending)
+    let restored = Desk(folder: root)
+    let receipts = restored.register.reports.values.filter { $0.member.engine.cli }
+    precondition(receipts.count == 3 && receipts.allSatisfy { $0.target.hasPrefix("指紋 ") && $0.target.count == 19 })
+    let saved = try String(contentsOf: root.appending(path: "parley.json"), encoding: .utf8)
+    precondition(
+      !saved.contains("binaryId") && !saved.contains("homeId") && !saved.contains("fake-claude")
+        && !saved.contains("fake-agy"))
+    precondition((try? d.profiles.call(ready.lanes[0])) == nil)
     team.leader = team.members.last?.id
     try d.replaceTeam(team)
     d.input = "預設"
@@ -68,7 +134,7 @@ import Foundation
     d.remove(nil, confirmedWipe: true)
     precondition(Desk(folder: root).register.reports.isEmpty && d.register.teams.isEmpty)
     print(
-      "Group runtime: 13 checks; 3 simulated, 3 concurrent actual Rust adapters with fake A/B/G binaries; no network.")
+      "Group runtime: 16 checks; 3 simulated, 3 concurrent actual Rust adapters with fake A/B/G binaries; no network.")
   }
   @MainActor static func main() async throws {
     var n = Notebook()
@@ -119,8 +185,8 @@ import Foundation
     let stale = try Batch(proposal, in: n)
     _ = try n.add("週二", kind: "decision", old: [changed])
     precondition((try? stale.consume(current: proposal, in: n)) == nil)
+    print("Group: 17 contract checks, no dispatch in this suite.")
+    try interaction()
     try await workflow()
-    print(
-      "Group: 17 route, scope, replay, budget and memory checks passed. Rust plus synthetic paths; zero dispatches.")
   }
 }

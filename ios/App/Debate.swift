@@ -204,7 +204,7 @@ struct Entry: View {
       }.disabled(!ready || d.input.isEmpty || d.loading || d.sending)
     } else if ["current", "conflict"].contains(row.status) {
       HStack(spacing: 20) {
-        action(row.status == "conflict" ? "同範圍裁決" : "更新決定") { ui.reply(d, row, "decision") }
+        action(row.status == "conflict" ? "同範圍裁決" : "更新決定") { ui.reply(d, row, "decision", resolveAll: true) }
         action("提異議") { ui.reply(d, row, "dissent") }
       }.font(TypeScale.small.bold()).foregroundStyle(t.action)
     } else if row.status == "answer" && !row.mask && !privateLink(row.text) {

@@ -49,6 +49,28 @@ struct Team: Codable, Equatable {
       && Set(members.map { $0.name.lowercased() }).count == members.count
       && leader.map(ids.contains) != false
   }
+  // Only leading, whitespace-separated addresses are commands. Quoted prose stays prose.
+  func addressed(_ raw: String) throws -> (ids: [String], text: String) {
+    var body = raw.drop(while: \.isWhitespace)
+    let names = members.map(\.name).sorted { $0.count > $1.count } + ["所有人"]
+    var ids = [String]()
+    while body.first == "@" {
+      body.removeFirst()
+      guard
+        let name = names.first(where: {
+          body.hasPrefix($0) && body.dropFirst($0.count).first?.isWhitespace != false
+        })
+      else { throw Trouble(code: "mention") }
+      let group = members.filter { name == "所有人" || $0.name == name }
+      guard !group.isEmpty else { throw Trouble(code: "mention") }
+      for member in group where !ids.contains(member.id) { ids.append(member.id) }
+      body = body.dropFirst(name.count).drop(while: \.isWhitespace)
+    }
+    if !body.hasPrefix("「"), body.split(whereSeparator: \.isWhitespace).contains(where: { $0.hasPrefix("@") }) {
+      throw Trouble(code: "mention")
+    }
+    return (ids, ids.isEmpty ? raw : String(body))
+  }
   func recipients(_ selected: [String]) throws -> [Member] {
     let requested = selected.isEmpty ? [leader].compactMap { $0 } : selected
     let chosen = members.filter { requested.contains($0.id) }
@@ -62,12 +84,15 @@ struct Register: Codable {
   var mentions = [String: [String]]()
 }
 struct Receipt: Codable {
-  let member: Member, target: String, digest: String, request: String, batch: String, leader: Bool
+  let member: Member, digest: String, request: String, batch: String, leader: Bool
+  var target: String
+  var statuses: [String: String]?
   let estimates: Int, reserve: Int, elapsed: Int, mock: Bool, expires: Int
   let quotes: [String]
 }
 struct Lane: Identifiable {
   let member: Member, id: String, target: String, query: Object, proof: Object, tokens: Int
+  let binding: Object
   var reserve: Int { member.engine.gateway ? 500_000 : 0 }
   var payload: Object { proof.obj("payload") }
   var quotes: [Object] { payload.list("quotes") }
@@ -99,6 +124,9 @@ struct GroupDraft: Equatable {
       "references": draft.refs, "requests": rows.map(\.wire), "expires": until,
       "tokens": rows.reduce(0) { $0 + $1.tokens }, "reserveMicros": rows.reduce(0) { $0 + $1.reserve },
     ])
+  }
+  static func auditTarget(_ target: String, _ engine: Engine) -> String {
+    engine.cli ? "指紋 " + hash(Data(target.utf8)).prefix(16) : target
   }
   private static func hash(_ bytes: Data) -> String {
     SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
@@ -153,15 +181,15 @@ struct GroupDraft: Equatable {
       q["question"] = question
       q["destination"] = engine.gateway ? engine.rawValue : "local"
       // Core hashes this opaque binding, not an actual URL or a voice-controlled command.
-      q["endpoint"] = Self.hash(
-        try sortedData([
-          "target": target, "engine": engine.rawValue, "member": member.id,
-          "batch": id, "key": key, "revision": draft.team.revision.uuidString, "max": budget,
-        ]))
+      let binding: Object = [
+        "target": target, "engine": engine.rawValue, "member": member.id,
+        "batch": id, "key": key, "revision": draft.team.revision.uuidString, "max": budget,
+      ]
+      q["endpoint"] = Self.hash(try sortedData(binding))
       let result = try n.call("preview", ["query": q, "now": now])
       let lane = Lane(
         member: member, id: key, target: target, query: q, proof: result.obj("preview"),
-        tokens: result["tokens"] as? Int ?? 0)
+        tokens: result["tokens"] as? Int ?? 0, binding: binding)
       guard lane.payload["missing"] as? [String] == [], !privateLink(question),
         lane.quotes.allSatisfy({ !privateLink($0.text) && !privateLink($0.str("author")) }),
         Set(draft.refs).isSubset(of: Set(lane.quotes.map(\.eventID)))

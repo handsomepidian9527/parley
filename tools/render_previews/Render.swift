@@ -472,7 +472,7 @@ struct Plate:View {
       if wide && sheet {
         Studio(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.25))
         view.frame(width:name=="create" ? 950:700,height:730).background(t.canvas).clipShape(RoundedRectangle(cornerRadius:24))
-          .shadow(color:.black.opacity(0.24),radius:20,y:8)
+          .compositingGroup().shadow(color:.black.opacity(0.17),radius:18,y:8)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
       .environment(\.locale,Locale(identifier:"zh_Hant_TW"))

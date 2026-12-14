@@ -63,6 +63,7 @@ struct Trouble: LocalizedError {
   var errorDescription: String? {
     switch code {
     case "hidden": return "指定原句、關聯或網址無法分享。請改選本群公開原句，或只在本機記錄。"
+    case "mention": return "請將 @成員名 放在訊息開頭，以空白分開，或直接點選成員。未送出。"
     case "members": return "請選擇本群成員，並檢查名稱、任務與領隊設定。"
     case "profile": return "本機引擎尚未綁定或設定已變更。請先核對電腦上的路徑與身分。"
     case "narrow_topic": return "資料太多。請縮小範圍或另開房間，重要異議不會自動刪減。"

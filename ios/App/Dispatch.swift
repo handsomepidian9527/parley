@@ -29,24 +29,27 @@ extension Desk {
     background = !input.isEmpty
     wake = false
   }
+  var typedRecipients: Bool {
+    !background && kind == "note" && !work && !local && old.isEmpty
+      && input.drop(while: \.isWhitespace).first == "@"
+  }
   var waking: Bool {
-    wake || (!background && team.leader != nil && kind == "note" && !work && !local && !privateLink(input))
+    wake || typedRecipients
+      || (!background && team.leader != nil && kind == "note" && !work && !local && !privateLink(input))
   }
   func typed(_ raw: String) {
     input = raw
-    guard !local, kind == "note", !work, old.isEmpty, let at = raw.lastIndex(of: "@"),
-      at == raw.startIndex || raw[raw.index(before: at)].isWhitespace
+    guard !local, kind == "note", !work, old.isEmpty, !background, raw.last?.isWhitespace == true,
+      let result = try? team.addressed(raw), !result.ids.isEmpty, result.text.isEmpty
     else { return }
-    let word = String(raw[raw.index(after: at)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-    guard raw.last?.isWhitespace == true || word == "所有人" else { return }
-    if word == "所有人" && !team.members.isEmpty {
-      mentions = team.members.map(\.id)
-    } else if let m = team.members.first(where: { $0.name == word }) {
-      if !mentions.contains(m.id) { mentions.append(m.id) }
-    } else {
-      return
-    }
-    input = String(raw[..<at])
+    let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !team.members.contains(where: { ("@" + $0.name).hasPrefix(token + " ") }) else { return }
+    applyMentions(result)
+  }
+  func applyMentions(_ parsed: (ids: [String], text: String)) {
+    guard !parsed.ids.isEmpty else { return }
+    for id in parsed.ids where !mentions.contains(id) { mentions.append(id) }
+    input = parsed.text
     wake = true
   }
   var candidates: [Member] {
@@ -88,11 +91,18 @@ extension Desk {
       for engine in Set(engines) where engine.cli { bindings[engine] = try profiles.binding(engine) }
     #endif
     return GroupDraft(
-      team: team, to: mentions, text: input.isEmpty ? "請報到，簡述你在這一輪的工作。" : input, refs: replyIDs,
+      team: team, to: mentions,
+      text: input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "請報到，簡述你在這一輪的工作。" : input, refs: replyIDs,
       ticket: ticket, access: account, bindings: bindings)
   }
   func submit() {
     guard !sending, !loading else { return }
+    if kind == "note", old.isEmpty, !work, !local, !background || wake, input.contains("@") {
+      do { applyMentions(try team.addressed(input)) } catch {
+        message = error.localizedDescription
+        return
+      }
+    }
     if !waking {
       save()
       return
@@ -135,7 +145,7 @@ extension Desk {
               if lane.member.engine == .mock {
                 try await Task.sleep(for: .milliseconds(420 + index * 375))
                 outcome = (
-                  "報到！我會" + lane.member.duty + (lane.quotes.isEmpty ? "" : " 已收到 \(lane.quotes.count) 句共享記憶。"), true
+                  "報到！我會" + lane.member.duty, true
                 )
               } else if lane.member.engine.gateway, let account = prepared.access {
                 outcome = try await account.send(lane.proof, to: lane.member.engine.rawValue, key: lane.id)
@@ -163,8 +173,11 @@ extension Desk {
               text, kind: "answer", author: lane.member.name, source: "model", parent: ask, local: true)
             var updated = register
             updated.reports[id] = Receipt(
-              member: lane.member, target: lane.target, digest: lane.digest, request: lane.id,
-              batch: consent.id, leader: prepared.team.leader == lane.member.id, estimates: lane.tokens,
+              member: lane.member, digest: lane.digest, request: lane.id,
+              batch: consent.id, leader: prepared.team.leader == lane.member.id,
+              target: Batch.auditTarget(lane.target, lane.member.engine),
+              statuses: lane.quotes.reduce(into: [:]) { $0[$1.eventID] = $1.status },
+              estimates: lane.tokens,
               reserve: lane.reserve, elapsed: ms,
               mock: simulated, expires: consent.expires, quotes: lane.quotes.map(\.eventID))
             try commit(next, roster: updated)
@@ -215,9 +228,11 @@ extension Desk {
         var data = try JSONSerialization.jsonObject(with: Data(lane.target.utf8)) as? Object
       else { throw Trouble(code: "profile") }
       data["proof"] = lane.proof
+      data["binding"] = lane.binding
       let current = folder.appending(path: lane.id)
       guard !Task.isCancelled else { throw Trouble(code: "expired") }
-      try FileManager.default.createDirectory(at: current, withIntermediateDirectories: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try FileManager.default.createDirectory(at: current, withIntermediateDirectories: false)
       let process = Process()
       let input = Pipe()
       let output = Pipe()

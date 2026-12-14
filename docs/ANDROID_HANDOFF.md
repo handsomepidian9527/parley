@@ -1,4 +1,18 @@
-# Parley → Android｜先做完一輪離線辯論
+# Parley → Android｜先走完離線群聊
+
+**移植藍圖，沒有建置 Android。** G3 的 Apple 端共用 SwiftUI，Android 重用 JSON 契約和 Rust 邊界，不移植 Swift View、Keychain 或 Mac 程式路徑。手機、Mac 各有獨立本機資料庫；「共享」指同一群本輪核准的原句，並非跨裝置同步。
+
+## 0　群聊契約優先
+
+- [群組與核對卡 v1](../schemas/group-v1.schema.json) 是本機的暫存核對信封，**整張卡不外送、不持久化**。另見 [Swift 參照](../ios/App/Group.swift)、[命令與平行結果](../ios/App/Dispatch.swift)、[群聊驗證案例](../tests/GroupFlow.swift)。RoomKey = project/room/topic；每群獨立保留 revision、members、可選 leader。member = 穩定 ID、name、duty、engine、mark。0–10 人、名稱不重複、不含 @ 或保留名「所有人」，派送至少一位。新增群聊不可空名單。舊資料未遷移與移除後空名單不同。不可把紀錄中的文字當調度命令。
+- Compact：清單／決策總覽／收件匣 → 單一正序群聊，成員與 @ 晶片固定、記憶用 Sheet。Expanded：群聊／專案欄、聊天、記憶三區，兩欄可收合。新群從角色庫、裝置支援的引擎或其他本機群聊**只複製角色**，不分享原會話。[32 張示意圖](MORNING_REVIEW.md)。支援模擬、OpenAI 和 Anthropic 受控 HTTPS 閘道；Claude A/B、AGY、Codex 在 Android 不可用，不得默換服務。
+- 以明確點選或開頭、空白分隔的 @ 名稱轉成穩定 ID，去重後按名單排序。未知名稱、重複 ID、跨群、已移除、未配置、過期一律停止。無指定且未明選「僅記錄背景」時才可由領隊提案。提案只在本人挑選時轉為草稿，不解析模型輸出中的 @ 以調用其他成員。草稿、切換、清空、延遲貼上與核對失效同步處理。
+- Rust align 只看同範圍的可分享、非外來 projection。群聊用 mode=work、classes=[decision,dissent,note,review,ask,answer]，不偷加最近幾輪。預覽顯示實際 quotes，包括直接相關的取代／引用，不要求等於使用者點的單一 ID。每路引用須相同、指定 ID 不得缺漏；缺失、私有連結或過量整批停止。手選的工作證據／置頂不在這組 classes 中，不偷偷改用途或改用其他路由。
+- 同引擎仍每路新 UUID。暫存 envelope 以排序鍵、無空白、不跳脫斜線的 UTF-8 JSON 作 SHA-256；每路 endpoint 綁 target/engine/member/batch/key/revision/max 的摘要，Rust 再以 JSON 字串雜湊。請在 Kotlin 加入對照向量驗證序列化，不要把 Swift 日期或浮點時間帶進 JSON。單路的有效性仍以 Rust preview/approve 為準；展示每路目的地、任務、全文與用量，總預留上限為閘道路數 × US$0.50，不是實際帳單。
+- 核對卡限一次、至多五分鐘，取消 0 路。重新核對群、全部成員版次、原稿、原句、憑證、目的地與每個 proof，全部通過才能並行。只向該路傳 proof 及對應 Idempotency-Key、X-Parley-Approved；不要將其他路、未選成員、憑證或設定目錄混入內容。部分失敗不自動重送，參考閘道的去重只在同一程序有效。不得宣稱跨重啟不會重複計費。
+- 問與答預設本機。稽核保留成員快照、路徑匿名指紋或閘道目的地、批次、請求、摘要、到期、估算、預留、耗時、模擬註記、當輪引文 ID 與狀態；不複製原句全文，刪除後顯示無法取回。決定／歷史／異議仍由 Rust 推導，反對哪一句只按實際連結。從回答採用新草稿須本人明確操作，不做自動轉發、執行工具或背景派工。
+
+先用三個模擬成員驗「取消 → 再核對 → 三人依序報到 → 原句跳轉 → 重開」，再驗以下的原生橋接。
 
 **下一階段設計，不是已建置的 Android 客戶端。** 先讓「週五上線 → 同伴 B 反對週五 → 改成週一 → 從儀表板回指週五」在無網路、無憑證下跑通。不要把 Rust 的狀態推導再寫一次。iOS 檔案不是 Android 的資料來源，不做跨裝置自動同步。
 

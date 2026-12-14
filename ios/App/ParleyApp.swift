@@ -20,7 +20,8 @@ import UniformTypeIdentifiers
       d.message = "請先完成目前草稿。"
       return
     }
-    d.input = "「\(row.author)：\(row.text)」\n"
+    let source = d.register.reports[row.eventID]?.mock == true ? "（模擬）" : ""
+    d.input = "「\(row.author)\(source)：\(row.text)」\n"
     d.kind = decision ? "decision" : dissent ? "dissent" : "note"
     attaching = dissent
     if !dissent && !decision { d.wake = true }
@@ -72,7 +73,7 @@ import UniformTypeIdentifiers
     d.input.isEmpty && d.kind == "note" && d.replyIDs.isEmpty && d.old.isEmpty
   }
   func firstDecision(_ d: Desk) {
-    guard d.rows.isEmpty, !d.sending, !d.loading else { return }
+    guard d.rows.allSatisfy(\.helper), !d.sending, !d.loading else { return }
     if canBegin(d) {
       d.kind = "decision"
       d.wake = false
@@ -80,7 +81,8 @@ import UniformTypeIdentifiers
     }
     edit = UUID()
   }
-  func reply(_ d: Desk, _ row: Object, _ kind: String) {
+  func reply(_ d: Desk, _ row: Object, _ kind: String, resolveAll: Bool = false) {
+    guard kind != "decision" || ["current", "conflict"].contains(row.status) else { return }
     if kind == "decision" && d.local && !row.mask {
       d.message = "目前只留本機。請先收錄草稿，或選擇非書籤類別後自行關閉「只留本機」，再更新可分享的決定。"
       return
@@ -88,7 +90,7 @@ import UniformTypeIdentifiers
     d.mentions = []
     d.wake = false
     d.replyIDs = kind == "decision" ? [] : [row.eventID]
-    d.old = kind == "decision" ? row.decisions(in: d.rows) : []
+    d.old = kind == "decision" ? (resolveAll ? row.decisions(in: d.rows) : [row.eventID]) : []
     d.kind = kind
     d.local = row.mask || d.local && kind != "decision"
     edit = UUID()

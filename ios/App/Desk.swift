@@ -149,6 +149,9 @@ final class Walkthrough: ObservableObject, Identifiable {
         book.room = rooms.first { $0.roomKey == savedRoom } ?? r
         if let value = saved["register"] {
           register = try JSONDecoder().decode(Register.self, from: JSONSerialization.data(withJSONObject: value))
+          for (id, report) in register.reports where report.member.engine.cli && !report.target.hasPrefix("指紋 ") {
+            register.reports[id]?.target = Batch.auditTarget(report.target, report.member.engine)
+          }
         }
         book.state = saved.obj("state")
         library = try allRecords(book)
@@ -337,7 +340,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     }
   }
   func sample() {
-    guard rows.isEmpty, !loading, !sending else { return }
+    guard rows.allSatisfy(\.helper), !loading, !sending else { return }
     attempt { demo = try Walkthrough() }
   }
   func remove(_ id: String?, confirmedWipe: Bool = false) {

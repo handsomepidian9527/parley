@@ -11,6 +11,12 @@ import SwiftUI
   @Published var edit: String?
   let roles = Member.catalog
   var ready = false
+  func canSave(editing: Bool) -> Bool {
+    team.valid
+      && (editing
+        || (!team.members.isEmpty && name.count <= 80 && title.count <= 80
+          && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+  }
   func add(_ member: Member) {
     var new = member
     new.id = UUID().uuidString
@@ -49,7 +55,7 @@ struct GroupEditor: View {
   }
   func save() {
     do {
-      guard !d.sending, form.team.valid else { throw Trouble(code: "members") }
+      guard !d.sending, form.canSave(editing: ui.editing) else { throw Trouble(code: "members") }
       if ui.editing {
         try d.replaceTeam(form.team)
       } else {
@@ -128,6 +134,12 @@ struct GroupEditor: View {
               #endif
               Text("只有領隊能提議分工，其餘成員向領隊匯報。不指定對象時預設喚醒領隊；派送前仍由你核對。").font(TypeScale.caption).foregroundStyle(t.quiet)
             }.padding(13).paper(t.wash, 13)
+            if ui.editing
+              && d.rows.contains(where: { row in row.helper && !d.team.members.contains { $0.id == row.eventID } })
+            {
+              Text("有未列入的舊助手。用房內篩選搜尋「Parley 助手」可查看原本的本機紀錄。")
+                .font(TypeScale.caption).foregroundStyle(t.quiet)
+            }
             if wide {
               HStack(alignment: .top, spacing: 20) {
                 library.frame(width: geo.size.width * 0.43)
@@ -141,10 +153,7 @@ struct GroupEditor: View {
           }.padding(.horizontal, 17).padding(.vertical, 8)
         }
         if !form.error.isEmpty { Text(form.error).foregroundStyle(t.concern).font(TypeScale.caption) }
-        let ok =
-          form.team.valid && (ui.editing || !form.team.members.isEmpty)
-          && !form.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && form.title.count <= 80
-          && form.name.count <= 80
+        let ok = form.canSave(editing: ui.editing)
         if !ok && !form.team.members.isEmpty { Text("名稱請勿重複或含網址，任務須填寫。每群最多 10 位。").font(TypeScale.caption) }
         MainAction(ui.editing ? "儲存變更" : "創建群聊", disabled: !ok || d.sending, action: save).padding(16)
       }
