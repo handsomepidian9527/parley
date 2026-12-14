@@ -62,6 +62,9 @@ struct Trouble: LocalizedError {
   var code: String
   var errorDescription: String? {
     switch code {
+    case "hidden": return "指定原句、關聯或網址無法分享。請改選本群公開原句，或只在本機記錄。"
+    case "members": return "請選擇本群成員，並檢查名稱、任務與領隊設定。"
+    case "profile": return "本機引擎尚未綁定或設定已變更。請先核對電腦上的路徑與身分。"
     case "narrow_topic": return "資料太多。請縮小範圍或另開房間，重要異議不會自動刪減。"
     case "hash_mismatch", "quarantined", "invalid_pack": return "檔案內容有衝突或已變更。這批未匯入。"
     case "expired", "approval_invalid": return "預覽過期、缺少引用或內容已更動，請重新核對。"
@@ -82,10 +85,19 @@ func isLink(_ text: String) -> Bool {
   return text.range(of: scheme, options: .regularExpression) != nil
 }
 func privateLink(_ text: String) -> Bool {
-  let scheme = #"(?i)([a-z][a-z0-9+.-]*://|//[^\s/]|\b(?:mailto:|javascript:|data:text/|tel:|www\.))"#
-  let domain = #"(?i)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]+)(?![a-z0-9-])"#
-  return isLink(text.trimmingCharacters(in: .whitespacesAndNewlines))
-    || [scheme, domain].contains(where: { text.range(of: $0, options: .regularExpression) != nil })
+  // Check protocols separately: a real absolute URL can itself end in a source extension.
+  let protocolName = #"(?i)://|(?<![a-z0-9_])(?:mailto:|javascript:|data:|tel:|www\.)"#
+  let tlds =
+    "com|org|net|edu|gov|mil|int|info|biz|name|museum|app|dev|tech|xyz|cloud|blog|site|shop|online|pro|link|moe|test|example|local|onion|life|news|today|website|store|studio|tools|design|space|live|world|digital|agency|company|network|travel|ai|social|art|email|one|top|team|chat|page|wiki|codes|xn--[a-z0-9-]+"
+  // A bare source suffix is ambiguous. Explicit host syntax with a path still wins.
+  let country = #"(?!(?:rs|md|js|ts|go|py|sh|rb|kt|cs|pl|fs|vb|tx|h|mm)\b)[a-z]{2}"#
+  let path = #"[a-z]{2,63}(?=[/?#]|:\d{1,5}/)"#
+  let host =
+    #"(?i)(?<![a-z0-9-])(?:[a-z0-9][a-z0-9-]{0,62}\.){1,24}(?:"# + [tlds, country, path].joined(separator: "|")
+    + #")(?![a-z0-9-]|\.[a-z0-9])"#
+  let address =
+    #"(?:\b\d{1,3}\.){3}\d{1,3}(?!\d)|//(?:\[[a-fA-F0-9:]+\]|[\w-]+(?:\.[\w-]+)+|[\w-]+(?=[:/])|localhost\b)"#
+  return [protocolName, host, address].contains { text.range(of: $0, options: .regularExpression) != nil }
 }
 func gatewayAnswer(_ response: Object, status: Int, destination: String) throws -> String {
   let rejects = [

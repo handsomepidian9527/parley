@@ -54,6 +54,19 @@ import Foundation
     ]
     precondition(privateCases.allSatisfy(privateLink))
     precondition(!["B:反對", "A: yes", "Q1:why?", "TODO: 改週一", "版本 1.2", "hotel:好"].contains(where: privateLink))
+    let technical = [
+      "Desk.swift", "main.rs", "Node.js", "app.json", "Cargo.toml", "README.md", "// comment", "//comment",
+      "檢查 Node.js 與 Desk.swift；不是網址", "main.rs:25", "B:反對", "docs.app.json",
+    ]
+    let urls = [
+      "youtu.be/abc", "example.it/private", "example.nl", "example.es?a=1", "README.md；example.techies#test",
+      "README.md 與 example.org/private", "// 註解 (https://host)", "//host/path", "請看 https://example.org/Desk.swift",
+      "MAILTO:a@b", "data:image/png;base64,xx", "javascript:x", "tel:8",
+      "www.example.test", "https://README.md", "來看example.tw", "//example.org/path", "example.com.tw:8080/api",
+      "例：192.168.1.12/data", "see custom://host", "example.dev", "test.co.uk", "foo.ai/", "這筆data:application/pdf",
+    ]
+    precondition(!technical.contains(where: privateLink) && urls.allSatisfy(privateLink))
+    print("PrivateLink: \(technical.count + urls.count) filename, comment and URL regressions")
     func outcome(_ code: Int, _ object: Object) -> String {
       do { return try gatewayAnswer(object, status: code, destination: "openai") } catch let e as Trouble {
         return e.code

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:parley:group:1",
+  "description": "Local batch envelope. Never post the aggregate, unselected roster, credentials or CLI paths. Digest covers the sorted UTF-8 envelope before consent; each proof is independently recomputed.",
+  "type":"object","additionalProperties":false,
+  "required":["version","id","room","team","text","references","requests","expires","tokens","reserveMicros"],
+  "properties":{
+    "version":{"const":1},"id":{"type":"string","format":"uuid"},"room":{"type":"string","pattern":"^[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+$"},
+    "team":{"$ref":"#/$defs/team"},"text":{"type":"string","minLength":1},"references":{"type":"array","items":{"type":"string"}},
+    "requests":{"type":"array","minItems":1,"maxItems":10,"items":{"$ref":"#/$defs/lane"}},
+    "expires":{"type":"integer","minimum":0},"tokens":{"type":"integer","minimum":0},"reserveMicros":{"type":"integer","minimum":0,"maximum":5000000}
+  },
+  "$defs":{
+    "team":{"type":"object","additionalProperties":false,"required":["revision","members"],"properties":{
+      "revision":{"type":"string","format":"uuid"},"leader":{"type":"string"},
+      "members":{"type":"array","maxItems":10,"items":{"$ref":"#/$defs/member"}}}},
+    "member":{"type":"object","additionalProperties":false,"required":["id","name","duty","mark","engine"],"properties":{
+      "id":{"type":"string","minLength":1},"name":{"type":"string","minLength":1},"duty":{"type":"string","minLength":1},
+      "mark":{"type":"integer","minimum":0,"maximum":5},
+      "engine":{"enum":["mock","openai","anthropic","claudeA","claudeB","agy"]}}},
+    "lane":{"type":"object","additionalProperties":false,"required":["id","member","target","proof","tokens","reserveMicros"],"properties":{
+      "id":{"type":"string","format":"uuid"},"member":{"type":"string"},"target":{"type":"string"},
+      "proof":{"$ref":"urn:parley:wire:1#/$defs/approval"},
+      "tokens":{"type":"integer","minimum":0},"reserveMicros":{"enum":[0,500000]}}}
+  }
+}

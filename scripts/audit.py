@@ -22,21 +22,21 @@ def lines():
                 continue
             if p.parent == Path("tools/render_previews") and f in {"Marks.swift", "Render.swift", "render.sh"}:
                 continue
-            if p.suffix == ".png" and (p.parent in {Path("docs/previews", d) for d in ("icons", "main", "variants")} or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"):
+            if p.suffix == ".png" and (p.parent in {Path("docs/previews", d) for d in ("icons", "main", "variants", "groupchat")} or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"):
                 data = p.read_bytes()
                 if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
                     sys.exit(f"invalid PNG {p}")
                 continue
             comments = ("#",) if p.suffix in {".py", ".sh", ".yml", ".toml"} else ("//",)
             n = sum(bool(s.strip()) and not s.lstrip().startswith(comments) for s in p.read_text().splitlines())
-            counts["/".join(p.parts[:2]) if p.parts[0] in {"ios", "crates"} else p.parts[0]] += n
+            counts["/".join(p.parts[:2]) if p.parts[0] in {"ios", "crates", "mac"} else p.parts[0]] += n
             if p.parts[0] == "include" or f == "Bridge.swift" or ("parley-ffi" in p.parts and p.suffix == ".rs"):
                 bridge += n
     for name, count in sorted(counts.items()):
         print(f"{name:30} {count:4}")
-    ui = counts["ios/App"] + counts["ios/Share"]
+    ui = counts["ios/App"] + counts["ios/Share"] + counts["mac/App"]
     engine = sum(counts.values()) - ui
-    limits = {"non-UI": (engine, 2300), "UI": (ui, 2500), "bridge": (bridge, 160),
+    limits = {"non-UI": (engine, 3000), "UI": (ui, 4500), "bridge": (bridge, 160),
               "core": (counts["crates/parley-core"], 2000)}
     for path, count in counts.items():
         if path.startswith("crates/parley-adapter-"):

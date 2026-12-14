@@ -15,6 +15,9 @@ xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -
 xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/*.swift tests/DeskFlow.swift \
   target/debug/libparley_ffi.a -o .build/desk-flow
 .build/desk-flow
+xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/*.swift tests/GroupFlow.swift \
+  target/debug/libparley_ffi.a -o .build/group-flow
+.build/group-flow
 # Isolate generated simulator project: preserve the user's signing choices and device slice.
 build=$(mktemp -d "$PWD/.build/simulator.XXXXXX")
 echo "Verification project: $build"

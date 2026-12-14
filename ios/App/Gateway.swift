@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-struct Access: Codable {
+struct Access: Codable, Equatable {
   var base: String, token: String, until: Date
   static let key: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: "test",
@@ -41,11 +41,14 @@ struct Access: Codable {
             == errSecSuccess)
     else { throw Trouble(code: "storage") }
   }
+  func url(for destination: String) -> URL? {
+    web(base)?.appending(path: "v1/chat/\(destination)")
+  }
   func send(_ proof: Object, to destination: String) async throws -> String {
-    guard let url = web(base), until > Date(), ["openai", "anthropic"].contains(destination) else {
+    guard let url = url(for: destination), until > Date(), ["openai", "anthropic"].contains(destination) else {
       throw Trouble(code: "unconfigured")
     }
-    var req = URLRequest(url: url.appending(path: "v1/chat/\(destination)"), timeoutInterval: 25)
+    var req = URLRequest(url: url, timeoutInterval: 25)
     req.httpMethod = "POST"
     req.httpBody = try JSONSerialization.data(withJSONObject: proof)
     req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
