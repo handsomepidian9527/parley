@@ -177,7 +177,7 @@ struct Plate:View {
             .background(t.action,in:Circle()).padding(.trailing,37).opacity(d.inbox.isEmpty ? 0:1)
         }
       }.padding(.top,8).padding(.bottom,23).background(t.card)
-    } else if shot.room { Composer(d:d).padding(.bottom,22) }
+    } else if shot.room { MessageBar(d:d,ui:ui).padding(.bottom,22) }
     else if shot.sheet {ReviewControls(d:d,p:f.p,now:Date()).padding(.bottom,22)}
   }
   func tabGlyph(_ label:String,_ icon:String,_ selected:Bool)->some View {
@@ -188,13 +188,10 @@ struct Plate:View {
     switch shot{
     case .rooms,.first: RoomIndex(d:d,ui:ui)
     case .decisions: Decisions(d:d,ui:ui)
-    case .empty: EmptyRoom(d:d,ui:ui).padding(.horizontal,16).padding(.top,36)
+    case .empty,.debate,.helperResult: ChatTimeline(d:d,ui:ui,wide:false)
     case .sample,.found:
       if let demo=d.demo { DemoTimeline(example:demo,found:demo.found,reveal:{}) }
-    case .helpers,.helperResult,.debate:
-      VStack(spacing:12){
-        ForEach(d.rows.reversed(),id:\.eventID){row in Entry(d:d,ui:ui,row:row)}
-      }.padding(.horizontal,16).padding(.vertical,8)
+    case .helpers: SeatPicker(d:d,ui:ui)
     case .inbox:
       VStack(spacing:12) {
         InboxLead(d:d)
@@ -209,11 +206,10 @@ struct Plate:View {
   var body:some View{
     VStack(spacing:0){
       top
-      if shot.room {Board(d:d,ui:ui)}
-      GeometryReader{g in
+      if shot.room { content } else { GeometryReader{g in
         content.frame(width:g.size.width).fixedSize(horizontal:false,vertical:true)
           .frame(width:g.size.width,height:g.size.height,alignment:shot == .settingsTail ? .bottom : .top).clipped()
-      }
+      } }
       bottom
     }.frame(width:393,height:852).typePage(t)
       .environment(\.colorScheme,t.scheme).environment(\.locale,Locale(identifier:"zh_Hant_TW"))

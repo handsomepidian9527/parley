@@ -201,7 +201,6 @@ extension Desk {
   }
   @Published var search = ""
   @Published var filter = ""
-  @Published var expanded = false
   @Published var deleting: String?
   @Published var link: URL?
   @Published var targets = [URL: Room]()
@@ -209,7 +208,6 @@ extension Desk {
   @Published var discard: Incoming?
   func visit(_ d: Desk, _ room: Room, at target: String? = nil) {
     guard d.select(room) else { return }
-    expanded = false
     resetFilter()
     tab = 0
     path = [room]
@@ -231,7 +229,6 @@ extension Desk {
     attaching = false
     resetFilter()
     search = ""
-    expanded = false
 
     targets = [:]
     deleting = nil

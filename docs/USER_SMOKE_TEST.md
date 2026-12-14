@@ -23,3 +23,41 @@
 4. **iPhone**：先做上方離線操作。正式閘道需自行備妥受信任、受控的私人 HTTPS 入口，本版未部署；手機的 127.0.0.1 不指向 Mac。沒有 HTTPS 就停在模擬，不公開開埠。
 
 回報只需「哪一步、通過／失敗、已遮蔽的錯誤摘要」。不用附帳號、金鑰、路徑、帳單或提示內容。
+
+## A · ChatGPT 方案：只驗證 Mac 本機個人登入
+
+1. 離線先看「設定 → 連接模型 → ChatGPT 方案 · 僅驗證登入」，不按按鈕不啟動授權。這不是 API 閘道，也不會讀取 Codex 的登入。
+2. 以下只由本人自願連線測試。按 **Continue with ChatGPT**，確認瀏覽器是 `auth.openai.com`，同一帳號、同一工作區，首次確認 Parley 的身分、離線與方案權限。取消、超時或換登記應停下，勿傳回網址、代碼或憑證。
+3. 回 Parley 看結果。通過只代表本次簽章、身分與權限核對成功。登記編號沿用原工作區，但不能證明目前工作區；工作區未驗證，派送鎖定。程式不保留 token，只留本機主機識別、登記編號和身分雜湊。若要撤回，在 ChatGPT 設定解除授權；關閉、清除本機不會撤銷遠端。
+4. 使用者可在 ChatGPT 關閉超額用點數並將此應用程式每週上限設為低於 100%。這不是剩餘額度證明。此入口不發模型請求，額度不明、可能需點數、權限不符或失效都不會改走 API key。正式登入與計費未實測。
+
+[官方本機註冊與回呼](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) · [方案與用量](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
+
+## Mac 本人驗收單｜Claude Code A／B 與 AGY
+
+**先看這一條：離線驗收只查鎖，不會解鎖，也不會測登入。** 不需要把任何憑證貼進 Parley。使用全新的無機密測試環境，不掛日常專案，不附 Git 變更、私有筆記或對話。若全域、擴充套件或工作區有未知自動化，停在離線。
+
+### 不連供應商：先確認該停的確實停下
+
+- [ ] Mac「設定 → 連接模型 → 本機工具與雙分身 → AGY」按「離線驗收」。預期顯示「AGY 派送仍鎖定」；其他結果請停止。此步只驗綁定層明確拒絕，不需填路徑，不啟動 CLI。核對綁定即使顯示「路徑符合」，也不表示身分、訂閱或安全設定已驗證。
+- [ ] 在已備妥專案內工具與離線快取的可信 Parley 根目錄，由本人執行以下**一條離線預檢指令**。只跑合成資料與測試替身，不使用個人 AGY。缺工具、快取或未出現最後通過字樣就停；不要改成連網安裝或改跑真實工具。
+
+```sh
+/usr/bin/env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$PWD/.build/home" /bin/bash --noprofile --norc <<'AGY_OFFLINE'
+set -euo pipefail
+source scripts/env.sh
+export CARGO_BUILD_JOBS=2
+cargo test --locked --offline -p parley-cli --test review -- --exact review --nocapture |
+  awk '{print} /^test result: ok\. 1 passed; 0 failed;/ {ok=1} END {exit !ok}'
+echo '離線替身通過；AGY 正式派送仍關閉。'
+AGY_OFFLINE
+```
+
+- [ ] [離線案例](AGY_ACP_FIXTURE.md)：真正的 Parley CLI 拒絕 AGY；測試入口接受純文字，遇到權限要求、非文字或錯型立即停止，不保留半答。這不是以本人帳號跑過 `agy acp`，也不證明沒寫入測試檔。
+
+### 只有本人操作官方工具：兩條通道分開核對
+
+- [ ] **Claude Code A／B**：只用本人安裝的[原版 Claude Code](https://code.claude.com/docs/en/legal-and-compliance)。A、B 各用獨立、不相含的設定目錄；依序在各自環境以 [`/status`](https://code.claude.com/docs/en/authentication) 私下核對帳號與訂閱來源。若是 API、代付、額外用量已開啟或狀態不明或兩席身分無法區分，停止。目錄不同不保證帳號不同。
+- [ ] 在 Mac 分別綁定兩席，重開需重核。各自先用「只回答：甲」或「只回答：乙」預覽並取消。只有確定接受供應商用量、核對席位及內容後，才可本人逐席各試一次；查官方用量。若逾時、結果不明或路徑改指，不重送，不回落預設帳號。
+- [ ] **AGY 單一帳號**：本人先在官方工具確認版本、Google 登入及[訂閱來源](https://antigravity.google/docs/plans/)，排除 API 金鑰模式與自動超額（Never），另備無機密的獨立空白工作區。改 HOME 不等於切換鑰匙圈帳號；不沿用 Gemini App B 的登入。含 AGY 的混選也應整批拒絕。
+- [ ] **到此停止，沒有正式試送開關。** [ACP](https://antigravity.google/docs/ide/extensions/acp/) 的既有放行規則可能不再詢問；[嚴格工具核准](https://antigravity.google/docs/cli/reference/) 不能證明 [SessionStart Hooks](https://antigravity.google/docs/hooks/?tab=cli) 在首次模型呼叫前不會執行。沒有可強制驗證的保障前，不啟動真實 ACP、不自動重試，也不切換其他供應商。

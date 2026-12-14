@@ -1,14 +1,10 @@
 import Foundation
 
-@main
-struct BridgeSmoke {
+@main struct BridgeSmoke {
   static func main() throws {
-    let ping = try Bridge.call(["op": "ping"])
-    let version = try Bridge.call(["op": "version"])
-    let unknown = try Bridge.call(["op": "missing"])
-    guard ping["ok"] as? String == "pong", version["version"] as? String == "0.1.0",
-      unknown["error"] as? String == "invalid_input"
-    else { throw CocoaError(.coderReadCorrupt) }
+    for (op, k, v) in [("ping", "ok", "pong"), ("version", "version", "0.1.0"), ("missing", "error", "invalid_input")] {
+      guard try Bridge.call(["op": op])[k] as? String == v else { throw CocoaError(.coderReadCorrupt) }
+    }
     do {
       _ = try Bridge.call(["op": Date()])
       throw CocoaError(.coderReadCorrupt)

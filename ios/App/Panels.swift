@@ -259,8 +259,9 @@ struct SettingsIndex: View {
         Text("預設為模擬，核准後只送到你的閘道。正式 API 另計費。iPhone 需自備 HTTPS 入口。").font(TypeScale.caption).foregroundStyle(t.quiet)
         #if os(macOS)
           if let desk, desktopPreview {
+            route("ChatGPT 方案 · 僅驗證登入", "person.badge.key") { PlanLogin() }.paper(t.card)
             route("本機工具與雙分身", "terminal") { ProfileEditor(d: desk) }.paper(t.card)
-            Text("請先自行登入 Claude Code。綁定只核對路徑，不驗證帳號或額度。AGY 正式派送已停用。").font(TypeScale.caption).foregroundStyle(t.quiet)
+            Text("AGY 離線驗收免登入，不派送。Claude Code 由本人登入。只核對路徑，不驗帳號或額度。").font(TypeScale.caption).foregroundStyle(t.quiet)
           }
         #endif
       }
@@ -403,7 +404,12 @@ struct SettingsIndex: View {
             Button("取消", role: .cancel) {}
             Button("確認清除", role: .destructive) {
               d.remove(nil, confirmedWipe: true)
-              if d.message == nil { dismiss() }
+              if d.message == nil {
+                #if os(macOS)
+                  PlanRun.forget()
+                #endif
+                dismiss()
+              }
             }
           } message: {
             Text("清除議室、正文、收件與裝置端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
@@ -418,4 +424,246 @@ struct SettingsIndex: View {
   }
 #else
   typealias Credentials = EmptyView
+#endif
+
+// MARK: - Sign in with ChatGPT · Mac-only identity check, never a dispatch route
+#if os(macOS)
+  import CryptoKit
+  import Network
+  import Security
+
+  enum PlanProof {
+    static let origin = "https://auth.openai.com"
+    static let scopes = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+    static func url64(_ data: Data) -> String {
+      data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+        .replacingOccurrences(of: "=", with: "")
+    }
+    static func decode(_ s: String) -> Data? {
+      let t = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+      guard let d = Data(base64Encoded: t + String(repeating: "=", count: (4 - t.utf8.count % 4) % 4)), url64(d) == s
+      else { return nil }
+      return d
+    }
+    static func verify(
+      _ jwt: String, keys: [Object], issuer: String, client: String, nonce: String, grant: String, now: TimeInterval
+    ) -> String? {
+      struct Claims: Decodable {
+        let iss, sub, aud, nonce: String
+        let exp, iat: Double
+        let nbf: Double?
+        let azp: String?
+      }
+      guard jwt.utf8.count <= 16384, !nonce.isEmpty, !client.isEmpty,
+        Set(scopes.split(separator: " ")) == Set(grant.split(separator: " "))
+      else { return nil }
+      let p = jwt.components(separatedBy: ".")
+      guard p.count == 3, let header = decode(p[0]), let h = try? JSONSerialization.jsonObject(with: header) as? Object,
+        h.str("alg") == "RS256", !h.str("kid").isEmpty, h["crit"] == nil, h["b64"] == nil,
+        let sig = decode(p[2]), let body = decode(p[1])
+      else { return nil }
+      let matching = keys.filter { $0.str("kid") == h.str("kid") }
+      let attrs: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic]
+      guard matching.count == 1, let key = matching.first, key.str("kty") == "RSA", key.str("e") == "AQAB",
+        key["use"] == nil || key.str("use") == "sig", key["alg"] == nil || key.str("alg") == "RS256",
+        key["d"] == nil, key["key_ops"] == nil || key["key_ops"] as? [String] == ["verify"],
+        let n = decode(key.str("n")), [256, 384, 512].contains(n.count), n[0] >= 128, sig.count == n.count
+      else { return nil }
+      func length(_ n: Int) -> [UInt8] { [0x82, UInt8(n >> 8), UInt8(n & 255)] }
+      let der = Data([0x30] + length(n.count + 10) + [0x02] + length(n.count + 1) + [0]) + n + Data([2, 3, 1, 0, 1])
+      guard let rsa = SecKeyCreateWithData(der as CFData, attrs as CFDictionary, nil),
+        SecKeyVerifySignature(
+          rsa, .rsaSignatureMessagePKCS1v15SHA256, Data((p[0] + "." + p[1]).utf8) as CFData, sig as CFData, nil),
+        let c = try? JSONDecoder().decode(Claims.self, from: body), c.iss == issuer, c.aud == client, c.nonce == nonce,
+        (c.azp ?? client) == client, c.iat <= now, (c.nbf ?? c.iat) <= now, now < c.exp, !c.sub.isEmpty
+      else { return nil }
+      return c.sub
+    }
+  }
+  struct PlanAttempt {
+    let host: String, previous: String?, port: UInt16
+    let state = UUID().uuidString, nonce = UUID().uuidString
+    let verifier = UUID().uuidString + UUID().uuidString
+    static let first = "dynamic_agent_client"
+    var redirect: String { "http://127.0.0.1:\(port)/auth/callback" }
+    var common: [String: String] { ["redirect_uri": redirect, "resource": "https://api.openai.com/v1"] }
+    func encode(_ fields: [String: String]) -> String {
+      var parts = URLComponents()
+      parts.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
+      return parts.percentEncodedQuery!.replacingOccurrences(of: "+", with: "%2B")
+    }
+    var request: URL {
+      var params = [
+        "client_id": previous ?? Self.first, "ext_agent_host_id": host, "response_type": "code",
+        "scope": PlanProof.scopes, "nonce": nonce, "state": state, "code_challenge_method": "S256",
+        "code_challenge": PlanProof.url64(Data(SHA256.hash(data: Data(verifier.utf8)))),
+      ]
+      if previous == nil { params["agent_name_hint"] = "Parley" }
+      return URL(string: PlanProof.origin + "/api/accounts/authorize?" + encode(params.merging(common) { a, _ in a }))!
+    }
+    func exchange(_ input: String) -> (String, Data)? {
+      let lines = input.components(separatedBy: "\r\n")
+      let parts = lines.first?.components(separatedBy: " ") ?? []
+      guard input.hasSuffix("\r\n\r\n"),
+        lines.map({ $0.lowercased() }).filter({ $0.hasPrefix("host:") }) == ["host: 127.0.0.1:\(port)"],
+        parts.count == 3, parts[0] == "GET", parts[1].hasPrefix("/auth/callback?"), parts[2] == "HTTP/1.1",
+        let uri = URLComponents(string: parts[1]), uri.fragment == nil, let items = uri.queryItems,
+        Set(items.map(\.name)).count == items.count, items.allSatisfy({ $0.name != "error" && $0.value != nil })
+      else { return nil }
+      let params = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value!) })
+      guard params["state"] == state, let code = params["code"], !code.isEmpty,
+        let id = params["client_id"] ?? previous,
+        !id.isEmpty, id != Self.first, previous == nil || previous == id
+      else { return nil }
+      let fields = ["grant_type": "authorization_code", "client_id": id, "code_verifier": verifier, "code": code]
+      return (id, Data(encode(fields.merging(common) { a, _ in a }).utf8))
+    }
+  }
+
+  @MainActor final class PlanRun: ObservableObject {
+    @Published var status = "只有你按下按鈕，才會在預設瀏覽器開啟 auth.openai.com。"
+    @Published private(set) var active = false
+    private var attempt: PlanAttempt?, listener: NWListener?, network: URLSession?
+    private static let saved = "personal.registration", device = "personal.host"
+    static func forget() {
+      for key in [saved, device] { UserDefaults.standard.removeObject(forKey: key) }
+    }
+    private var timeout: Task<Void, Never>?, connection: NWConnection?
+    private let failure = "授權未完成或驗證不符。已停止，未保留憑證。"
+    func stop(_ message: String = "已取消。") {
+      timeout?.cancel()
+      listener?.cancel()
+      connection?.cancel()
+      network?.invalidateAndCancel()
+      (timeout, listener, network, attempt, connection, active, status) = (nil, nil, nil, nil, nil, false, message)
+    }
+    func start() {
+      guard !active else { return }
+      let p = NWParameters.tcp
+      p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+      guard let server = try? NWListener(using: p) else { return stop(failure) }
+      (listener, active, status) = (server, true, "等待本人授權，兩分鐘後停止。")
+      timeout = Task {
+        try? await Task.sleep(for: .seconds(120))
+        if !Task.isCancelled { stop(failure) }
+      }
+      server.stateUpdateHandler = { [weak self, weak server] state in
+        Task { @MainActor in
+          guard let self, let server, self.listener === server else { return }
+          if case .ready = state { self.open(server) }
+          if case .failed = state { self.stop(self.failure) }
+        }
+      }
+      server.newConnectionHandler = { [weak self, weak server] c in
+        Task { @MainActor in
+          guard let self, let server, self.listener === server, self.connection == nil, let a = self.attempt else {
+            return c.cancel()
+          }
+          self.connection = c
+          c.start(queue: .main)
+          @Sendable func read(_ prefix: Data) {
+            c.receive(minimumIncompleteLength: 1, maximumLength: 8192 - prefix.count) { piece, _, ended, error in
+              let data = prefix + (piece ?? Data())
+              if !ended, error == nil, data.count < 8192, data.range(of: Data("\r\n\r\n".utf8)) == nil {
+                return read(data)
+              }
+              let done =
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Type: text/plain\r\n\r\nReturn to Parley to check the result."
+              c.send(content: Data(done.utf8), completion: .contentProcessed { _ in c.cancel() })
+              Task { @MainActor in
+                guard self.listener === server else { return }
+                guard error == nil, let line = String(data: data, encoding: .utf8), let (id, body) = a.exchange(line)
+                else { return self.stop(self.failure) }
+                self.listener = nil
+                server.cancel()
+                await self.finish(a, id, body)
+              }
+            }
+          }
+          read(Data())
+        }
+      }
+      server.start(queue: .main)
+    }
+    private func open(_ server: NWListener) {
+      let defaults = UserDefaults.standard
+      let (registered, stored) = (defaults.stringArray(forKey: Self.saved), defaults.string(forKey: Self.device))
+      guard attempt == nil,
+        defaults.object(forKey: Self.saved) == nil
+          || (stored != nil && registered?.count == 2 && registered?.first?.isEmpty == false
+            && registered?.first != PlanAttempt.first)
+      else { return stop(failure) }
+      let host = stored ?? "urn:uuid:" + UUID().uuidString
+      guard let port = server.port?.rawValue, host.hasPrefix("urn:uuid:"),
+        UUID(uuidString: String(host.dropFirst(9))) != nil
+      else { return stop(failure) }
+      defaults.set(host, forKey: Self.device)
+      let pending = PlanAttempt(host: host, previous: registered?.first, port: port)
+      attempt = pending
+      if !NSWorkspace.shared.open(pending.request) { stop(failure) }
+    }
+    private func finish(_ a: PlanAttempt, _ client: String, _ body: Data) async {
+      let ephemeral = URLSessionConfiguration.ephemeral
+      (ephemeral.urlCache, ephemeral.httpCookieStorage, ephemeral.urlCredentialStorage) = (nil, nil, nil)
+      ephemeral.httpShouldSetCookies = false
+      let session = URLSession(configuration: ephemeral, delegate: NoRedirect(), delegateQueue: nil)
+      network = session
+      let defaults = UserDefaults.standard
+      let old = defaults.stringArray(forKey: Self.saved)
+      func fetch(_ path: String, _ form: Data? = nil) async throws -> Object {
+        guard attempt?.state == a.state else { throw CancellationError() }
+        var r = URLRequest(
+          url: URL(string: PlanProof.origin + path)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+        if let form {
+          r.httpMethod = "POST"
+          r.httpBody = form
+          r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await session.data(for: r)
+        guard response.url == r.url, (response as? HTTPURLResponse)?.statusCode == 200, data.count < 262144,
+          let parsed = try JSONSerialization.jsonObject(with: data) as? Object
+        else { throw CancellationError() }
+        return parsed
+      }
+      do {
+        let config = try await fetch("/.well-known/openid-configuration")
+        let (token, jwks) = ("/api/accounts/oauth/token", "/.well-known/jwks.json")
+        guard config.str("issuer") == PlanProof.origin, config.str("jwks_uri") == PlanProof.origin + jwks,
+          config.str("authorization_endpoint") == PlanProof.origin + "/api/accounts/authorize",
+          config.str("token_endpoint") == PlanProof.origin + token, old?.first == a.previous
+        else { throw CancellationError() }
+        let keys = try await fetch(jwks).list("keys")
+        let reply = try await fetch(token, body)
+        guard attempt?.state == a.state, reply.str("token_type").lowercased() == "bearer",
+          !reply.str("access_token").isEmpty, let expiry = reply["expires_in"] as? NSNumber,
+          CFGetTypeID(expiry) != CFBooleanGetTypeID(), expiry.doubleValue > 0,
+          let sub = PlanProof.verify(
+            reply.str("id_token"), keys: keys, issuer: PlanProof.origin, client: client, nonce: a.nonce,
+            grant: reply.str("scope"), now: Date().timeIntervalSince1970)
+        else { throw CancellationError() }
+        let binding = [client, PlanProof.url64(Data(SHA256.hash(data: Data(sub.utf8))))]
+        guard old == nil || old == binding, defaults.stringArray(forKey: Self.saved) == old,
+          defaults.string(forKey: Self.device) == a.host
+        else { throw CancellationError() }
+        defaults.set(binding, forKey: Self.saved)
+        stop("身分與權限已核對，憑證已捨棄。工作區未驗證，派送鎖定。")
+      } catch { if attempt?.state == a.state { stop(failure) } }
+    }
+  }
+  struct PlanLogin: View {
+    @StateObject private var run = PlanRun()
+    @Environment(\.tones) var t
+    var body: some View {
+      Viewport {
+        VStack(alignment: .leading, spacing: 16) {
+          Text("ChatGPT 方案").font(TypeScale.key)
+          Text("Mac 本機個人試驗。請只用同一帳號和工作區。首次會在 OpenAI 登記 Parley，要求基本身分、離線存取與方案使用權限。")
+          Text("工作區未驗證，派送鎖定。無法確認剩餘額度或是否需要點數，不會改走 API 計費。").bold()
+          Text(run.status).accessibilityLabel(run.status)
+          if run.active { Button("取消驗證") { run.stop() } } else { MainAction("Continue with ChatGPT") { run.start() } }
+          Text("僅留本機主機識別、登記編號和身分雜湊。取消或離開不會撤銷遠端授權；可到 ChatGPT 設定解除連結。").font(TypeScale.caption).foregroundStyle(t.quiet)
+        }.padding(20).paper(t.card).padding(20)
+      }.background(t.canvas).navigationTitle("驗證登入").onDisappear { run.stop() }
+    }
+  }
 #endif

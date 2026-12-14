@@ -45,20 +45,17 @@ extension Desk {
     d.reset()
     precondition(d.rows.count == 4 && d.old.isEmpty && d.replyIDs.isEmpty)
     ui.propose(d, reason: row)
-    d.input = "改週二"
-    d.old = [old]
+    (d.input, d.old) = ("改週二", [old])
     d.submit()
     precondition(d.rows.count == 4 && d.input == "改週二" && d.batch == nil)
-    d.message = nil
-    d.old = [current]
+    (d.message, d.old) = (nil, [current])
     d.submit()
     let end = d.rows.last!
     precondition(d.rows.count == 5 && end.status == "current" && end.related == [reason] && end.replaced == [current])
     precondition(pane.predecessors(end) == [[old], [current]])
     ui.propose(d, reason: d.rows.first { $0.eventID == secret }!)
     precondition(d.local && d.replyIDs == [secret])
-    d.input = "只留本機"
-    d.local = false
+    (d.input, d.local) = ("只留本機", false)
     d.submit()
     precondition(d.rows.count == 5 && d.batch == nil)
     d.local = true
@@ -140,8 +137,7 @@ extension Desk {
     d.submit()
     precondition(d.batch?.lanes.count == 3 && d.batch?.draft.text.hasPrefix("請報到") == true)
     d.reset()
-    let leadership = try d.testCard("「領隊：文字裡的 @所有人 不派工」")
-    precondition(leadership.lanes.map(\.member.id) == [group.leader!])
+    precondition((try? d.testCard("「領隊：文字裡的 @所有人 不派工」").lanes.map(\.member.id)) == [group.leader!])
     d.reset()
     (d.input, d.local) = ("@所有人 預設不可洩漏", true)
     d.submit()
@@ -193,8 +189,7 @@ extension Desk {
     let prior = Desk(folder: root)
     precondition(prior.register.reports.count == 3 && prior.team == d.team)
     var team = d.team
-    d.profiles.helper = bin.appending(path: "fixture-group")
-    d.profiles.folder = root.appending(path: "jobs")
+    (d.profiles.helper, d.profiles.folder) = (bin.appending(path: "fixture-group"), root.appending(path: "jobs"))
     for (i, (engine, short)) in [(Engine.claudeA, "A"), (.claudeB, "B"), (.agy, "G")].enumerated() {
       let folder = root.appending(path: "home/\(short)")
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -205,13 +200,11 @@ extension Desk {
     try d.replaceTeam(team)
     try d.confirmProfiles()
     d.address(nil)
-    let proposal = try d.testCard("評估 Desk.swift。")
-    let good = d.profiles.home[.claudeA]
+    let (proposal, good) = (try d.testCard("評估 Desk.swift。"), d.profiles.home[.claudeA])
     d.profiles.home[.claudeA] = d.profiles.home[.claudeB]
     await d.dispatch(proposal)
     precondition(d.rows.count == 4 && !FileManager.default.fileExists(atPath: d.profiles.folder.path))
-    d.message = nil
-    d.profiles.home[.claudeA] = good
+    (d.message, d.profiles.home[.claudeA]) = (nil, good)
     let ready = try d.testRelay(nil, replacing: d.testCard(), omit: true)
     await d.dispatch(ready)
     guard d.message == nil else { throw Trouble(code: "reconcile") }
@@ -228,8 +221,7 @@ extension Desk {
       try d.keepNote(d.compartment!.key, text: "PRIVATE_FIXTURE_" + key)
     }
     ui.visit(d, .first)
-    d.profiles.folder = root.appending(path: "echo-jobs")
-    d.input = "R1:PRIVATE_ECHO"
+    (d.profiles.folder, d.input) = (root.appending(path: "echo-jobs"), "R1:PRIVATE_ECHO")
     d.address(nil)
     d.submit()
     precondition(d.batch?.draft.omitNotes == true && d.batch?.lanes.allSatisfy { $0.pocket.notes.isEmpty } == true)
@@ -248,8 +240,7 @@ extension Desk {
     print("R1 Echo: actual Rust adapters, isolated stdin and local answers for fake A/B/G passed.")
     team.leader = team.members.last?.id
     try d.replaceTeam(team)
-    let leadership = try d.testCard("預設")
-    precondition(leadership.lanes.map(\.member.id) == [team.leader!])
+    precondition((try? d.testCard("預設").lanes.map(\.member.id)) == [team.leader!])
     d.background = true
     d.submit()
     precondition(d.batch == nil && d.rows.last?.status == "note")
@@ -329,15 +320,13 @@ extension Desk {
     precondition(d.rows.count == 6 && d.register.reports.count == 1)
     d.message = nil
     let hand = try d.testRelay(action)
-    precondition(
-      hand.lanes.count == 2 && Set(hand.lanes.map(\.id)).count == 2 && Set(hand.lanes.map(\.digest)).count == 2)
-    precondition(
-      hand.lanes.allSatisfy {
-        let q = $0.payload.str("question")
-        return q.contains(host.text) && q.contains(host.eventID) && q.contains(host.author) && !q.contains(topic)
-          && !q.contains("不外送")
-          && $0.quotes.map(\.eventID) == [old, dissent, current]
-      })
+    let lanes = hand.lanes
+    precondition(lanes.count == 2 && Set(lanes.map(\.id)).count == 2 && Set(lanes.map(\.digest)).count == 2)
+    for lane in lanes {
+      let q = lane.payload.str("question")
+      precondition([host.text, host.eventID, host.author].allSatisfy(q.contains) && !q.contains(topic))
+      precondition(!q.contains("不外送") && lane.quotes.map(\.eventID) == [old, dissent, current])
+    }
     await d.dispatch(hand)
     precondition(d.register.reports.count == 3 && d.previous.count == 2 && d.batch == nil)
     let a = d.rows.first { d.register.reports[$0.eventID]?.member.id == ids[0] }!
@@ -474,8 +463,7 @@ extension Desk {
     let ((root, opened, ui), input) = (fixture("r1names"), SetupForm())
     input.name = "校園導航"
     for (name, duty) in [("A", "路徑比較"), ("B", "人因研究")] { input.add(Member(name: name, duty: duty)) }
-    input.team.members[1].automaticTopic = nil
-    input.team.members[1].name = "自訂姓名"
+    (input.team.members[1].automaticTopic, input.team.members[1].name) = (nil, "自訂姓名")
     let a = input.team.members[0].id
     try opened.replaceTeam(input.team)
     ui.enter(opened, .first, a)
@@ -509,12 +497,12 @@ extension Desk {
     ui.visit(d, .first)
     d.address(nil)
     let publicCard = try d.testCard("我們怎麼看")
-    let lanes = publicCard.lanes
-    precondition(
-      lanes.count == 2 && lanes.allSatisfy { Set($0.quotes.map(\.eventID)) == expected && $0.pocket.notes.isEmpty })
+    precondition(publicCard.lanes.count == 2)
+    for lane in publicCard.lanes {
+      precondition(Set(lane.quotes.map(\.eventID)) == expected && lane.pocket.notes.isEmpty)
+    }
     var hidden = data
-    let sensitive = try hidden.add("不轉送", kind: "note", local: true)
-    _ = try hidden.add("隱藏關聯", kind: "dissent", refs: [sensitive])
+    _ = try hidden.add("隱藏關聯", kind: "dissent", refs: [hidden.add("不轉送", kind: "note", local: true)])
     precondition((try? Batch(publicCard.draft, in: hidden, roster: d.register)) == nil)
     // Exercise the real consume(current:in:roster:) path via dispatch, with mock destinations only.
     await d.dispatch(publicCard)
@@ -560,8 +548,7 @@ extension Desk {
     let old = try n.add("週五全部", kind: "decision")
     let (winner, reason) = try (n.add("週一分批", kind: "decision", old: [old]), n.add("不足", kind: "dissent", refs: [old]))
     _ = try n.add("保密決定", kind: "decision", local: true)
-    let before = try n.add("不再帶入問題", kind: "ask")
-    _ = try n.add("不再帶入答案", kind: "answer", parent: before)
+    _ = try n.add("不再帶入答案", kind: "answer", parent: n.add("不再帶入問題", kind: "ask"))
     try d.commit(n)
     d.input = "共享草稿"
     let ticket = d.ticket

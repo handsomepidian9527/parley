@@ -1,7 +1,32 @@
 import Foundation
 
 @main struct DeskFlow {
+  static func verifyRegistration() throws {
+    // RFC 7515 Appendix A.2 public test modulus. Signed, expired, synthetic fixtures only; never a private key.
+    let f = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(filePath: "tests/plan-rs256.json"))) as! Object
+    let (k, t, s, issuer) = (f.obj("jwk"), f.str("token"), PlanProof.scopes, "https://issuer.example.invalid")
+    func ok(
+      _ text: String, _ keys: [Object], iss: String = issuer, id: String = "example-client",
+      nonce: String = "fixture-nonce", scope: String = s, at: TimeInterval = 946_684_810
+    ) -> Bool {
+      PlanProof.verify(text, keys: keys, issuer: iss, client: id, nonce: nonce, grant: scope, now: at)
+        == "example-subject"
+    }
+    let altered = t.prefix(through: t.lastIndex(of: ".")!) + f.str("other").split(separator: ".").last!
+    precondition(ok(t, [k]) && ok(f.str("other"), [k]) && !ok(String(altered), [k]) && !ok(f.str("none"), [k]))
+    precondition(!ok(t, [k, k]) && !ok(t, [k.merging(["kid": "unknown"]) { $1 }]))
+    precondition(!ok(t, [k], iss: PlanProof.origin) && !ok(t, [k], id: "x") && !ok(t, [k], nonce: "x"))
+    precondition(!ok(t, [k], scope: "openid") && !ok(t, [k], scope: s + " extra") && !ok(t, [k], at: 946_684_860))
+    let a = PlanAttempt(host: "test", previous: "client", port: 1480)
+    let input = "GET /auth/callback?code=x&state=\(a.state)"
+    let end = " HTTP/1.1\r\nHost: 127.0.0.1:1480\r\n\r\n"
+    precondition(a.exchange(input + end)?.0 == "client" && !a.request.absoluteString.contains(a.verifier))
+    let errors = ["x", "&client_id=other", "&state=x", "&error=access_denied"]
+    for bad in errors { precondition(a.exchange(input + bad + end) == nil) }
+    print("Plan: native RS256/JWKS, claims, grants, state and callback identity passed offline")
+  }
   @MainActor static func main() async throws {
+    try verifyRegistration()
     let folder = URL(fileURLWithPath: ".build/desk-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: folder.appending(path: "share"), withIntermediateDirectories: true)
     let (d, ui) = (Desk(folder: folder), HomeState())
@@ -84,9 +109,8 @@ import Foundation
     restored.remove(nil, confirmedWipe: true)
     for inbox in [true, false] { restored.receive("過期貼上", with: stale, inbox: inbox) }
     precondition(restored.input.isEmpty && restored.inbox.isEmpty)
-    let cleared = Desk(folder: folder)
-    precondition(
-      cleared.library.isEmpty && cleared.rooms == [.first] && cleared.inbox.isEmpty && restored.message == nil)
+    let empty = Desk(folder: folder)
+    precondition(empty.library.isEmpty && empty.rooms == [.first] && empty.inbox.isEmpty && restored.message == nil)
     print("Desk: preflight, cancel, private link, storage; no Keychain, App Group, provider or simulator")
   }
 }

@@ -430,13 +430,17 @@ struct GroupEditor: View {
         #endif
         Divider()
       }
+      if dir { health(e) }
+    }
+    var agyLock: String {
+      let probe = Result { try d.profiles.binding(.agy) }
+      guard case .failure(let e as Trouble) = probe, e.code == "agy_disabled" else { return "無法確認鎖定，請停止測試。" }
+      return "AGY 派送仍鎖定。未啟動工具，也未檢查登入或 Hooks。"
     }
     @ViewBuilder func state(_ e: Engine) -> some View {
       let info = d.profiles.health(e).replacingOccurrences(of: "已就緒", with: e == .agy ? "路徑符合" : "已就緒")
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Image(systemName: info.hasPrefix("已就緒") ? "checkmark.circle" : "info.circle")
-        Text(e.label + " · " + info)
-      }.font(TypeScale.caption).foregroundStyle(t.quiet)
+      Label(e.label + " · " + info, systemImage: info.hasPrefix("已就緒") ? "checkmark.circle" : "info.circle")
+        .font(TypeScale.caption).foregroundStyle(t.quiet)
     }
     @ViewBuilder func health(_ e: Engine) -> some View {
       #if PARLEY_MAC
@@ -449,26 +453,22 @@ struct GroupEditor: View {
       VStack(spacing: 0) {
         Viewport {
           VStack(alignment: .leading, spacing: 14) {
-            Text("請自行登入官方 CLI，再填入信任的本機路徑。CLI 在 Mac 啟動，核准內容仍會交給供應商。").font(TypeScale.small).lineSpacing(4)
+            Text("離線驗收免登入、免填路徑。使用本機 CLI 前請自行登入官方工具並核對路徑，核准內容仍會交給供應商。").font(TypeScale.small).lineSpacing(4)
             VStack(alignment: .leading, spacing: 9) {
               Label("Claude Code", systemImage: "rectangle.on.rectangle").font(TypeScale.body.bold())
               field("claude 執行檔 · A／B 共用", .claudeA)
               field("分身 A · CLAUDE_CONFIG_DIR", .claudeA, true)
-              health(.claudeA)
               field("分身 B · CLAUDE_CONFIG_DIR", .claudeB, true)
-              health(.claudeB)
             }.padding(15).rowHit().paper(t.card)
             VStack(alignment: .leading, spacing: 9) {
-              Label("Antigravity CLI", systemImage: "terminal").font(TypeScale.body.bold())
-              field("agy 執行檔", .agy)
-              field("獨立 HOME · Google 登入由本人在官方工具處理", .agy, true)
-              health(.agy)
-              Text("僅驗路徑。無法排除自動工具，AGY 正式派送已關閉。").font(TypeScale.caption).foregroundStyle(t.quiet)
+              Label("AGY · Antigravity CLI 僅限單一帳號，派送關閉", systemImage: "lock").font(TypeScale.body.bold())
+              field("agy 執行檔 · 請先在官方工具核對版本與 Google 登入狀態", .agy)
+              field("獨立 HOME · 另備無機密的空白工作區，不要共用目錄", .agy, true)
+              Text("Hooks 可能先於核准執行。離線檢查不會解鎖，也不會啟動 agy。").font(TypeScale.caption).foregroundStyle(t.quiet)
+              Button("離線驗收 · 檢查 AGY 是否仍鎖定") { form.feedback = agyLock }.buttonStyle(.bordered)
             }.padding(15).rowHit().paper(t.card)
-            Text("不讀取憑證，不驗證登入或餘額。HOME 不保證分開鑰匙圈或 OAuth。CLI 訂閱或 API 額度以官方工具為準。").font(TypeScale.caption)
-              .foregroundStyle(t.quiet).lineSpacing(3)
-            Text("路徑與識別只存本機，重開需再核對。改指後先確認來源再清除舊綁定；僅用已限制工具的環境。").font(TypeScale.caption).foregroundStyle(
-              t.quiet)
+            Text("不讀憑證，不驗登入或餘額。HOME 不保證隔離鑰匙圈或 OAuth。訂閱或 API 用量請看官方工具。").font(TypeScale.caption).foregroundStyle(t.quiet)
+            Text("路徑識別僅存本機，重開請重核。改指先查來源再清除綁定，僅用已限制工具的環境。").font(TypeScale.caption).foregroundStyle(t.quiet)
           }.padding(16)
         }
         if !form.feedback.isEmpty { Text(form.feedback).font(TypeScale.caption) }
@@ -478,7 +478,7 @@ struct GroupEditor: View {
           Button {
             do {
               try d.confirmProfiles()
-              form.feedback = "本次路徑已核對。可在管理席位選用。"
+              form.feedback = "本次只核對路徑。AGY 正式派送仍關閉。"
             } catch { form.feedback = "尚未就緒。請檢查路徑與目錄是否重複、相含或改指。" }
           } label: {
             Text("核對綁定").miniPrimary(t)

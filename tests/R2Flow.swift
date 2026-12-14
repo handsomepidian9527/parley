@@ -3,10 +3,8 @@ import Foundation
 @main struct Integration {
   @MainActor static func main() async throws {
     let x = try MacTools(URL(fileURLWithPath: CommandLine.arguments[1]))
-    let d = x.d
-    let fm = x.fm
-    let saved = d.profiles.home[.claudeB]!
-    let a = d.profiles.home[.claudeA]!
+    let (d, fm) = (x.d, x.fm)
+    let (saved, a) = (d.profiles.home[.claudeB]!, d.profiles.home[.claudeA]!)
     precondition((try? d.profiles.binding(.claudeA)) == nil)
     for dir in [a, a + "/Inside", x.root.path] {
       if dir.hasSuffix("/Inside") { try fm.createDirectory(atPath: dir, withIntermediateDirectories: true) }
@@ -40,8 +38,10 @@ import Foundation
     }
     let code = try x.patch()
     d.profiles.fixture = false
+    precondition(ProfileEditor(d: d).agyLock.hasPrefix("AGY 派送仍鎖定"))
     precondition((try? x.ready(code, all: true)) == nil && d.message?.contains("取消點名 AGY") == true && d.batch == nil)
     d.profiles.fixture = true
+    precondition(ProfileEditor(d: d).agyLock.contains("停止測試"))
     precondition(
       code.summary?.files.map(\.alias) == ["F1.swift"] && code.summary?.files[0].added == 1
         && code.summary?.files[0].removed == 1)
