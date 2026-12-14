@@ -25,11 +25,10 @@ struct MemoryPane: View {
   @Environment(\.tones) var t
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
-  var side = false
+  var side = false, desktopPreview = true
   func show(_ id: String) {
     if !side { ui.memory = false }
-    ui.resetFilter()
-    d.jump(id)
+    ui.locate(d, id)
   }
   @ViewBuilder func options(_ row: Object) -> some View {
     Button(action: { ui.propose(d, reason: row) }, label: { Text("以此理由另立新決定").minorAction(t) })
@@ -64,7 +63,7 @@ struct MemoryPane: View {
       Viewport {
         VStack(alignment: .leading, spacing: 15) {
           #if os(macOS)
-            if d.line == nil {
+            if d.line == nil && desktopPreview {
               Button {
                 ui.sharing.toggle()
               } label: {
@@ -167,6 +166,7 @@ struct MemoryPane: View {
               d.wake = false
               d.mentions = []
             }
+            ui.discussion = true
             ui.edit = UUID()
           } label: {
             Label("記錄議室記憶", systemImage: "square.and.pencil").rowHit()
@@ -254,6 +254,7 @@ struct PatchText: View {
   }
 }
 struct BatchPane: View {
+  @AppStorage("developerMode") var developerMode = false
   @ObservedObject var d: Desk
   let batch: Batch
   var ui: HomeState? = nil
@@ -267,7 +268,7 @@ struct BatchPane: View {
     let bridge = batch.lanes.contains { $0.member.engine.bridge }
     let remoteMock = batch.reserve > 0 && batch.draft.access?.live == false
     VStack(spacing: 0) {
-      SheetTitle(name: batch.draft.direct == nil ? "合併送出前核對" : "1:1 專線核對", caption: "取消") {
+      SheetTitle(name: !developerMode ? "送出前確認" : batch.draft.direct == nil ? "合併送出前核對" : "1:1 專線核對", caption: "取消") {
         batch.cancel()
         d.batch = nil
       }
@@ -275,35 +276,40 @@ struct BatchPane: View {
         Viewport {
           VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
-              Text("\(count) 席 · 約 \(batch.tokens) tokens").font(TypeScale.key)
-              Text(
-                bridge
-                  ? "私人橋接 · 僅模擬"
-                  : direct && batch.reserve == 0
-                    ? "個人 API 直連 · 按用量另計"
-                    : cli && batch.reserve == 0
-                      ? "使用本機 CLI · 費用另計" : (remoteMock ? "模擬閘道 · 測試預留 " : "閘道總預留上限 ") + reserveLabel(batch.reserve)
-              ).font(
-                TypeScale.body.bold()
-              ).foregroundStyle(t.action)
-              Text(
-                bridge
-                  ? "只傳本次問題與核准識別到已配對的 Mac；不連模型，不帶共享原句或口袋。"
-                  : remoteMock
-                    ? "送至個人閘道測試，閘道不呼叫模型。"
-                    : batch.reserve > 0
-                      ? "閘道預留不等於帳單，也不含其他通道。"
-                      : direct || cli ? "逐席核對下方目的地與內容。" : "本機模擬，不外送、不收費。"
-              ).font(TypeScale.caption).foregroundStyle(t.quiet)
-              if direct { Text("直連把提問與所列材料交給各席指定的官方 API，依專案計費，無法預估總額。").font(TypeScale.small) }
-              if cli { Text("CLI 在 Mac 啟動，核准內容會傳給供應商。登入身分未驗，費用另計。").font(TypeScale.small) }
+              if !developerMode {
+                Text(direct ? "這次會送給 AI" : "試用模式").font(TypeScale.key)
+                Text(direct ? "下方的提問和內容會交給你選的 AI 公司，依用量另計費，目前無法預估。" : "只在這台裝置試用，不會送出或收費。").font(TypeScale.small)
+              } else {
+                Text("\(count) 席 · 約 \(batch.tokens) tokens").font(TypeScale.key)
+                Text(
+                  bridge
+                    ? "私人橋接 · 僅模擬"
+                    : direct && batch.reserve == 0
+                      ? "個人 API 直連 · 按用量另計"
+                      : cli && batch.reserve == 0
+                        ? "使用本機 CLI · 費用另計" : (remoteMock ? "模擬閘道 · 測試預留 " : "閘道總預留上限 ") + reserveLabel(batch.reserve)
+                ).font(
+                  TypeScale.body.bold()
+                ).foregroundStyle(t.action)
+                Text(
+                  bridge
+                    ? "只傳本次問題與核准識別到已配對的 Mac；不連模型，不帶共享原句或口袋。"
+                    : remoteMock
+                      ? "送至個人閘道測試，閘道不呼叫模型。"
+                      : batch.reserve > 0
+                        ? "閘道預留不等於帳單，也不含其他通道。"
+                        : direct || cli ? "逐席核對下方目的地與內容。" : "本機模擬，不外送、不收費。"
+                ).font(TypeScale.caption).foregroundStyle(t.quiet)
+                if direct { Text("直連把提問與所列材料交給各席指定的官方 API，依專案計費，無法預估總額。").font(TypeScale.small) }
+                if cli { Text("CLI 在 Mac 啟動，核准內容會傳給供應商。登入身分未驗，費用另計。").font(TypeScale.small) }
+              }
             }.padding(12).rowHit().paper(t.card)
             if d.remind(batch) {
               Label("達到單輪提醒金額，或無法預估費用。", systemImage: "bell").font(TypeScale.small.bold())
             }
             let relay = batch.draft.relay
             let includes = relay?.choice == .previous
-            if !bridge, batch.draft.review == nil, relay == nil || includes, !d.previous.isEmpty {
+            if developerMode, !bridge, batch.draft.review == nil, relay == nil || includes, !d.previous.isEmpty {
               Button {
                 d.relay(includes ? nil : .previous, replacing: batch)
               } label: {
@@ -327,10 +333,10 @@ struct BatchPane: View {
               Button {
                 d.relay(batch.draft.relay?.choice, replacing: batch, omit: !batch.draft.omitNotes)
               } label: {
-                Label("本輪帶入各自私有口袋", systemImage: batch.draft.omitNotes ? "square" : "checkmark.square.fill")
+                Label("附上每位夥伴自己的筆記", systemImage: batch.draft.omitNotes ? "square" : "checkmark.square.fill")
                   .font(TypeScale.small.weight(.medium)).rowHit()
               }.buttonStyle(.plain).accessibilityValue(batch.draft.omitNotes ? "不帶入" : "已帶入")
-              Text(batch.draft.omitNotes ? "本輪不附私有筆記，請先確認每一席的引擎。" : "回覆可能複述私有內容。各席只收自己的筆記，私有回覆不轉述。").font(
+              Text(batch.draft.omitNotes ? "這次不附筆記。" : "每位夥伴只看到自己的筆記，回覆可能重述內容。").font(
                 TypeScale.caption
               ).foregroundStyle(t.quiet)
             }
@@ -340,14 +346,19 @@ struct BatchPane: View {
               : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             layout {
               VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(name: bridge ? "接收端 · 無私有筆記" : "各席私有筆記 · 彼此隔離")
+                SectionLabel(name: bridge ? "接收端 · 無私有筆記" : "對象與各自的筆記")
                 ForEach(batch.lanes) { lane in
                   HStack(alignment: .top, spacing: 10) {
                     Face(member: lane.member)
                     VStack(alignment: .leading, spacing: 4) {
-                      Text(verbatim: lane.member.name + " · " + lane.member.engine.label).font(TypeScale.small.bold())
+                      Text(
+                        verbatim: lane.member.name + " · "
+                          + (developerMode ? lane.member.engine.label : lane.member.engine.basicLabel ?? "其他夥伴")
+                      ).font(TypeScale.small.bold())
                       Text(verbatim: lane.member.duty).font(TypeScale.small)
-                      Text("私有約 \(lane.pocket.tokens) / 600 tokens").font(TypeScale.caption).foregroundStyle(t.quiet)
+                      if developerMode {
+                        Text("私有約 \(lane.pocket.tokens) / 600 tokens").font(TypeScale.caption).foregroundStyle(t.quiet)
+                      }
                       ForEach(lane.pocket.notes) { note in
                         Text(verbatim: (note.kept ? "筆記 · " : "草稿 · ") + note.text)
                           .font(TypeScale.small).fixedSize(horizontal: false, vertical: true)
@@ -363,21 +374,25 @@ struct BatchPane: View {
                           Text("折疊 \(lane.pocket.folded.count) 則 · 不送出").font(TypeScale.caption)
                         #endif
                       }
-                      Text(
-                        verbatim: (bridge
-                          ? lane.target.components(separatedBy: " · ").dropLast().joined(separator: " · ")
-                          : Batch.auditTarget(lane.target, lane.member.engine)) + " · \(lane.tokens) tokens · "
-                          + (lane.member.engine.unpriced ? "費用另計" : reserveLabel(lane.reserve))
-                      )
-                      .font(TypeScale.caption).foregroundStyle(t.quiet)
-                      #if os(iOS) || PARLEY_MAC
-                        DisclosureGroup("核對完整內容與摘要") {
-                          if lane.member.engine.cli { Text(verbatim: "本機路徑，不外送：" + lane.target) }
-                          if lane.member.engine.separate { Text(verbatim: "核准綁定：" + lane.target) }
-                          Text(verbatim: String(decoding: (try? sortedData(lane.proof)) ?? Data(), as: UTF8.self))
-                            .textSelection(.enabled)
-                        }.font(TypeScale.caption)
-                      #endif
+                      if developerMode {
+                        Text(
+                          verbatim: (bridge
+                            ? lane.target.components(separatedBy: " · ").dropLast().joined(separator: " · ")
+                            : Batch.auditTarget(lane.target, lane.member.engine)) + " · \(lane.tokens) tokens · "
+                            + (lane.member.engine.unpriced ? "費用另計" : reserveLabel(lane.reserve))
+                        )
+                        .font(TypeScale.caption).foregroundStyle(t.quiet)
+                        #if os(iOS) || PARLEY_MAC
+                          DisclosureGroup("核對完整內容與摘要") {
+                            if lane.member.engine.cli { Text(verbatim: "本機路徑，不外送：" + lane.target) }
+                            if lane.member.engine.separate { Text(verbatim: "核准綁定：" + lane.target) }
+                            Text(verbatim: String(decoding: (try? sortedData(lane.proof)) ?? Data(), as: UTF8.self))
+                              .textSelection(.enabled)
+                          }.font(TypeScale.caption)
+                        #endif
+                      } else if let api = lane.member.engine.personal {
+                        Text(verbatim: api.name + " · " + api.model + " · 按用量計費").font(TypeScale.caption)
+                      }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                   }.padding(11).paper(t.card, 15)
                 }
@@ -387,7 +402,7 @@ struct BatchPane: View {
 
                 let evidence = batch.lanes.first?.quotes ?? []
                 let quotes = evidence.filter { $0.status == "current" } + evidence.filter { $0.status != "current" }
-                Text("全席共享記憶 · \(quotes.count)" + (batch.draft.review != nil ? " · 下捲核對 Git 摘錄" : "")).font(
+                Text("一起看的重點 · \(quotes.count)" + (batch.draft.review != nil ? " · 下捲核對 Git 摘錄" : "")).font(
                   TypeScale.small.bold()
                 ).foregroundStyle(t.action)
                 ForEach(quotes, id: \.eventID) { q in
@@ -419,7 +434,8 @@ struct BatchPane: View {
       }
       VStack(spacing: 6) {
         Text(
-          "核准期限 · " + Date(timeIntervalSince1970: Double(batch.expires)).formatted(.dateTime.hour().minute().second())
+          "請在這之前確認 · "
+            + Date(timeIntervalSince1970: Double(batch.expires)).formatted(.dateTime.hour().minute().second())
         )
         .font(TypeScale.caption).foregroundStyle(t.quiet)
         if !d.strict, batch.reserve > 0, batch.conversation != nil, !d.remind(batch) {
@@ -427,13 +443,13 @@ struct BatchPane: View {
             choice.remember.toggle()
           } label: {
             Label(
-              "本次開啟期間，允許 ↑ 直送同席位及相同共享原句，不帶口袋。",
+              "本次開啟期間，允許 ↑ 直送同席位及相同共享原句，不帶筆記。",
               systemImage: choice.remember ? "checkmark.square.fill" : "square"
             )
             .font(TypeScale.small).rowHit()
           }.buttonStyle(.plain).accessibilityValue(choice.remember ? "已允許" : "未允許")
         }
-        MainAction("確認派送給 \(count) 席", disabled: d.sending) {
+        MainAction("確認送給 \(count) 位夥伴", disabled: d.sending) {
           d.startChat(ui, review: batch, remember: choice.remember)
         }
       }.padding(14).frost(t.canvas)

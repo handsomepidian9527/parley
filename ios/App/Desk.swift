@@ -138,11 +138,14 @@ final class Walkthrough: ObservableObject, Identifiable {
   var sharedBrain: [Object] {
     rows.filter { !$0.mask && ["current", "conflict", "dissent"].contains($0.status) && !privateLink($0.text) }
   }
+  func portable(_ text: String) -> Bool {
+    text.range(of: #"[/\\]|(?i:password|secret|token|api[_ -]?key|bearer|私鑰|密碼)"#, options: .regularExpression)
+      == nil
+  }
   var handoff: String {
-    let lines = sharedBrain.filter { row in
-      row.text.range(of: #"[/\\]|(?i:password|secret|token|api[_ -]?key|bearer|私鑰|密碼)"#, options: .regularExpression)
-        == nil
-    }.prefix(5).map { (labels[$0.status] ?? "決定") + "：" + String($0.text.prefix(90)) }
+    let lines = sharedBrain.filter { portable($0.text) }.prefix(5).map {
+      (labels[$0.status] ?? "決定") + "：" + String($0.text.prefix(90))
+    }
     return "Parley · 共享摘要（不含專線）\n" + (lines.isEmpty ? "尚無可交接的現行拍板或異議。" : lines.joined(separator: "\n"))
   }
   @Published var input = "" { didSet { if input != oldValue { invalidateDraft() } } }
@@ -599,6 +602,7 @@ final class Walkthrough: ObservableObject, Identifiable {
         guard question != nil || (!local && kind != "bookmark") else { throw Trouble(code: "private_link") }
         try checkOutbound(q.str("question"), [])
         #if os(iOS) || PARLEY_MAC
+          guard UserDefaults.standard.bool(forKey: "developerMode") else { throw Trouble(code: "advanced") }
           if let access = Access.load(), access.url(for: destination) != nil {
             q["endpoint"] = access.binding
             q["gatewayBase"] = access.base
@@ -698,7 +702,9 @@ final class Walkthrough: ObservableObject, Identifiable {
         return
       }
       #if os(iOS) || PARLEY_MAC
-        guard let access = Access.load(), access.binding == p.query.str("endpoint") else {
+        guard UserDefaults.standard.bool(forKey: "developerMode"), let access = Access.load(),
+          access.binding == p.query.str("endpoint")
+        else {
           throw Trouble(code: "unconfigured")
         }
         try checkOutbound(p.query.str("question"), p.payload.list("quotes"))
@@ -826,6 +832,9 @@ extension Desk {
       acknowledged.removeAll()
     }
     func authorizeMCP(propose: Bool, in expected: Room? = nil) throws {
+      #if PARLEY_MAC
+        guard UserDefaults.standard.bool(forKey: "developerMode") else { throw Trouble(code: "advanced") }
+      #endif
       guard !locked, line == nil, mcpGrant == nil, expected == nil || expected == book.room else {
         throw Trouble(code: "hidden")
       }
@@ -933,5 +942,71 @@ extension Dictionary where Key == String, Value == Any {
       "excerpt": String(text.unicodeScalars.prefix(140)), "author_kind": str("source"),
       "source_kind": str("source") == "owner" ? "manual_unverified" : "external_unverified",
     ]
+  }
+}
+
+extension Desk {
+  var brief: String? {
+    let nodes = topicNodes.filter { portable($0.text) && portable($0.author) }
+    guard here.heads.count == 1, let head = nodes.first(where: { $0.status == "current" }) else { return nil }
+    func clip(_ text: String) -> String {
+      let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      return String(line.prefix(96)) + (line.count > 96 ? "…" : "")
+    }
+    let old = nodes.filter { head.replaced.contains($0.eventID) && $0.status == "history" }
+    let issues = nodes.filter { $0.status == "dissent" }.compactMap { reason -> String? in
+      guard reason.related.count == 1, let target = nodes.first(where: { $0.eventID == reason.related.first }) else {
+        return nil
+      }
+      return clip(reason.author) + " 對「" + clip(target.text) + "」：" + clip(reason.text)
+    }
+    let result = [
+      "這個話題的可分享重點", "現在的決定：" + clip(head.text),
+      "原本是：" + (old.isEmpty ? "沒有可分享的舊決定" : old.map { clip($0.text) }.joined(separator: "、")),
+      "不同意見：" + (issues.isEmpty ? "沒有可分享的不同意見" : issues.joined(separator: "；")),
+      "請接著這些重點，幫我想下一步。",
+    ].joined(separator: "\n")
+    return (try? checkOutbound(result, [])) == nil || result.utf8.count > 4096 ? nil : result
+  }
+  func eligible(_ row: Object) -> Bool {
+    row.roomKey == book.room.roomKey && !row.helper
+      && ((["note", "pin"].contains(row.status) && row.str("source") == "owner" && row.related.isEmpty
+        && row.str("parent").isEmpty)
+        || (try? statement(row.eventID))?.matches(row) == true)
+      && (try? checkOutbound("", [row])) != nil
+  }
+  // Never change the discussion draft. A local original can only produce another local record.
+  func jot(_ text: String, room: String, decision: Bool = false, source: Object? = nil, target: Object? = nil) throws {
+    guard !sending, !loading, job == nil, line == nil, room == book.room.roomKey, batch == nil, preview == nil,
+      !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { throw Trouble(code: "occupied") }
+    var body = text
+    let link = privateLink(text)
+    var onlyHere = link || sensitiveText(text)
+    if let source {
+      guard let current = rows.first(where: { $0.receiptVersion == source.receiptVersion }), eligible(current),
+        current.text.utf8.elementsEqual(text.utf8)
+      else { throw Trouble(code: "hidden") }
+      onlyHere = current.mask
+      if current.status == "answer" {
+        body = "「" + current.author + (register.reports[current.eventID]?.mock == true ? "（試用）" : "") + "：" + text + "」"
+      }
+    }
+    let heads = here.heads
+    if let target {
+      guard let now = heads.first(where: { $0.receiptVersion == target.receiptVersion }), now.roomKey == room,
+        !decision || (heads.count == 1 && now.mask == onlyHere)
+      else { throw Trouble(code: "hidden") }
+      onlyHere = onlyHere || now.mask
+    } else if decision && !heads.isEmpty || source != nil && !decision {
+      throw Trouble(code: "hidden")
+    }
+    var next = book
+    let ids = target.map { [$0.eventID] } ?? []
+    _ = try next.add(
+      body, kind: link ? "bookmark" : decision ? "decision" : source == nil ? "note" : "dissent",
+      source: link ? "link" : "owner", refs: decision ? source.map { [$0.eventID] } ?? [] : ids,
+      old: decision ? ids : [], local: onlyHere)
+    try commit(next)
   }
 }

@@ -159,6 +159,7 @@ extension Integration {
       }
     }
     try await activate()
+    precondition(SettingsIndex(host: server, clear: {}, sending: false).sharing)
     for bad in [
       "localhost", "::1", "100.64.0.1", "https://mac.example.ts.net", "m.x.ts.net/", "x.ts.net",
       "mac.example.ts.net.evil", "a@b.c.ts.net", "m.n.ts.net:443",

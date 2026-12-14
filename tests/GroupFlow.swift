@@ -793,7 +793,64 @@ extension Desk {
     }
     print("S1 SSE: UTF-8 split, 10 invalid/mismatched terminal sequences rejected.")
   }
+  @MainActor static func simple() async throws {
+    let (_, d, ui) = fixture("simple")
+    let room = d.book.room.roomKey
+    precondition(!ui.discussion && d.brief == nil)
+    d.sample()
+    precondition(d.demo?.rows.count == 3 && d.rows.isEmpty && d.brief == nil)
+    d.demo = nil
+    d.input = "保留討論草稿"
+    try d.jot("週五開放", room: room, decision: true)
+    let friday = d.here.heads[0]
+    try d.jot("只剩半天驗收", room: room)
+    let reason = d.rows.last!
+    try d.jot(reason.text, room: room, source: reason, target: friday)
+    try d.jot("改週一\n先找兩位同學", room: room)
+    let change = d.rows.last!
+    precondition((try? d.jot(change.text, room: room, decision: true, source: change)) == nil)
+    try d.jot(change.text, room: room, decision: true, source: change, target: friday)
+    guard let brief = d.brief else { throw Trouble(code: "missing_brief") }
+    precondition(brief.components(separatedBy: "\n").count == 5 && brief.contains("改週一 先找兩位同學"))
+    precondition(brief.contains("對「週五開放」") && brief.contains("只剩半天驗收"))
+    precondition((try? d.jot("替換文字", room: room, source: reason, target: friday)) == nil)
+    precondition((try? d.jot(reason.text, room: room, source: reason, target: friday)) == nil)
+    try d.jot("@所有人 不要送出", room: room)
+    try d.jot("https://example.org/private", room: room)
+    try d.jot("API_KEY = fake", room: room)
+    precondition(d.rows.suffix(2).allSatisfy { $0.mask && !d.eligible($0) })
+    precondition(d.input == "保留討論草稿" && d.batch == nil && d.register.reports.isEmpty)
+    var n = d.book
+    for text in ["PRIVATE", "password = sample", "example.org/private", "/path/private"] {
+      _ = try n.add(text, kind: "dissent", refs: [friday.eventID], local: text == "PRIVATE")
+    }
+    try d.commit(n)
+    precondition(d.brief == brief)
+    ui.enter(d, d.book.room, d.team.members[0].id)
+    precondition(d.line != nil && ui.discussion && d.brief == nil && (try? d.jot("禁止", room: room)) == nil)
+    ui.visit(d, Room(project: "test", title: "其他", id: "other", name: "想法"))
+    precondition(
+      !ui.discussion && d.brief == nil && (try? d.jot(reason.text, room: room, source: reason, target: friday)) == nil)
+    ui.visit(d, .first)
+    precondition(d.brief == brief && d.input == "保留討論草稿")
+    d.remove(friday.eventID)
+    precondition(d.brief == nil)
+    let (_, trial, t) = fixture("simple-trial")
+    trial.input = "怎麼安排？"
+    trial.address(trial.team.members[0])
+    trial.startChat(t)
+    await trial.job?.value
+    guard let reply = trial.rows.last, trial.eligible(reply), trial.register.reports[reply.eventID]?.mock == true else {
+      throw Trouble(code: "trial")
+    }
+    try trial.jot(reply.text, room: room, decision: true, source: reply)
+    precondition(trial.here.heads.first?.mask == true && trial.brief == nil)
+    print(
+      "U1: offline sample, safe note + attribution, supersession, 5-line output, no auto-send, isolation, mock reply passed."
+    )
+  }
   @MainActor static func main() async throws {
+    try await simple()
     try await frames()
     try await smooth()
     try await directKeys()

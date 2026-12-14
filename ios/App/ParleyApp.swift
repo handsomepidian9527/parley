@@ -27,6 +27,15 @@ extension Desk {
 }
 
 @MainActor final class HomeState: ObservableObject {
+  @Published var discussion = false
+  @Published var jots = [String: String]()
+  @Published var first: String?
+  func locate(_ d: Desk, _ key: String) {
+    guard d.rows.contains(where: { $0.eventID == key && $0.roomKey == d.book.room.roomKey }) else { return }
+    discussion = true
+    resetFilter()
+    d.jump(key)
+  }
   @Published var openPatch = false
   @Published var pocketOpen = false
   @Published var manual: String?
@@ -34,6 +43,7 @@ extension Desk {
     guard !d.sending, d.roster(room).members.contains(where: { $0.id == id }) else { return }
     visit(d, room)
     guard d.book.room.roomKey == room.roomKey else { return }
+    discussion = true
     d.line = id
     pocketOpen = false
     memory = false
@@ -74,6 +84,7 @@ extension Desk {
     d.replyIDs = [live.eventID]
     d.mentions = []
     memory = false
+    discussion = true
     edit = UUID()
   }
   // This session retains only IDs, approved lane counts and an optional fingerprint of public rows.
@@ -193,6 +204,7 @@ extension Desk {
     d.kind = decision ? "decision" : dissent ? "dissent" : "note"
     attaching = dissent
     if !dissent && !decision { d.wake = true }
+    discussion = true
     edit = UUID()
   }
   @Published var attaching = false
@@ -213,9 +225,13 @@ extension Desk {
     resetFilter()
     tab = 0
     path = [room]
+    discussion = target != nil
     if let target { d.jump(target) }
   }
   func clear() {
+    discussion = false
+    jots.removeAll()
+    first = nil
     openPatch = false
     pocketOpen = false
     tab = 0
@@ -259,6 +275,7 @@ extension Desk {
       d.wake = false
       d.mentions = []
     }
+    discussion = true
     edit = UUID()
   }
   func reply(_ d: Desk, _ row: Object, _ kind: String, resolveAll: Bool = false) {
@@ -273,6 +290,7 @@ extension Desk {
     d.old = kind == "decision" ? (resolveAll ? row.decisions(in: d.rows) : [row.eventID]) : []
     d.kind = kind
     d.local = row.mask || d.local && kind != "decision"
+    discussion = true
     edit = UUID()
   }
 }
@@ -310,6 +328,7 @@ extension View {
   struct Home: View {
     @ObservedObject var d: Desk
     @StateObject private var ui = HomeState()
+    @AppStorage("developerMode") var developerMode = false
     @Environment(\.scenePhase) var phase
     @Environment(\.colorScheme) var scheme
     @Environment(\.openURL) var openURL
@@ -318,29 +337,40 @@ extension View {
       @Environment(\.horizontalSizeClass) private var sizeClass
       @ToolbarContentBuilder private func tools(create: Bool = false) -> some ToolbarContent {
         ToolbarItemGroup(placement: .topBarTrailing) {
-          if create { Button("開新議室", systemImage: "plus") { ui.startRoom(d) } }
+          if create { Button("新話題", systemImage: "plus") { ui.startRoom(d) } }
           Button("設定", systemImage: "gearshape") { ui.settings = true }
         }
       }
-      var compact: some View {
-        TabView(selection: $ui.tab) {
-          NavigationStack(path: $ui.path) {
-            ScrollView { RoomIndex(d: d, ui: ui) }.background(t.canvas).navigationTitle("議室").inlineBar().toolbar {
-              tools(create: true)
-            }
-            .searchable(text: $ui.search, prompt: "找議室、專案或決定")
-            .navigationDestination(for: Room.self) { _ in
-              Studio(d: d, ui: ui, wide: false).onDisappear { d.halt() }.toolbar(.hidden, for: .tabBar)
-            }
-          }.tabItem { Label("議室", systemImage: "bubble.left.and.bubble.right") }.tag(0)
-          NavigationStack {
-            ScrollView { Decisions(d: d, ui: ui) }.background(t.canvas).navigationTitle("決策與異議").inlineBar().toolbar {
-              tools()
-            }
-          }.tabItem { Label("決策與異議", systemImage: "checkmark.seal") }.tag(1)
-          NavigationStack {
-            Inbox(d: d, ui: ui).navigationTitle("收件匣").inlineBar().toolbar { tools() }
-          }.tabItem { Label("收件匣", systemImage: "tray") }.badge(d.inbox.count).tag(2)
+      var topics: some View {
+        NavigationStack(path: $ui.path) {
+          ScrollView { RoomIndex(d: d, ui: ui) }.background(t.canvas).navigationTitle("話題").inlineBar().toolbar {
+            tools(create: true)
+          }
+          .searchable(text: $ui.search, prompt: "找話題或決定")
+          .navigationDestination(for: Room.self) { _ in
+            Studio(d: d, ui: ui, wide: false).onDisappear { d.halt() }.toolbar(.hidden, for: .tabBar)
+          }
+        }
+      }
+      @ViewBuilder var compact: some View {
+        if !developerMode {
+          if ui.tab == 2 {
+            NavigationStack { Inbox(d: d, ui: ui).navigationTitle("整理分享").toolbar { Button("返回話題") { ui.tab = 0 } } }
+          } else {
+            topics
+          }
+        } else {
+          TabView(selection: $ui.tab) {
+            topics.tabItem { Label("話題", systemImage: "bubble.left.and.bubble.right") }.tag(0)
+            NavigationStack {
+              ScrollView { Decisions(d: d, ui: ui) }.background(t.canvas).navigationTitle("決策與異議").inlineBar().toolbar {
+                tools()
+              }
+            }.tabItem { Label("決策與異議", systemImage: "checkmark.seal") }.tag(1)
+            NavigationStack {
+              Inbox(d: d, ui: ui).navigationTitle("收件匣").inlineBar().toolbar { tools() }
+            }.tabItem { Label("收件匣", systemImage: "tray") }.badge(d.inbox.count).tag(2)
+          }
         }
       }
     #endif
@@ -348,10 +378,10 @@ extension View {
       NavigationSplitView {
         GroupIndex(d: d, ui: ui).navigationSplitViewColumnWidth(min: 210, ideal: 244, max: 360)
       } detail: {
-        if ui.tab == 1 {
+        if developerMode && ui.tab == 1 {
           ScrollView { Decisions(d: d, ui: ui) }.navigationTitle("決策總覽")
         } else if ui.tab == 2 {
-          Inbox(d: d, ui: ui).navigationTitle("收件匣")
+          Inbox(d: d, ui: ui).navigationTitle("整理分享").toolbar { Button("返回話題") { ui.tab = 0 } }
         } else {
           Studio(d: d, ui: ui, wide: true).onDisappear { d.halt() }
         }
@@ -402,6 +432,23 @@ extension View {
             d.permissions.removeAll()
           }
         }
+        .onChange(of: developerMode) { _, enabled in
+          d.halt()
+          d.permissions.removeAll()
+          d.batch?.cancel()
+          d.batch = nil
+          d.preview = nil
+          ui.memory = false
+          ui.tab = 0
+          ui.resetFilter()
+          if !enabled {
+            if d.member?.engine.basicLabel == nil { d.line = nil }
+            #if os(macOS)
+              d.stopMCP()
+              BridgeHost.shared.stop()
+            #endif
+          }
+        }
         .onChange(of: d.wipeID) { _, _ in ui.clear() }
         .sheet(isPresented: $ui.settings) { Settings(d: d).typePage(t).fittedSheet() }
         .sheet(item: $d.demo) { example in DemoPanel(example: example).typePage(t).fittedSheet() }
@@ -415,7 +462,7 @@ extension View {
           d.attempt { _ = try result.get() }
           d.pack = nil
         }
-        .alert("移除席位？保留問答。專線與筆記會封存於管理席位，不交給同名新席。", isPresented: present($ui.removing), presenting: ui.removing) { id in
+        .alert("移除夥伴？問答和筆記會保留，不交給同名的新夥伴。", isPresented: present($ui.removing), presenting: ui.removing) { id in
           Button("取消", role: .cancel) {}
           Button("移除", role: .destructive) {
             var team = d.team

@@ -51,6 +51,8 @@ extension Integration {
     _ = try n.add("專屬私密", kind: "dissent", refs: [first], local: true)
     try d.commit(n)
     try d.authorizeMCP(propose: true)
+    let gate = SettingsIndex(clear: {}, sending: false, desk: d)
+    precondition(gate.sharing)
     let capability = d.mcpGrant!.code
     let firstPass = try await rpc(capability, [frame(0, "server/discover"), listing, recall])
     precondition(firstPass.count == 3 && firstPass[0].obj("result").str("resultType") == "complete")
@@ -100,6 +102,7 @@ extension Integration {
     let removed = try await rpc(capability, [request, recall])
     precondition(removed[0]["error"] != nil && !String(describing: removed).contains("週五"))
     precondition(d.select(.first) && d.mcpGrant == nil)
+    precondition(!gate.sharing)
     let revoked = try await rpc(capability, [listing, recall])
     precondition(revoked.allSatisfy { $0["error"] != nil })
     try d.authorizeMCP(propose: false)

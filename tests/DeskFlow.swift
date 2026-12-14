@@ -30,6 +30,27 @@ import Foundation
     let folder = URL(fileURLWithPath: ".build/desk-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: folder.appending(path: "share"), withIntermediateDirectories: true)
     let (d, ui) = (Desk(folder: folder), HomeState())
+    let trial = Desk(folder: folder.appending(path: "connection"))
+    trial.personalWire.vault = .fixture()
+    let team = trial.team
+    precondition(!SettingsIndex(clear: {}, sending: false, desk: trial).sharing)
+    precondition((try? trial.addPersonal(.openai)) == nil && trial.team == team)
+    let paths = Set(Engine.allCases.filter { $0.basicLabel != nil })
+    precondition(paths == [.mock, .directOpenAI, .directAnthropic])
+    try trial.personalWire.install(.openai, "sk-proj-" + String(repeating: "A", count: 40))
+    try trial.addPersonal(.openai)
+    let added = trial.team
+    precondition(added.members.dropLast() == team.members[...] && added.members.last?.engine == .directOpenAI)
+    precondition(
+      (try? trial.addPersonal(.openai)) == nil && trial.team == added && trial.batch == nil && !trial.sending)
+    let mixed = added.members + [Member(name: "舊夥伴", duty: "核對", engine: .claudeA)]
+    precondition(Engine.allows(added.members, review: false, developer: false))
+    precondition(!Engine.allows(added.members, review: true, developer: false))
+    precondition(
+      !Engine.allows(mixed, review: false, developer: false) && Engine.allows(mixed, review: true, developer: true))
+    try trial.personalWire.clear(.openai)
+    precondition((try? trial.personalWire.target(.openai)) == nil && trial.team == added)
+    print("Simple: explicit add, inert key removal, route visibility and old team isolation passed")
     d.sample()
     precondition(d.input.isEmpty && d.library.isEmpty && d.rows.isEmpty && d.demo?.rows.count == 3)
     precondition(d.demo?.rows.allSatisfy(\.mask) == true && d.demo?.original == d.demo?.rows.first?.eventID)

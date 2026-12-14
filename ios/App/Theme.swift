@@ -1,7 +1,7 @@
 import SwiftUI
 
 let labels = [
-  "current": "現行決定", "history": "已取代", "conflict": "尚待裁決", "dissent": "異議", "foreign": "外來紀錄",
+  "current": "現在的決定", "history": "以前的決定", "conflict": "尚待裁決", "dissent": "不同意見", "foreign": "外來紀錄",
   "decision": "決定", "note": "筆記", "work": "工作證據", "review": "互審", "ask": "提問", "answer": "回覆", "pin": "置頂",
   "bookmark": "私人書籤", "reference": "原句", "explicit": "指定原句", "recent": "近期問答",
 ]

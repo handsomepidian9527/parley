@@ -230,6 +230,10 @@ extension Desk {
     -> GroupDraft
   {
     let seats = try team.recipients(selection)
+    #if os(iOS) || PARLEY_MAC
+      let enabled = UserDefaults.standard.bool(forKey: "developerMode")
+      guard Engine.allows(seats, review: codeReview != nil, developer: enabled) else { throw Trouble(code: "advanced") }
+    #endif
     let moved = try seats.contains { try register.pocket(book.room.roomKey, $0.id).engineChanged == true }
     let engines = seats.map(\.engine)
     var bindings = [Engine: String]()
@@ -349,6 +353,9 @@ extension Desk {
     do {
       #if os(macOS)
         if let patch = consent.draft.review {
+          #if PARLEY_MAC
+            guard UserDefaults.standard.bool(forKey: "developerMode") else { throw Trouble(code: "advanced") }
+          #endif
           let runner = profiles
           let held = ticket
           loading = true

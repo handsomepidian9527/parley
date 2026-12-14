@@ -120,38 +120,16 @@ struct DemoTimeline: View {
   let reveal: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
-      Label("只在本機試看，不會加入議室", systemImage: "lock").font(TypeScale.caption).foregroundStyle(t.quiet)
-      Text("B 當時反對的是哪一天？").font(TypeScale.key).accessibilityAddTraits(.isHeader)
-      ForEach(example.rows.reversed(), id: \.eventID) { row in
-        let source = row.eventID == example.original
-        let marked = source && found
-        VStack(alignment: .leading, spacing: 7) {
-          HStack {
-            Text(row.author).font(TypeScale.small.bold()).foregroundStyle(row.status == "dissent" ? t.quiet : t.ink)
-            Spacer()
-            Text(labels[row.status] ?? "").font(TypeScale.caption.bold()).foregroundStyle(
-              ["current", "dissent"].contains(row.status) ? t.ink : t.quiet)
-          }
-          if !source {
-            Quotation(
-              title: row.status == "dissent" ? "反駁" : "取代",
-              target: example.rows.first { $0.eventID == example.original }, action: reveal)
-          }
-          Text(row.text).font(row.status == "current" ? TypeScale.key : TypeScale.body)
-          if marked {
-            Label("這才是當時反對的原句。", systemImage: "arrow.turn.up.left")
-              .font(TypeScale.caption.bold()).foregroundStyle(t.action)
-          }
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).paper(marked ? t.wash : t.card)
-          .overlay(RoundedRectangle(cornerRadius: 18).stroke(marked ? t.action : Color.clear, lineWidth: 2))
-          #if os(iOS)
-            .accessibilityElement(children: .contain).accessibilityFocused($focused, equals: row.eventID).id(
-              row.eventID)
-          #endif
+      Text("範例不會加入你的話題。").font(TypeScale.caption).foregroundStyle(t.quiet)
+      Highlights(
+        rows: example.rows, demo: true,
+        get: { "範例：上線時間\n現在的決定：改成週一上線\n原本是：週五上線\n不同意見：同伴 B 認為週五太趕，驗收剩半天。\n請接著這些重點，幫我想下一步。" },
+        jump: { _ in reveal() })
+      if found {
+        Text("同伴 B 反對的是「週五上線」，不是週一。").font(TypeScale.small.bold())
+          .accessibilityFocused($focused, equals: example.original).id(example.original)
       }
-      MainAction(found ? "再次定位原句" : "找出 B 反對的原句", action: reveal)
-    }.padding(16)
-      .onChange(of: found) { _, value in if value { focused = example.original } }
+    }.padding(18).onChange(of: found) { _, _ in focused = example.original }
   }
 }
 
@@ -172,7 +150,7 @@ struct DemoTimeline: View {
               }
             }
           }.background(t.canvas)
-        }.navigationTitle("三句範例").inlineBar()
+        }.navigationTitle("30 秒範例").inlineBar()
           .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
       }
     }

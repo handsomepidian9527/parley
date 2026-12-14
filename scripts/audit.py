@@ -22,7 +22,7 @@ def lines():
                 continue
             if p.parent == Path("tools/render_previews") and f in {"Marks.swift", "Render.swift", "render.sh"}:
                 continue
-            if p.suffix == ".png" and (p.parent in {Path("docs/previews", d) for d in ("icons", "main", "variants", "groupchat", "native")} or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"):
+            if p.suffix == ".png" and (p.parent in {Path("docs/previews", d) for d in ("icons", "main", "variants", "groupchat", "native", "simple")} or str(p) == "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png"):
                 data = p.read_bytes()
                 if not data.startswith(b"\x89PNG\r\n\x1a\n") or not data.endswith(b"IEND\xaeB`\x82"):
                     sys.exit(f"invalid PNG {p}")
@@ -36,7 +36,7 @@ def lines():
         print(f"{name:30} {count:4}")
     ui = counts["ios/App"] + counts["ios/Share"] + counts["mac/App"]
     engine = sum(counts.values()) - ui
-    limits = {"non-UI": (engine, 5955), "UI": (ui, 8745), "bridge": (bridge, 160),
+    limits = {"non-UI": (engine, 6037), "UI": (ui, 9116), "bridge": (bridge, 160),
               "core": (counts["crates/parley-core"], 2000)}
     for path, count in counts.items():
         if path.startswith("crates/parley-adapter-"):

@@ -384,7 +384,7 @@ struct Plate:View {
   }
   @MainActor static func main() async throws{
     if CommandLine.arguments.dropFirst().first == "--decision-before" { try await groupPlates(); return }
-    if ["--map","--mcp","--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--simple","--map","--mcp","--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -437,6 +437,7 @@ struct Plate:View {
 // ImageRenderer cannot paint NSToolbar, AppKit List/Form, UISplitViewController or inspector chrome.
 // The scaffold below constrains real component bodies. It is not a screen capture of the running OS.
 @MainActor struct NativePlate:View {
+  @AppStorage("developerMode") var developerMode=false
   @ObservedObject var d:Desk
   @ObservedObject var ui:HomeState
   let wide:Bool
@@ -447,17 +448,10 @@ struct Plate:View {
     HStack(spacing:0) {
       if wide {
         VStack(alignment:.leading,spacing:16){
-          HStack{
-            Image(systemName:"sidebar.left")
-            Text("議室").font(TypeScale.key)
-            Spacer()
-            Image(systemName:"square.and.pencil")
-          }.frame(height:37)
-          Label("專案或拍板",systemImage:"magnifyingglass").foregroundStyle(t.quiet).font(TypeScale.small).padding(9).frame(maxWidth:.infinity,alignment:.leading).paper(t.card,9)
-          Label("決策總覽",systemImage:"checkmark.seal")
-          Label("收件匣",systemImage:"tray")
-          Divider()
-          Viewport{VStack(alignment:.leading,spacing:12){ForEach(d.overview.reversed()){item in IndexLine(d:d,item:item);DirectLinks(d:d,ui:ui,room:item.room)}}}
+          HStack{ Image(systemName:"sidebar.left"); Text("話題").font(TypeScale.key); Spacer(); Image(systemName:"square.and.pencil") }.frame(height:37)
+          Label("找話題或決定",systemImage:"magnifyingglass").foregroundStyle(t.quiet).font(TypeScale.small).padding(9).frame(maxWidth:.infinity,alignment:.leading).paper(t.card,9)
+          if developerMode { Label("決策總覽",systemImage:"checkmark.seal");Label("收件匣",systemImage:"tray") }
+          Viewport{RoomIndex(d:d,ui:ui)}
           Spacer()
           Label("設定",systemImage:"gearshape").font(TypeScale.small)
         }.padding(16).frame(width:238).frost(t.side)
@@ -471,8 +465,8 @@ struct Plate:View {
             if wide {Text(d.book.room.title).font(TypeScale.caption).foregroundStyle(t.quiet)}
           }
           Spacer()
-          if d.line==nil {SeatBadge(d:d)
-          Image(systemName:"sidebar.trailing").foregroundStyle(memory ? t.action:t.ink)
+          if d.line==nil {if developerMode || ui.discussion { SeatBadge(d:d) }
+          if developerMode {Image(systemName:"sidebar.trailing").foregroundStyle(memory ? t.action:t.ink)}
           if !wide {Image(systemName:"gearshape")}}
         }.padding(.horizontal,wide ? 24:16).frame(height:wide ? 63:55).background(t.paperTone)
         Divider()
@@ -491,7 +485,7 @@ struct Plate:View {
   }
 }
 @MainActor func groupPlates() async throws {
-  let out=URL(fileURLWithPath:"docs/previews/native")
+  let out=URL(fileURLWithPath:CommandLine.arguments.contains("--simple") ? "docs/previews/simple":"docs/previews/native")
   try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)
   let folder=URL(fileURLWithPath:".build/plates-\(UUID())")
   var d=Desk(folder:folder), ui=HomeState()
@@ -504,6 +498,69 @@ struct Plate:View {
   func images<V:View>(_ name:String,_ sheet:Bool=false,_ body:(Bool)->V) throws {
       for wide in [false,true] {for scheme in [ColorScheme.light,.dark] {try plate(body(wide),name,wide,scheme,sheet)}}
     }
+  if CommandLine.arguments.contains("--simple") {
+    let pro=UserDefaults.standard.bool(forKey:"developerMode")
+    d.personalWire=PersonalWire(vault:.fixture())
+    team.members=Array(team.members.prefix(2))
+    team.members[0].name="小丘"
+    team.members[1].name="小葵"
+    if !pro {
+      try images("first"){NativePlate(d:d,ui:ui,wide:$0)}
+      let demo=try Walkthrough()
+      try images("sample",true){ _ in VStack(spacing:0){ SheetTitle(name:"30 秒範例",caption:"完成"){}; Viewport { DemoTimeline(example:demo,found:false){} } } }
+    }
+    guard d.select(room,team:team) else {throw Trouble(code:"topic")}
+    try d.jot("週五開放給全班",room:room.roomKey,decision:true)
+    var n=d.book
+    let friday=d.here.heads[0]
+    _=try n.add("週五只剩半天驗收，來不及測試。",kind:"dissent",author:"小葵（範例）",source:"model",refs:[friday.eventID])
+    _=try n.add("週一先找兩位同學試用",kind:"decision",old:[friday.eventID])
+    try d.commit(n)
+    if !pro {
+      try d.jot("試用時，問問大家第一個注意到什麼。",room:room.roomKey)
+      try images("points"){NativePlate(d:d,ui:ui,wide:$0)}
+      try images("topics"){wide in
+        Group { if wide {NativePlate(d:d,ui:ui,wide:true)} else {
+          VStack{SheetTitle(name:"話題",caption:"新話題"){}; Label("找話題或決定",systemImage:"magnifyingglass").font(TypeScale.small).foregroundStyle(Tones().quiet);Viewport{RoomIndex(d:d,ui:ui)}}
+        } }
+      }
+    }
+    ui.discussion=true
+    d.input="上線前該先檢查什麼？"
+    d.address(team.members[0])
+    d.startChat(ui)
+    await d.job?.value
+    guard d.register.reports.count==1 else { throw Trouble(code:"trial") }
+    try images(pro ? "developer-discussion":"discussion"){NativePlate(d:d,ui:ui,wide:$0)}
+    if pro {
+      ui.sharing=true
+      for scheme in [ColorScheme.light,.dark] {
+        try plate(NativePlate(d:d,ui:ui,wide:true,memory:true),"developer-tools",true,scheme)
+        try plate(MemoryPane(d:d,ui:ui,desktopPreview:false),"developer-tools",false,scheme)
+      }
+    } else {
+      ui.enter(d,room,team.members[0].id)
+      try images("private"){NativePlate(d:d,ui:ui,wide:$0)}
+      ui.visit(d,room)
+      try images("connect",true){wide in VStack(spacing:0){SheetTitle(name:"連接 AI"){};PersonalKeys(d:d,desktopPreview:wide)}}
+    }
+    try images(pro ? "developer-settings":"settings",true){wide in VStack(spacing:0) {SheetTitle(name:"設定"){};Viewport {SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}}}
+    if !pro {
+      d.personalWire=PersonalWire(vault:.fixture(),fixture:{_ in throw Trouble(code:"no_send")})
+      try d.personalWire.install(.openai,"sk-proj-"+String(repeating:"T",count:36))
+      team.members[0].engine = .directOpenAI
+      try d.replaceTeam(team)
+      d.address(team.members[0])
+      d.input="這個安排還漏掉了什麼？"
+      d.submit(omit:true)
+      guard let card=d.batch, !d.permitted(card), card.lanes.count==1, card.lanes[0].member.engine == .directOpenAI else {throw Trouble(code:"trial")}
+      try images("confirm",true){_ in BatchPane(d:d,batch:card,ui:ui)}
+      card.cancel()
+      d.batch=nil
+    }
+    return
+  }
+  UserDefaults.standard.register(defaults:["developerMode":true]); ui.discussion=true
   if CommandLine.arguments.contains("--map") {
     let topic=Room(project:"studio",title:"課間專題",id:"beta",name:"開放試用")
     guard d.select(topic,team:team) else {throw Trouble(code:"select")}
@@ -517,7 +574,7 @@ struct Plate:View {
       ui.atlas=(topic.roomKey,selection)
       for scheme in [ColorScheme.light,.dark] {
         try plate(NativePlate(d:d,ui:ui,wide:true,memory:true),title,true,scheme)
-        try plate(MemoryPane(d:d,ui:ui),title,false,scheme)
+        try plate(MemoryPane(d:d,ui:ui,desktopPreview:false),title,false,scheme)
       }
     }
     guard let selected=d.topicNodes.first(where:{$0.eventID==now}) else { throw Trouble(code:"hidden") }
@@ -828,7 +885,7 @@ struct Plate:View {
     func capture(_ name: String, memory: Bool = false) throws {
       for wide in [true,false] { for scheme in [ColorScheme.light,.dark] {
         if memory && !wide {
-          try plate(MemoryPane(d:d,ui:ui),name,wide,scheme,true)
+          try plate(MemoryPane(d:d,ui:ui,desktopPreview:false),name,wide,scheme,true)
         } else {
           try plate(NativePlate(d:d,ui:ui,wide:wide,memory:memory),name,wide,scheme)
         }
@@ -1287,7 +1344,7 @@ struct Plate:View {
       try plate(AuditPane(d:d,ui:ui,id:report),"audit",wide,scheme,true)
       if wide {
         try plate(NativePlate(d:d,ui:ui,wide:true,memory:true),"memory",wide,scheme)
-      } else { try plate(MemoryPane(d:d,ui:ui),"memory",wide,scheme) }
+      } else { try plate(MemoryPane(d:d,ui:ui,desktopPreview:false),"memory",wide,scheme) }
       try plate(create,"create",wide,scheme,true)
       ui.editing=true
       form.edit=team.members.first?.id

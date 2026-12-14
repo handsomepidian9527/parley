@@ -8,6 +8,10 @@ enum Engine: String, Codable, CaseIterable {
   var personal: PersonalAPI? {
     self == .directOpenAI ? .openai : self == .directAnthropic ? .anthropic : nil
   }
+  var basicLabel: String? { self == .mock ? "試用模式" : PersonalAPI.available ? personal?.name : nil }
+  static func allows(_ seats: [Member], review: Bool, developer: Bool) -> Bool {
+    developer || (!review && seats.allSatisfy { $0.engine.basicLabel != nil })
+  }
   var unpriced: Bool { cli || personal != nil }
   var separate: Bool { personal != nil || bridge }
   var gateway: Bool { self == .openai || self == .anthropic }
@@ -75,7 +79,7 @@ struct Member: Identifiable, Codable, Equatable, Hashable {
       }
   }
   func defaultName(_ topic: String, in others: [Member]) -> String {
-    let model = engine.label.replacingOccurrences(of: " ", with: "")
+    let model = (engine.personal?.name ?? engine.label).replacingOccurrences(of: " ", with: "")
     let safe = topic.filter { !$0.isWhitespace && !$0.isNewline && $0 != "@" && $0 != "/" && $0 != "\\" }
     let base = model + "." + (!safe.isEmpty && !privateLink(model + "." + safe) ? safe : "專線")
     for n in 1...11 {

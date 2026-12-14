@@ -137,6 +137,8 @@ private struct ArchivedLine: View {
   }
 }
 struct GroupEditor: View {
+  @AppStorage("developerMode") var developerMode = false
+  func label(_ engine: Engine) -> String { developerMode ? engine.label : engine.basicLabel ?? "" }
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
   @StateObject var form = SetupForm()
@@ -146,6 +148,7 @@ struct GroupEditor: View {
     return d.rooms.filter { seen.insert($0.project).inserted }
   }
   var engines: [Engine] {
+    if !developerMode { return Engine.allCases.filter { $0.basicLabel != nil } }
     #if os(iOS)
       return Engine.allCases.filter { !$0.cli && ($0.personal == nil || PersonalAPI.available) }
     #else
@@ -161,6 +164,8 @@ struct GroupEditor: View {
       form.team = d.team
       form.edit = ui.editingID
       form.name = d.book.room.name
+    } else if !developerMode {
+      form.team = Team(members: [Member(name: "試用夥伴", duty: "整理想法，保留不同意見。")])
     }
   }
   func save() {
@@ -169,7 +174,7 @@ struct GroupEditor: View {
       if ui.editing {
         try d.replaceTeam(form.team, pictures: form.pictures)
       } else {
-        let generated = form.team.members.map(\.name).joined(separator: "、")
+        let generated = developerMode ? form.team.members.map(\.name).joined(separator: "、") : "新話題"
         let name = form.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let room = Room(
           project: form.project.isEmpty ? UUID().uuidString : form.project, title: form.title, id: UUID().uuidString,
@@ -189,7 +194,7 @@ struct GroupEditor: View {
     #if os(iOS) || PARLEY_MAC
       NavigationStack {
         Form { sections }.formStyle(.grouped).scrollContentBackground(.hidden).background(t.canvas)
-          .navigationTitle(ui.editing ? "管理席位" : "開新議室").inlineBar()
+          .navigationTitle(ui.editing ? "管理夥伴" : "新話題").inlineBar()
           .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { ui.creation = false } }
             ToolbarItem(placement: .confirmationAction) {
@@ -204,7 +209,7 @@ struct GroupEditor: View {
         HStack {
           Text("取消").foregroundStyle(t.action)
           Spacer()
-          Text(ui.editing ? "管理席位" : "開新議室").bold()
+          Text(ui.editing ? "管理夥伴" : "新話題").bold()
           Spacer()
           Text(ui.editing ? "儲存" : "開啟").miniPrimary(t)
         }.padding(18)
@@ -225,99 +230,96 @@ struct GroupEditor: View {
   }
   @ViewBuilder var sections: some View {
     if !ui.editing {
-      segment("議室與主題") {
+      segment("話題名稱") {
         #if os(iOS) || PARLEY_MAC
-          TextField("議室名稱（留空依席位命名）", text: $form.name)
-          Picker("歸屬專案", selection: $form.project) {
-            ForEach(projects, id: \.project) { room in Text(room.title).tag(room.project) }
-            Text("新增工作區").tag("")
-          }.onChange(of: form.project) { _, value in form.title = projects.first { $0.project == value }?.title ?? "" }
-          if form.project.isEmpty { TextField("本機工作區名稱", text: $form.title) }
+          TextField("例如：畢業旅行", text: $form.name)
+          if developerMode {
+            Picker("歸屬專案", selection: $form.project) {
+              ForEach(projects, id: \.project) { room in Text(room.title).tag(room.project) }
+              Text("新增工作區").tag("")
+            }.onChange(of: form.project) { _, value in form.title = projects.first { $0.project == value }?.title ?? ""
+            }
+            if form.project.isEmpty { TextField("本機工作區名稱", text: $form.title) }
+          }
         #else
-          LabeledContent("議室名稱", value: form.name)
-          Divider()
-          LabeledContent("歸屬專案", value: form.title + "  ⌄")
+          Text(form.name.isEmpty ? "例如：畢業旅行" : form.name)
+          if developerMode { LabeledContent("歸屬專案", value: form.title + "  ⌄") }
         #endif
       }
     }
-    segment("入席角色 · \(form.team.members.count) 席") {
+    if developerMode || ui.editing { members }
+    if !form.error.isEmpty { Text(form.error).foregroundStyle(t.ink) }
+    if !form.team.members.isEmpty && !form.canSave(editing: ui.editing) {
+      Text(ui.editing || developerMode ? "夥伴不能同名，名字和任務不能留白或含網址。話題和專案名最多 80 字。" : "話題名稱最多 80 字。").font(TypeScale.caption)
+    }
+  }
+  @ViewBuilder var members: some View {
+    segment("討論夥伴") {
       ForEach($form.team.members) { $m in
-        VStack(alignment: .leading, spacing: 10) {
-          HStack {
-            Button {
-              form.edit = form.edit == m.id ? nil : m.id
-            } label: {
-              HStack(spacing: 11) {
-                Face(member: m, size: 38)
-                VStack(alignment: .leading, spacing: 4) {
-                  Text(m.name.isEmpty ? "自訂席位" : m.name).font(TypeScale.small.bold())
-                  Text(m.duty.isEmpty ? "寫下一句任務" : m.duty).font(TypeScale.caption).foregroundStyle(t.quiet).lineLimit(2)
-                }.rowHit()
-                Text(m.engine.label).font(TypeScale.caption).foregroundStyle(t.action)
-              }
-            }.buttonStyle(.plain).accessibilityHint("展開編輯")
-            Button {
-              let id = m.id
-              if form.team.leader == id { form.team.leader = nil }
-              form.team.members.removeAll { $0.id == id }
-            } label: {
-              Image(systemName: "checkmark.circle.fill").foregroundStyle(t.ink).iconHit("移除" + m.name)
-            }.buttonStyle(.plain)
-          }
-          if form.edit == m.id {
-            #if os(iOS) || PARLEY_MAC
-              NavigationLink {
-                AvatarWorkshop(member: $m, form: form)
+        if developerMode || m.engine.basicLabel != nil {
+          VStack(alignment: .leading, spacing: 10) {
+            HStack {
+              Button {
+                form.edit = form.edit == m.id ? nil : m.id
               } label: {
-                Label("立體夥伴工坊", systemImage: "paintpalette")
-              }
-              TextField(
-                "角色名（最多 24 字）",
-                text: Binding(
-                  get: { m.name },
-                  set: { new in
-                    m.automaticTopic = nil
-                    m.name = new
-                  }))
-              if m.automaticTopic != nil {
-                Text("預設：引擎.對話名稱，手動修改後保留。").font(TypeScale.caption).foregroundStyle(t.quiet)
-              }
-              TextField("任務（最多 300 字）", text: $m.duty, axis: .vertical).lineLimit(1...5)
-              Picker(
-                "引擎",
-                selection: Binding(
-                  get: { m.engine },
-                  set: { new in
-                    m.engine = new
-                    form.refreshNames()
-                  })
-              ) {
-                ForEach(engines.filter { $0 != .codex }, id: \.self) { e in Text(e.label).tag(e) }
-              }
-              if m.engine == .agy {
-                Text("AGY 僅檢查綁定。無法保證關閉自動工具，正式派送已停用。").font(TypeScale.caption).foregroundStyle(t.quiet)
-              }
-            #else
-              Label("立體夥伴工坊", systemImage: "paintpalette").foregroundStyle(t.action).rowHit()
-              LabeledContent("引擎", value: m.engine.label)
-            #endif
+                HStack(spacing: 11) {
+                  Face(member: m, size: 38)
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text(m.name.isEmpty ? "自訂夥伴" : m.name).font(TypeScale.small.bold())
+                    Text(m.duty.isEmpty ? "寫下一句任務" : m.duty).font(TypeScale.caption).foregroundStyle(t.quiet).lineLimit(
+                      2)
+                  }.rowHit()
+                  Text(label(m.engine)).font(TypeScale.caption).foregroundStyle(t.action)
+                }
+              }.buttonStyle(.plain).accessibilityHint("展開編輯")
+              Button {
+                let id = m.id
+                if form.team.leader == id { form.team.leader = nil }
+                form.team.members.removeAll { $0.id == id }
+              } label: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(t.ink).iconHit("移除" + m.name)
+              }.buttonStyle(.plain)
+            }
+            if form.edit == m.id {
+              #if os(iOS) || PARLEY_MAC
+                NavigationLink {
+                  AvatarWorkshop(member: $m, form: form)
+                } label: {
+                  Label("立體夥伴工坊", systemImage: "paintpalette")
+                }
+                TextField(
+                  "名稱（最多 24 字）", text: Binding(get: { m.name }, set: { (m.automaticTopic, m.name) = (nil, $0) }))
+                TextField("任務（最多 300 字）", text: $m.duty, axis: .vertical).lineLimit(1...5)
+                Picker("使用的 AI", selection: $m.engine) {
+                  ForEach(engines.filter { $0 != .codex }, id: \.self) { e in Text(label(e)).tag(e) }
+                }.onChange(of: m.engine) { _, _ in form.refreshNames() }
+                if m.engine == .agy {
+                  Text("AGY 僅檢查綁定。無法保證關閉自動工具，正式派送已停用。").font(TypeScale.caption).foregroundStyle(t.quiet)
+                }
+              #else
+                Label("立體夥伴工坊", systemImage: "paintpalette").foregroundStyle(t.action).rowHit()
+                LabeledContent("使用的 AI", value: label(m.engine))
+              #endif
+            }
           }
+          Divider()
         }
-        Divider()
       }
       #if os(iOS) || PARLEY_MAC
         DisclosureGroup("從範本加入") {
           TextField("搜尋角色與任務", text: $form.filter)
           ForEach(form.roles) { option($0) }
           #if PARLEY_MAC
-            DisclosureGroup("本機工具") {
-              ForEach(engines.filter { $0.cli || $0 == .codex }, id: \.self) { e in
-                option(Member(name: e.label, duty: "獨立核對本次提問與原句。", engine: e, mark: 5))
+            if developerMode {
+              DisclosureGroup("本機工具") {
+                ForEach(engines.filter { $0.cli || $0 == .codex }, id: \.self) { e in
+                  option(Member(name: e.label, duty: "獨立核對本次提問與原句。", engine: e, mark: 5))
+                }
               }
             }
           #endif
-          DisclosureGroup("沿用席位範本") {
-            Text("只複製角色，不帶入原議室內容。").font(TypeScale.caption)
+          DisclosureGroup("沿用夥伴範本") {
+            Text("只複製夥伴，不帶入原話題的內容。").font(TypeScale.caption)
             ForEach(d.rooms, id: \.roomKey) { room in
               SectionLabel(name: room.label)
               ForEach(d.roster(room).members) { option($0) }
@@ -330,64 +332,62 @@ struct GroupEditor: View {
       Button {
         form.add(Member(name: "", duty: "", mark: 5))
       } label: {
-        Label("自訂席位", systemImage: "plus").foregroundStyle(t.action).rowHit()
+        Label("自訂夥伴", systemImage: "plus").foregroundStyle(t.action).rowHit()
       }.disabled(form.team.members.count >= 10)
       if ui.editing {
-        Text("儲存移除後，舊專線與筆記會封存於此，不交給同名新席。換引擎後，帶入舊口袋須重新勾選。").font(TypeScale.caption).foregroundStyle(t.quiet)
+        Text("移除夥伴後，私聊和筆記會封存，不會轉給同名的新夥伴。更換 AI 後請重新選要帶的筆記。").font(TypeScale.caption).foregroundStyle(t.quiet)
       }
       if ui.editing
         && d.rows.contains(where: { row in row.helper && !d.team.members.contains { $0.id == row.eventID } })
       {
-        Text("搜尋「Parley 助手」可找回未入席的舊本機紀錄。").font(TypeScale.caption)
+        Text("搜尋「Parley 助手」可找回以前的紀錄。").font(TypeScale.caption)
       }
     }
-    if ui.editing && !d.archives.isEmpty {
-      segment("封存的專線 · 唯讀") {
+    if developerMode && ui.editing && !d.archives.isEmpty {
+      segment("封存的私聊") {
         ForEach(d.archives, id: \.key) { p in
           ArchivedLine(p: p, draft: d.lineDrafts[p.key]) { form.clearingArchive = p.key }
         }
       }.alert(
-        "清除這條封存專線、筆記、本機交接與含私有內容的回覆？", isPresented: present($form.clearingArchive), presenting: form.clearingArchive
+        "清除這段私聊、筆記和相關回覆？", isPresented: present($form.clearingArchive), presenting: form.clearingArchive
       ) { key in
         Button("取消", role: .cancel) {}
         Button("只清除此封存", role: .destructive) {
           do { try d.clearArchive(key) } catch { form.error = error.localizedDescription }
         }
       } message: { _ in
-        Text("僅在本機清除，議室核准記錄、外部服務與備份不會一併刪除。")
+        Text("只清除這部裝置的內容，話題確認記錄、外部服務與備份不會一併刪除。")
       }
     }
-    segment("討論節奏") {
-      #if os(iOS) || PARLEY_MAC
-        Picker(
-          "模式",
-          selection: Binding(get: { form.team.leader ?? "" }, set: { form.team.leader = $0.isEmpty ? nil : $0 })
-        ) {
-          Text("自由點名").tag("")
-          ForEach(form.team.members) { m in Text("主持人統籌 · " + m.name).tag(m.id) }
-        }
-      #else
-        LabeledContent(
-          "模式", value: form.team.members.first { $0.id == form.team.leader }.map { "主持人統籌 · " + $0.name } ?? "自由點名")
-      #endif
-      Text((form.team.leader == nil ? "自由點名時，未指定席位只記錄觀點。" : "未點名時由主持人回覆。主持人只能提案分工。") + "首次外送先核對，後續依對話設定。").font(
-        TypeScale.caption
-      ).foregroundStyle(t.quiet).frame(maxWidth: .infinity, alignment: .leading)
-    }
-    if !form.error.isEmpty { Text(form.error).foregroundStyle(t.ink) }
-    if !form.team.members.isEmpty && !form.canSave(editing: ui.editing) {
-      Text("名稱不可重複，角色名與任務不可空白或有網址。議室和專案名最多 80 字。").font(TypeScale.caption)
+    if developerMode {
+      segment("討論節奏") {
+        #if os(iOS) || PARLEY_MAC
+          Picker(
+            "模式",
+            selection: Binding(get: { form.team.leader ?? "" }, set: { form.team.leader = $0.isEmpty ? nil : $0 })
+          ) {
+            Text("自由點名").tag("")
+            ForEach(form.team.members) { m in Text("由主控安排 · " + m.name).tag(m.id) }
+          }
+        #else
+          LabeledContent(
+            "模式", value: form.team.members.first { $0.id == form.team.leader }.map { "由主控安排 · " + $0.name } ?? "自由點名")
+        #endif
+        Text((form.team.leader == nil ? "自由點名時，未指定席位只記錄觀點。" : "未點名時由主持人回覆。主持人只能提案分工。") + "首次外送先核對，後續依對話設定。").font(
+          TypeScale.caption
+        ).foregroundStyle(t.quiet).frame(maxWidth: .infinity, alignment: .leading)
+      }
     }
   }
   @ViewBuilder func option(_ m: Member) -> some View {
-    if form.filter.isEmpty || (m.name + m.duty).localizedCaseInsensitiveContains(form.filter) {
-      Button {
-        form.add(m)
-      } label: {
+    if developerMode || m.engine.basicLabel != nil,
+      form.filter.isEmpty || (m.name + m.duty).localizedCaseInsensitiveContains(form.filter)
+    {
+      Button(action: { form.add(m) }) {
         HStack {
           Face(member: m)
           VStack(alignment: .leading) {
-            Text(m.name + " · " + m.engine.label).font(TypeScale.small.bold())
+            Text(m.name + " · " + label(m.engine)).font(TypeScale.small.bold())
             Text(m.duty).font(TypeScale.caption).lineLimit(2)
           }.rowHit()
           Image(systemName: m.engine == .codex ? "lock" : "plus.circle")
@@ -539,9 +539,7 @@ struct GroupEditor: View {
             Text("僅摘錄符合條件的部分變更，不是完整 Diff。只看 HEAD 已追蹤的文字程式碼。檔名改用別名，原文仍可能含路徑或敏感資料，請逐行核對。").font(TypeScale.small)
               .lineSpacing(4)
             HStack {
-              Button {
-                form.choosing = true
-              } label: {
+              Button(action: { form.choosing = true }) {
                 Label(form.path.isEmpty ? "選擇 Git 專案" : "換專案", systemImage: "folder").minorAction(t)
               }
               if !form.path.isEmpty {
@@ -665,7 +663,7 @@ struct AvatarWorkshop: View {
                 }
                 .onDisappear { form.stageVisible = false }
               #endif
-            Text(member.name.isEmpty ? "自訂席位" : member.name).font(TypeScale.small.weight(.semibold))
+            Text(member.name.isEmpty ? "自訂夥伴" : member.name).font(TypeScale.small.weight(.semibold))
               .multilineTextAlignment(.center)
           }.frame(maxWidth: .infinity).padding(.vertical, 12)
             .background(
@@ -1124,6 +1122,9 @@ enum BridgeClient {
     }
 
     func start(_ host: String) throws {
+      #if PARLEY_MAC
+        guard UserDefaults.standard.bool(forKey: "developerMode") else { throw PairWire.denied }
+      #endif
       try listen(host, port: 7922)
     }
     #if !PARLEY_MAC

@@ -161,6 +161,17 @@ struct ReviewControls: View {
     }.padding(.horizontal, 16).padding(.vertical, 8).background(t.card)
   }
 }
+@MainActor @ViewBuilder private func settingPage<V: View>(_ title: String, _ icon: String, @ViewBuilder next: () -> V)
+  -> some View
+{
+  #if os(iOS) || PARLEY_MAC
+    NavigationLink(destination: next().inlineBar()) {
+      PolicyRow(title: title, symbol: icon)
+    }.buttonStyle(.plain).accessibilityLabel(title)
+  #else
+    PolicyRow(title: title, symbol: icon)
+  #endif
+}
 struct PolicyRow: View {
   @Environment(\.tones) var t
   let title: String, symbol: String
@@ -181,16 +192,16 @@ struct PlanNotes: View {
       Label("方案草案 · 目前沒有販售", systemImage: "info.circle").font(TypeScale.small.bold()).foregroundStyle(t.action)
       VStack(alignment: .leading, spacing: 10) {
         Text("標準版 · 免費").font(TypeScale.key).accessibilityAddTraits(.isHeader)
-        Text("本機收錄、自訂席位、搜尋、回看原句與異議、匯出和刪除。")
+        Text("本機記錄、自訂夥伴、搜尋、回看原話與不同意見、匯出和刪除。")
         Text("閱讀字級、隱私保護與送出前核對，兩種方案都保留。").font(TypeScale.small).foregroundStyle(t.quiet)
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
       VStack(alignment: .leading, spacing: 10) {
         Text("Pro · 規劃中").font(TypeScale.key).accessibilityAddTraits(.isHeader)
         Text("考慮一次買斷 NT$290，尚未定價。").font(TypeScale.small.bold()).foregroundStyle(t.action)
-        Text("構想是把多間議室的決定整理成簡報，對照不同輪次的意見，並重用多輪審查流程。這些功能尚未提供。")
+        Text("構想是把多個話題的決定整理成簡報，對照不同輪次的意見，並重用多輪審查流程。這些功能尚未提供。")
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
       Text("模型費用另計").font(TypeScale.body.bold()).accessibilityAddTraits(.isHeader)
-      Text("兩種方案都不含模型用量。個人閘道或 API 直連可能另行收費。預覽的估算與預留額不是帳單上限。")
+      Text("兩種方案都不含模型用量。連接其他 AI 可能另行收費。預估費用不代表帳單上限。")
         .font(TypeScale.small).foregroundStyle(t.quiet)
     }.lineSpacing(3).padding(16)
   }
@@ -229,19 +240,32 @@ struct ChatPreferences: View {
     }
   }
 }
+extension Desk {
+  func addPersonal(_ api: PersonalAPI) throws {
+    let engine: Engine = api == .openai ? .directOpenAI : .directAnthropic
+    guard !sending, !loading, job == nil, batch == nil, preview == nil, line == nil,
+      team.members.count < 10, !team.members.contains(where: { $0.engine == engine })
+    else { throw Trouble(code: "members") }
+    _ = try personalWire.target(api)
+    var list = team
+    var mate = Member(name: "", duty: "整理這個話題，保留不同意見。", engine: engine, mark: api == .openai ? 1 : 2)
+    mate.name = mate.defaultName(book.room.name, in: list.members)
+    list.members.append(mate)
+    try replaceTeam(list)
+  }
+}
 struct PersonalKeys: View {
   @ObservedObject var d: Desk
+  var desktopPreview = true
+  @AppStorage("developerMode") var developerMode = false
   @Environment(\.tones) var t
   @Environment(\.scenePhase) var phase
   final class Entry: ObservableObject {
-    @Published var text = ""
+    @Published var key = ""
     @Published var selected: PersonalAPI?
     @Published var ready = Set<PersonalAPI>()
     @Published var note = ""
-    func reset() {
-      text = ""
-      selected = nil
-    }
+    func reset() { (key, selected) = ("", nil) }
   }
   @StateObject private var entry = Entry()
   private func saved(_ api: PersonalAPI) -> Bool {
@@ -259,72 +283,106 @@ struct PersonalKeys: View {
         try d.personalWire.clear(api)
         entry.ready.remove(api)
       } else {
-        try d.personalWire.install(api, entry.text)
+        try d.personalWire.install(api, entry.key)
         entry.ready.insert(api)
       }
       d.permissions.removeAll()
       d.batch?.cancel()
       d.batch = nil
-      entry.note = clear ? "已移除裝置副本。要撤銷金鑰，請到官方專案設定。" : "已存在本機，未連線驗證。新增席位時選「" + api.name + " 直連」。"
+      entry.note = clear ? "已從這部裝置移除，原金鑰仍有效。" : "已存到這部裝置，尚未連線。"
     } catch { entry.note = error.localizedDescription }
   }
   var body: some View {
     Viewport {
       VStack(alignment: .leading, spacing: 16) {
-        Text("本機 API 金鑰（直連）").font(TypeScale.key).accessibilityAddTraits(.isHeader)
-        Text("不經 Mac 或閘道。選直連席後，每輪核對才把內容送到官方 API，按專案用量另計，不抵訂閱。").font(TypeScale.body)
-        ForEach(PersonalAPI.allCases) { api in
-          VStack(alignment: .leading, spacing: 6) {
-            HStack {
-              Text(api.name).font(TypeScale.body.bold())
-              Spacer()
-              Text(saved(api) ? "已存 · 未連線驗證" : "未啟用").foregroundStyle(t.quiet)
-            }
-            Text(verbatim: api.model).font(TypeScale.small)
-            Text(verbatim: api.address).font(TypeScale.caption).foregroundStyle(t.quiet)
-            if entry.selected == api {
-              #if os(iOS) || PARLEY_MAC
-                SecureField("手動貼上自己的專案金鑰", text: $entry.text).privacySensitive().autocorrectionDisabled()
-                  .frame(minHeight: 44).accessibilityLabel(api.name + " 專案金鑰")
-              #endif
+        Text("不連 AI 也能用！").font(TypeScale.key).accessibilityAddTraits(.isHeader)
+        Text("先記重點，隨時複製帶去任何 AI。").font(TypeScale.body)
+        if PersonalAPI.available {
+          Text("想在這裡聊？用自己的金鑰連接，費用另計，不抵訂閱。每次送出前會先讓你確認內容。")
+          ForEach(PersonalAPI.allCases) { api in
+            VStack(alignment: .leading, spacing: 6) {
               HStack {
-                Button("取消") { entry.reset() }
+                Text(api.name).font(TypeScale.body.bold())
                 Spacer()
-                Button {
-                  change(api, clear: false)
+                Text(saved(api) ? "已儲存" : "尚未設定").foregroundStyle(t.quiet)
+              }
+              if developerMode {
+                Text(verbatim: api.model)
+                Text(verbatim: api.address).font(TypeScale.caption).foregroundStyle(t.quiet)
+              }
+              if entry.selected == api {
+                SecureField("貼上自己的專案金鑰", text: $entry.key).privacySensitive().autocorrectionDisabled()
+                  #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                  #endif
+                  .frame(minHeight: 44).accessibilityLabel(api.name + " 專案金鑰")
+                HStack {
+                  Button("取消", action: entry.reset)
+                  Spacer()
+                  Button {
+                    change(api, clear: false)
+                  } label: {
+                    Text("儲存").miniPrimary(t)
+                  }.disabled(entry.key.isEmpty)
+                }
+              } else if saved(api) {
+                if d.team.members.contains(where: { $0.engine.personal == api }) {
+                  Text("已加入「\(d.book.room.name)」，在討論選它就能聊。")
+                } else if d.line == nil && d.team.members.count < 10 {
+                  Text(verbatim: "目前話題：" + d.book.room.name)
+                  Button {
+                    do {
+                      try d.addPersonal(api)
+                      entry.note = "到討論選擇這位夥伴就能聊。"
+                    } catch { entry.note = error.localizedDescription }
+                  } label: {
+                    Text("加入這個話題").miniPrimary(t)
+                  }
+                } else {
+                  Text("請先回到共同討論，並確認還有空位。")
+                }
+                Button(role: .destructive) {
+                  change(api, clear: true)
                 } label: {
-                  Text("存入本機鑰匙圈").miniPrimary(t)
-                }.disabled(entry.text.isEmpty)
+                  Label("從此裝置移除金鑰", systemImage: "trash").rowHit()
+                }
+              } else {
+                Button(action: { (entry.key, entry.note, entry.selected) = ("", "", api) }) {
+                  Label("加入金鑰", systemImage: "key").rowHit()
+                }
               }
-            } else if saved(api) {
-              Button(role: .destructive) {
-                change(api, clear: true)
-              } label: {
-                Label("從此裝置移除", systemImage: "trash").rowHit()
-              }
-            } else {
-              Button {
-                entry.reset()
-                entry.note = ""
-                entry.selected = api
-              } label: {
-                Label("加入個人金鑰", systemImage: "key").rowHit()
-              }
-            }
-          }.padding(14).paper(t.card).buttonStyle(.plain).disabled(d.sending || d.loading)
+            }.padding(14).paper(t.card).buttonStyle(.plain).disabled(d.sending || d.loading || d.job != nil)
+          }
+          if !entry.note.isEmpty { Text(entry.note).font(TypeScale.small.bold()) }
+          Text("限可信任的私人裝置測試。金鑰分別存入本機鑰匙圈，不同步、不回顯。移除不會撤銷官網金鑰或取消已送出的請求。")
+          Text("OpenAI 不建議在手機儲存金鑰。不要在這裡貼密碼或登入資料。").foregroundStyle(t.quiet)
         }
-        if !entry.note.isEmpty { Text(entry.note).font(TypeScale.small.bold()) }
-        Text("限可信私人裝置測試。OpenAI 不建議在行動端部署金鑰，有疑慮請改用個人閘道。只接受個人專案金鑰，不要貼登入憑證。")
-        Text("兩家分開儲存，不同步、不回顯。移除並不會撤銷官網金鑰或取消已送出的請求。")
+        #if os(macOS)
+          if desktopPreview && !developerMode {
+            settingPage("用 ChatGPT 帳號登入（測試）", "person.badge.key") { PlanLogin() }.paper(t.card)
+            Text("只確認身分，還不能用這個帳號發問。").foregroundStyle(t.quiet)
+          }
+        #endif
       }.font(TypeScale.small).foregroundStyle(t.ink).padding(18)
-    }.background(t.canvas).navigationTitle("個人直連")
-      .onAppear { entry.ready = Set(PersonalAPI.allCases.filter { d.personalWire.vault.contains($0.slot) }) }
-      .onDisappear { entry.reset() }
+    }.background(t.canvas).navigationTitle("連接 AI")
+      .onAppear {
+        if PersonalAPI.available {
+          entry.ready = Set(PersonalAPI.allCases.filter { d.personalWire.vault.contains($0.slot) })
+        }
+      }
+      .onDisappear(perform: entry.reset)
       .onChange(of: phase) { _, v in if v == .background { entry.reset() } }
   }
 }
 
 struct SettingsIndex: View {
+  @AppStorage("developerMode") var developerMode = false
+  #if os(macOS)
+    @ObservedObject var host = BridgeHost.shared
+    var sharing: Bool { desk?.mcpGrant != nil || !host.address.isEmpty }
+  #else
+    var sharing: Bool { false }
+  #endif
   @Environment(\.tones) var t
   let clear: () -> Void
   let sending: Bool
@@ -343,23 +401,6 @@ struct SettingsIndex: View {
       Text(larger ? "加大" : "跟隨系統").foregroundStyle(t.action)
       Image(systemName: "chevron.up.chevron.down").font(TypeScale.caption).foregroundStyle(t.action)
     }.rowHit().padding(.vertical, 5).padding(.horizontal, 15).paper(t.card)
-  }
-  @ViewBuilder func policies(_ pages: [(Policy, String)]) -> some View {
-    ForEach(pages, id: \.0) { page, icon in
-      if page != pages.first?.0 { Divider().padding(.leading, 48) }
-      route(page.rawValue, icon) {
-        ScrollView { PolicyBody(page: page) }.background(t.card).navigationTitle(page.rawValue)
-      }
-    }
-  }
-  @ViewBuilder func route<V: View>(_ title: String, _ icon: String, @ViewBuilder next: () -> V) -> some View {
-    #if os(iOS) || PARLEY_MAC
-      NavigationLink(destination: next().inlineBar()) {
-        PolicyRow(title: title, symbol: icon)
-      }.buttonStyle(.plain).accessibilityLabel(title)
-    #else
-      PolicyRow(title: title, symbol: icon)
-    #endif
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 18) {
@@ -380,52 +421,64 @@ struct SettingsIndex: View {
         #endif
         Text("加大只提高最小字級，保留系統的更大文字。").font(TypeScale.caption).foregroundStyle(t.quiet)
       }
-      if let desk { ChatPreferences(d: desk) }
-      VStack(alignment: .leading, spacing: 8) {
-        SectionLabel(name: "連接模型")
-        Text("開新議室時只選「模擬」席位，就能離線試用，不必登入或付費。").font(TypeScale.small)
-        if let desk, PersonalAPI.available {
-          route("本機 API 金鑰（直連）", "key") { PersonalKeys(d: desk) }.paper(t.card)
+      if let desk {
+        settingPage("連接 AI", "key") { PersonalKeys(d: desk, desktopPreview: desktopPreview) }.paper(t.card)
+        if developerMode {
+          ChatPreferences(d: desk)
+          VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(name: "進階連線")
+            settingPage("Mac 私人橋接 · 模擬", "desktopcomputer") { BridgeSettings(desk: desk) }.paper(t.card)
+            settingPage("進階 · 個人 API 閘道", "network") { Credentials() }.paper(t.card)
+            Text("個人閘道預設以模擬測試，正式 API 另計費。Mac 休眠不會自動切換通道。").font(TypeScale.caption).foregroundStyle(t.quiet)
+            #if os(macOS)
+              if desktopPreview {
+                settingPage("用 ChatGPT 帳號登入（測試）", "person.badge.key") { PlanLogin() }.paper(t.card)
+                settingPage("本機工具與雙分身", "terminal") { ProfileEditor(d: desk) }.paper(t.card)
+                Text("AGY 只做離線測試；Claude Code 請本人登入。只檢查路徑，不驗帳號或額度。").font(TypeScale.caption).foregroundStyle(t.quiet)
+              }
+            #endif
+          }
         }
-        route("Mac 私人橋接 · 模擬", "desktopcomputer") { BridgeSettings(desk: desk) }.paper(t.card)
-        route("進階 · 個人 API 閘道", "network") { Credentials() }.paper(t.card)
-        Text("個人閘道預設以模擬測試，正式 API 另計費。Mac 休眠不會自動切換通道。").font(TypeScale.caption).foregroundStyle(t.quiet)
-        #if os(macOS)
-          if let desk, desktopPreview {
-            route("ChatGPT 方案 · 僅驗證登入", "person.badge.key") { PlanLogin() }.paper(t.card)
-            route("本機工具與雙分身", "terminal") { ProfileEditor(d: desk) }.paper(t.card)
-            Text("AGY 離線驗收免登入，不派送。Claude Code 由本人登入。只核對路徑，不驗帳號或額度。").font(TypeScale.caption).foregroundStyle(t.quiet)
-          }
-        #endif
       }
-      VStack(alignment: .leading, spacing: 8) {
-        SectionLabel(name: "方案與費用")
-        VStack(spacing: 0) {
-          route("標準版與 Pro 構想", "square.stack.3d.up") {
-            ScrollView { PlanNotes() }.background(t.canvas).navigationTitle("方案比較")
-          }
-          Divider().padding(.leading, 48)
-          policies([(.estimate, "function"), (.refund, "creditcard")])
-        }.paper(t.card)
-      }
-      VStack(alignment: .leading, spacing: 8) {
-        SectionLabel(name: "隱私、條款與聯絡")
-        VStack(spacing: 0) {
-          policies([
-            (.privacy, "hand.raised"), (.terms, "doc.text"), (.minors, "figure.2.and.child.holdinghands"),
-            (.removal, "key"), (.publisher, "envelope"),
-          ])
-        }.paper(t.card)
-      }
+      settingPage("隱私與條款", "hand.raised") {
+        ScrollView {
+          VStack(spacing: 0) {
+            settingPage("標準版與 Pro 構想", "square.stack.3d.up") {
+              ScrollView { PlanNotes() }.background(t.canvas).navigationTitle("方案比較")
+            }
+            let pages: [(Policy, String)] = [
+              (.privacy, "hand.raised"), (.terms, "doc.text"), (.minors, "figure.2.and.child.holdinghands"),
+              (.estimate, "function"), (.refund, "creditcard"), (.removal, "key"), (.publisher, "envelope"),
+            ]
+            ForEach(pages, id: \.0) { page, icon in
+              Divider().padding(.leading, 48)
+              settingPage(page.rawValue, icon) {
+                ScrollView { PolicyBody(page: page) }.background(t.card).navigationTitle(page.rawValue)
+              }
+            }
+          }.paper(t.card).padding(16)
+        }.background(t.canvas).navigationTitle("隱私與條款")
+      }.paper(t.card)
+      Button(role: .destructive, action: clear) {
+        Label("永久清除本機內容", systemImage: "trash").foregroundStyle(t.ink).rowHit().padding(.horizontal, 16)
+          .padding(.vertical, 4).paper(t.card)
+      }.buttonStyle(.plain).disabled(sending).accessibilityHint("會先顯示清除範圍，確認後才清除")
       VStack(alignment: .leading, spacing: 7) {
-        SectionLabel(name: "資料管理")
-        Button(role: .destructive, action: clear) {
-          Label("永久清除本機內容", systemImage: "trash").foregroundStyle(t.ink).rowHit().padding(.horizontal, 16).padding(
-            .vertical, 4
-          ).paper(t.card)
-        }.buttonStyle(.plain).disabled(sending).accessibilityHint("會先顯示清除範圍，確認後才清除")
-        Text("保留防復活識別碼與非內容偏好。匯出、備份及遠端副本需另行處理。").font(TypeScale.caption).foregroundStyle(t.quiet)
-      }
+        #if os(iOS) || PARLEY_MAC
+          Toggle(isOn: $developerMode) { Text("開發者模式").frame(maxWidth: .infinity, alignment: .leading) }
+            .toggleStyle(.switch).rowHit().disabled(sending || sharing)
+            .onChange(of: developerMode) { _, _ in desk?.permissions.removeAll() }
+        #else
+          HStack {
+            Text("開發者模式")
+            Spacer()
+            Capsule().fill(developerMode ? t.ink : t.quiet.opacity(0.3)).frame(width: 42, height: 26)
+              .overlay(alignment: developerMode ? .trailing : .leading) { Circle().fill(t.card).padding(3) }
+          }.rowHit()
+        #endif
+        Text(sharing ? "請先停止這台 Mac 的分享，再關閉開發者模式。" : "顯示進階工具與連線設定，不會自動連線。")
+          .font(TypeScale.caption).foregroundStyle(t.quiet)
+      }.padding(14).paper(t.card)
     }.padding(16)
   }
 }
@@ -545,7 +598,7 @@ struct SettingsIndex: View {
               }
             }
           } message: {
-            Text("清除議室、正文、收件與裝置端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
+            Text("清除這部裝置的話題、內容、分享及金鑰，保留刪除紀錄和偏好。已匯出、備份或傳出的副本不會清除。")
           }
           .alert("清除未完成", isPresented: present($d.message), presenting: d.message) { _ in
             Button("好") {}
@@ -856,7 +909,7 @@ struct SettingsIndex: View {
           Text("ChatGPT 方案").font(TypeScale.key)
           Text("Mac 本機個人試驗。請只用同一帳號和工作區。首次會在 OpenAI 登記 Parley，要求基本身分、離線存取與方案使用權限。")
           Text("登入只核對身分，不會啟用 API 計費。").bold()
-          Text("工作區未驗證，派送鎖定。無法確認額度時，絕不改用金鑰。").font(TypeScale.small)
+          Text("這裡還不能發問，也不會改用你的金鑰。").font(TypeScale.small)
           VStack(alignment: .leading, spacing: 6) {
             Button {
               run.endPractice()
