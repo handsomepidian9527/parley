@@ -6,7 +6,9 @@ extension Preview {
   var network: Bool { !local && !file }
   var rows: [Object] { payload.list("quotes") }
   var question: String { query.str("question") }
-  var host: String { web(query.str("endpoint"))?.host(percentEncoded: true) ?? "" }
+  var host: String {
+    Access.root(query["gatewayBase"] as? String ?? query.str("endpoint"))?.host(percentEncoded: true) ?? ""
+  }
   var expires: Date { Date(timeIntervalSince1970: (proof["expires"] as? NSNumber)?.doubleValue ?? 0) }
   func disconnected(at now: Date) -> Bool {
     network && (host.isEmpty || gatewayUntil.map { $0 <= now } == true)
@@ -54,7 +56,7 @@ struct ReviewContent: View {
         } else {
           Label("不用連線也能查看議室裡的原句，不會產生新回答。", systemImage: "text.quote").font(TypeScale.small)
         }
-        Text("需要模型時，到「設定」→「個人閘道與限時憑證」，設定好再重新預覽。")
+        Text("需要模型時，到「設定」→「連接模型」，設定好再重新預覽。")
           .font(TypeScale.caption).foregroundStyle(t.quiet)
       }.padding(20)
     } else {
@@ -72,16 +74,22 @@ struct ReviewContent: View {
             .font(TypeScale.small).foregroundStyle(t.quiet)
         }
         if p.network {
-          Text(verbatim: p.query.str("endpoint").isEmpty ? "未連接閘道" : p.query.str("endpoint"))
-            .font(TypeScale.small).foregroundStyle(t.quiet)
+          Text(
+            verbatim: p.host.isEmpty
+              ? "未連接閘道" : p.query.str("gatewayMode") + " · " + (p.query["gatewayBase"] as? String ?? p.host)
+          )
+          .font(TypeScale.small).foregroundStyle(t.quiet)
           Divider()
           HStack {
             Text("估計 \(p.estimate) tokens")
             Spacer()
             Text("預留最多 US$0.50")
           }.font(TypeScale.caption.bold())
-          Text("試算不等於帳單。確認後，個人閘道會把問題與所列引文交給 \(speaker(p.destination))，包含作者及關聯。")
-            .font(TypeScale.caption).foregroundStyle(t.quiet).fixedSize(horizontal: false, vertical: true)
+          Text(
+            p.query.str("gatewayMode").hasPrefix("模擬")
+              ? "確認後只傳到個人測試閘道，不呼叫供應商。" : "試算不等於帳單。確認後，個人閘道會把問題與所列引文交給 \(speaker(p.destination))，包含作者及關聯。"
+          )
+          .font(TypeScale.caption).foregroundStyle(t.quiet).fixedSize(horizontal: false, vertical: true)
         }
       }.padding(16).rowHit().paper(t.wash)
       if !p.file {
@@ -246,7 +254,7 @@ struct SettingsIndex: View {
       }
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "連線")
-        route("個人閘道與限時憑證", "network") { Credentials() }.paper(t.card)
+        route("連接模型", "network") { Credentials() }.paper(t.card)
         #if PARLEY_MAC
           if let desk { route("連接模型 · 本機工具與雙分身", "terminal") { ProfileEditor(d: desk) }.paper(t.card) }
         #elseif os(macOS)
@@ -303,6 +311,8 @@ struct SettingsIndex: View {
     }
   }
   final class SettingsState: ObservableObject {
+    @Published var live = false
+    @Published var scope = "openai"
     @Published var base = ""
     @Published var token = ""
     @Published var clear = false
@@ -316,20 +326,38 @@ struct SettingsIndex: View {
     var body: some View {
       Form {
         if let access = ui.access {
-          Section("目前的個人閘道") {
+          Section("目前設定 · 未連線驗證") {
+            Text(access.valid ? access.modeLabel + " · " + (access.scope ?? "") : "憑證已過期或設定不完整，請重新設定。")
             Text(verbatim: access.base)
             Text("到期：\(access.until.formatted())")
             Button("移除裝置端憑證", role: .destructive) { ui.clear = true }
           }
         }
-        Section("僅限個人測試") {
-          TextField("HTTPS 閘道根網址", text: $ui.base)
+        Section("1 · 選擇服務") {
+          Picker("供應商", selection: $ui.scope) {
+            Text("OpenAI").tag("openai")
+            Text("Anthropic").tag("anthropic")
+            Text("兩家共用此閘道").tag("both")
+          }
+          Toggle("使用正式 API", isOn: $ui.live)
+          Text(ui.live ? "使用 API 金鑰，按獨立 API 用量計費。這不是 ChatGPT 或 Claude 會員登入。" : "模擬測試只傳到個人閘道，不向供應商送出。")
+        }
+        Section("2 · 配對自己的閘道") {
+          #if os(macOS)
+            Button("使用這台 Mac 的本機閘道") { ui.base = Access.local }
+            Text("先在這台 Mac 啟動閘道，確認模式一致後再配對。只在受信任的本機測試。")
+          #else
+            Text("請使用自己管理的 HTTPS 入口。手機的本機位址不是 Mac。")
+          #endif
+          TextField("閘道根網址", text: $ui.base)
             .autocorrectionDisabled()
-          SecureField("限時憑證", text: $ui.token)
-          Text("請勿輸入供應商 API Key。憑證存於此裝置的鑰匙圈，裝置端最多可用 1 小時，過期不會自動刪除。請手動移除，伺服器端須另行撤銷。")
+          SecureField("閘道限時憑證（至少 24 碼）", text: $ui.token)
+          Text("供應商金鑰只填在閘道，這裡只填限時憑證。存入會取代舊設定，不會送出問題。鑰匙圈憑證最多使用 1 小時，過期請移除。")
           Button {
             do {
-              try Access(base: ui.base, token: ui.token, until: Date().addingTimeInterval(3600)).save()
+              try Access(
+                base: ui.base, token: ui.token, until: Date().addingTimeInterval(3600), live: ui.live, scope: ui.scope
+              ).save()
               ui.token = ""
               dismiss()
             } catch { ui.error = error.localizedDescription }
@@ -337,8 +365,8 @@ struct SettingsIndex: View {
             Text("存入鑰匙圈").miniPrimary(t)
           }.buttonStyle(.plain)
         }
-      }.scrollContentBackground(.hidden).background(t.canvas).navigationTitle("閘道與憑證").onAppear {
-        ui.access = Access.load()
+      }.scrollContentBackground(.hidden).background(t.canvas).navigationTitle("連接模型").onAppear {
+        ui.access = Access.stored()
       }.onDisappear {
         ui.token = ""
         ui.access = nil

@@ -71,14 +71,14 @@ struct Trouble: LocalizedError {
     case "narrow_topic": return "資料太多。請縮小範圍或另開議室，重要異議不會自動刪減。"
     case "hash_mismatch", "quarantined", "invalid_pack": return "檔案內容有衝突或已變更。這批未匯入。"
     case "expired", "approval_invalid": return "預覽過期、缺少引用或內容已更動，請重新核對。"
-    case "unconfigured": return "請先設定 HTTPS 測試閘道與限時憑證。本機功能不受影響。"
+    case "unconfigured": return "請到「設定 → 連接模型」核對供應商、閘道根網址與限時憑證。勿填 API 金鑰。"
     case "reconcile": return "這次請求的結果不明，先核對帳務，請勿直接重送。"
     case "too_large": return "這次寫入會超過本機容量限制，原檔仍保留。請先匯出。 "
     case "private_link": return "網址只作私人書籤，不會交給模型。請先移除連結。"
     case "partial_clear": return "本機內容已清空，但收件匣或鑰匙圈尚未完整移除。請確認 App Group 及解鎖狀態後再試。"
     case "empty": return "請先輸入想保留的一句話。"
     case "storage": return "無法讀取本機資料，為保留原檔，已暫停寫入。"
-    case "blocked": return "閘道已拒絕這次要求。請檢查授權、預算或速率限制。"
+    case "blocked": return "閘道已拒絕這次要求。請核對模式、供應商、憑證與預算。"
     default: return "未完成，請確認內容、引用與權限後再試。"
     }
   }

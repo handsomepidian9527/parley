@@ -533,7 +533,13 @@ final class Walkthrough: ObservableObject, Identifiable {
           throw Trouble(code: "private_link")
         }
         #if os(iOS) || PARLEY_MAC
-          q["endpoint"] = Access.load()?.base ?? ""
+          if let access = Access.load(), access.url(for: destination) != nil {
+            q["endpoint"] = access.binding
+            q["gatewayBase"] = access.base
+            q["gatewayMode"] = access.modeLabel
+          } else {
+            q["endpoint"] = ""
+          }
         #else
           q["endpoint"] = ""
         #endif
@@ -579,7 +585,7 @@ final class Walkthrough: ObservableObject, Identifiable {
           #if os(iOS) || PARLEY_MAC
             if result.network && !result.host.isEmpty {
               let access = Access.load()
-              result.gatewayUntil = access?.base == q.str("endpoint") ? access?.until : .distantPast
+              result.gatewayUntil = access?.binding == q.str("endpoint") ? access?.until : .distantPast
             }
           #endif
           if q["helper"] != nil
@@ -626,7 +632,7 @@ final class Walkthrough: ObservableObject, Identifiable {
         return
       }
       #if os(iOS) || PARLEY_MAC
-        guard let access = Access.load(), access.base == p.query.str("endpoint") else {
+        guard let access = Access.load(), access.binding == p.query.str("endpoint") else {
           throw Trouble(code: "unconfigured")
         }
         guard !privateLink(p.query.str("question")),

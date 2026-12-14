@@ -373,7 +373,7 @@ struct GroupDraft: Equatable {
         guard let account = draft.access, account.until > Date(), let url = account.url(for: engine.rawValue) else {
           throw Trouble(code: "unconfigured")
         }
-        target = url.absoluteString
+        target = account.modeLabel + " · " + url.absoluteString
       } else if engine.cli {
         guard let binding = draft.bindings[engine], !binding.isEmpty else { throw Trouble(code: "profile") }
         target = binding

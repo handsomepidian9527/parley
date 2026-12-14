@@ -46,45 +46,7 @@ cd "$HOME/Desktop/parly"
 
 ## 人工驗收 B：單人測試閘道
 
-**先用 mock，勿把供應商金鑰放進手機。** 閘道只聽 127.0.0.1:7921。手機必須透過自己管理、已設 TLS、限制來源且關閉正文與身分標頭記錄的 HTTPS 反向代理連入；不要直接把本機埠暴露到公網。本次測的是 Axum 程序內路由，未架站或監聽。以下指令供擁有者日後自行執行：
-
-```sh
-cd "$HOME/Desktop/parly"
-( source scripts/env.sh; cargo build --locked --offline -p parley-gateway )
-```
-
-在新的 Bash 終端中設定一個至少 24 字元的隨機短效憑證。請在自己的密碼管理器產生、暫存，不要貼到聊天、腳本、Git 或操作紀錄。用隱藏輸入：
-
-```bash
-cd "$HOME/Desktop/parly"
-read -rsp 'Gateway test token: ' PARLEY_TOKEN; echo
-export PARLEY_TOKEN PARLEY_EXPIRES=$(( $(date +%s) + 1800 ))
-export PARLEY_GATEWAY_UPSTREAM_MODE=mock PARLEY_LIMIT_MICROS=5000000 PARLEY_RESERVE_MICROS=500000
-target/debug/parley-gateway
-```
-
-手機的設定只填自己的 HTTPS 閘道根網址、相同限時憑證。閘道憑證 30 分鐘到期；手機最多使用 1 小時，以先失效者為準。到期會停用；要從鑰匙圈移除請在設定手動清除。先取消，再走 A 回答、另一家挑戰。回覆開頭應標示「模擬」。按 Ctrl-C 停止服務。若要撤銷已外流的憑證，停掉程序並以新憑證重啟，僅刪手機端不會撤銷伺服端憑證。
-
-**真實雙供應商是另一輪，會計費。** 必須先確認當前官方模型 ID、帳戶權限、資料處理政策及最壞單次成本。若保守上界超過 US$0.50，或無法在供應商端設定可接受的實際消費上限，就先不要啟用。以專用的非敏感合成問題測試。先設定上方的閘道變數和新短效憑證，再於僅供這次使用的 Bash 子 shell 手動輸入：
-
-```bash
-(
-  read -rsp 'OpenAI API key: ' OPENAI_API_KEY; echo
-  read -rsp 'Anthropic API key: ' ANTHROPIC_API_KEY; echo
-  read -rp 'Current OpenAI model ID: ' PARLEY_OPENAI_MODEL
-  read -rp 'Current Anthropic model ID: ' PARLEY_ANTHROPIC_MODEL
-  export OPENAI_API_KEY ANTHROPIC_API_KEY PARLEY_OPENAI_MODEL PARLEY_ANTHROPIC_MODEL
-  export PARLEY_GATEWAY_UPSTREAM_MODE=live
-  target/debug/parley-gateway
-)
-unset PARLEY_TOKEN PARLEY_EXPIRES
-```
-
-僅有 POST /v1/chat/openai 和 POST /v1/chat/anthropic。前者映射 Responses，後者映射 Messages，各一次文字呼叫，最多 512 輸出 token。沒有 Gemini、一般代理、串流或自動換 Key。文件所寫的正式映射尚未和廠商實測。記錄只包含雜湊識別碼、路由、結果、耗時與位元組估值。
-
-閘道在開始監聽前檢查預算和四個正式服務設定值。每次預留須介於 1 與 500,000 微美元，總額至少能負擔一次。live 模式的兩個模型 ID、兩把金鑰不可留白、含空白、非 ASCII、雙引號或反斜線。
-
-注意：固定預留 500,000 微美元是內部保守預算，不等於實際帳單。預設 5,000,000 微美元共十次預留。程序內鎖與冪等表不跨重啟，測試中勿重啟或開多個實例。遇到 `reconcile`、網路中斷或程式終止，先在供應商端對帳，不重送，不以新 key 繞過。預覽摘要用來檢查變動，不是抗惡意客戶端的獨立簽章；限單人受信客戶端，不適合公開服務。
+請依照[連接模型：模擬驗收與個人 API 測試](docs/GATEWAY_HANDOFF.md)操作。OpenAI、Anthropic 可單選或兩家共用。預設模擬，不向模型送出；正式 API 用量獨立計費，會員登入不等於 API 金鑰。請先更新 App 與閘道，不要混用舊版。
 
 ## 人工驗收 C：Mac 三路文字互審
 

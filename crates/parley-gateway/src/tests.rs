@@ -5,12 +5,24 @@ use parley_core::{invoke, Vault};
 use tower::ServiceExt;
 fn gate(mode: &str) -> Shared {
     let token = "offline-secret".into();
-    Arc::new(Gate { token, expiry: now() + 100, limit: 2, reserve: 1, mode: mode.into(), book: Mutex::default() })
+    Arc::new(Gate {
+        token,
+        expiry: now() + 100,
+        limit: 2,
+        reserve: 1,
+        mode: mode.into(),
+        scope: "both".into(),
+        book: Mutex::default(),
+    })
 }
 async fn post_to(g: &Shared, a: &V, key: &str, token: &str, approve: bool) -> (u16, String) {
-    let r = Request::post(format!("/v1/chat/{}", s(&a["payload"], "destination")))
+    try_mode(g, a, key, token, approve, &g.mode).await
+}
+async fn try_mode(g: &Shared, a: &V, key: &str, token: &str, approve: bool, mode: &str) -> (u16, String) {
+    let r = Request::post(format!("/v2/chat/{}", s(&a["payload"], "destination")))
         .header("authorization", format!("Bearer {token}"))
         .header("idempotency-key", key)
+        .header("x-parley-mode", mode)
         .header("x-parley-approved", if approve { s(a, "digest") } else { "" })
         .extension("127.0.0.1:3011".parse::<SocketAddr>().unwrap())
         .body(Body::from(a.to_string()))
@@ -23,6 +35,11 @@ async fn post_to(g: &Shared, a: &V, key: &str, token: &str, approve: bool) -> (u
 fn two_previews() {
     tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap().block_on(async {
         let g=gate("mock");
+        let legacy=Request::post("/v1/chat/openai").body(Body::empty()).unwrap();
+        assert_eq!(route(g.clone()).oneshot(legacy).await.unwrap().status(),404);
+        let live=gate("live");
+        assert_eq!(try_mode(&live,&json!({"payload":{"destination":"openai"}}),"test",&live.token,true,"mock").await.0,400);
+        assert_eq!(live.book.lock().unwrap().calls,0);
         let mut db=Vault::default();
         let decision:String="改藍色，讓色弱的讀者也能分辨選項。".chars().cycle().take(480).collect();
         for (k,kind,body) in [("D1","decision","紅色"),("B","dissent","色弱不易分辨"),("D2","decision",decision.as_str()),("H","note","隱藏案")] {
@@ -50,6 +67,11 @@ fn two_previews() {
             assert!(post_to(&g,&approval(&invalid,now()+120),"L",&g.token,true).await.1.contains(code));
         }
         assert_eq!(g.book.lock().unwrap().calls,0);
+        for mode in ["", "live", "MOCK"] { assert_eq!(try_mode(&g,&a,"A",&g.token,true,mode).await.0,400); }
+        let mut restricted=gate("mock");
+        Arc::get_mut(&mut restricted).unwrap().scope="anthropic".into();
+        assert_eq!(post_to(&restricted,&a,"A",&restricted.token,true).await.0,400);
+        for x in [&g, &restricted] { assert_eq!(x.book.lock().unwrap().spent,0); }
         let first=post_to(&g,&a,"A",&g.token,true).await;
         assert_eq!(first.0,200);
         assert_eq!(first,post_to(&g,&a,"A",&g.token,true).await);
@@ -104,11 +126,57 @@ fn preflight() {
     let valid = |_: &str| "test-id".to_owned();
     for key in REQUIRED {
         for bad in ["", " ", "\n", "abc\rdef", "測試", "\\", "\"", "a b"] {
-            assert!(!configured(true, 500_000, 1, |k| if key == k { bad.into() } else { valid(k) }));
+            assert!(!configured(true, "both", 500_000, 1, |k| if key == k { bad.into() } else { valid(k) }));
         }
     }
     for (limit, cost) in [(100, 0), (10, 11), (600000, 500001)] {
-        assert!(!configured(true, limit, cost, valid));
+        assert!(!configured(true, "both", limit, cost, valid));
     }
-    assert!(configured(true, 500_000, 500_000, valid) && configured(false, 1, 1, |_| panic!()));
+    assert!(configured(true, "both", 500_000, 500_000, valid) && configured(false, "both", 1, 1, |_| panic!()));
+}
+
+#[test]
+fn explicit_scope() {
+    for scope in ["openai", "anthropic"] {
+        assert!(configured(true, scope, 100, 1, |k| {
+            assert!(k.contains(&scope.to_ascii_uppercase()));
+            "fixture".into()
+        }));
+    }
+    assert!(!configured(false, "", 100, 1, |_| panic!()));
+    assert!(token_ok(&"z".repeat(24)));
+    for start in ["sk-", "AIzA", "GHp_", "github_pat_", "akia", "\n"] {
+        assert!(!token_ok(&format!("{start}{}", "x".repeat(30))));
+    }
+}
+#[test]
+fn vendor_formats_without_network() {
+    let p = json!({"room":"never-forward","question":"test","quotes":[
+        {"id":"opaque","author":"A","body":"first","status":"current","links":[]},
+        {"id":"other","author":"B","body":"second","status":"dissent","links":["opaque"]}]});
+    for route in ["openai", "anthropic"] {
+        let vendor = route == "openai";
+        let send = |name: &str, url: &str, header: &str, data: &V| {
+            assert_eq!(name, route);
+            let text = if vendor {
+                assert_eq!(url, "https://api.openai.com/v1/responses");
+                assert_eq!(header, "Authorization: Bearer fixture");
+                assert!(data["store"] == false && data["max_output_tokens"] == 512);
+                &data["input"]
+            } else {
+                assert_eq!(url, "https://api.anthropic.com/v1/messages");
+                assert_eq!(header, "x-api-key: fixture");
+                assert!(data["messages"][0]["role"] == "user" && data["max_tokens"] == 512);
+                &data["messages"][0]["content"]
+            };
+            let flat = text.as_str().unwrap();
+            assert!(!flat.contains("never-forward") && !flat.contains("opaque"));
+            assert_eq!(parse(flat).unwrap()["quotes"][1]["links"], json!([0]));
+            let row = json!({"type":"message","role":"assistant","stop_reason":"end_turn","content":[
+                {"type":"thinking","text":"internal"},{"type":if vendor{"output_text"}else{"text"},"text":"pass"}]});
+            Some(if vendor { json!({"status":"completed","output":[row]}) } else { row })
+        };
+        assert_eq!(upstream(route, &p, |_| Some("fixture".into()), send).as_deref(), Some("pass"));
+        assert!(upstream(route, &p, |_| Some("fixture".into()), |_, _, _, _| Some(json!({"error":"no"}))).is_none());
+    }
 }
