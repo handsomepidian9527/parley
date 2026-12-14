@@ -47,6 +47,41 @@ import UniformTypeIdentifiers
     memory = false
     edit = UUID()
   }
+  // Keep only the identity of verified public receipts and the approved lane count for this session.
+  @Published private(set) var totals = [
+    String: (room: String, ask: String, last: String, expected: Int, ids: [String: (event: String, seat: String)])
+  ]()
+  func tabulate(_ b: Batch, in d: Desk) {
+    let room = b.draft.ticket.room
+    guard totals[b.id] == nil, !d.sending, d.line == nil, b.draft.direct == nil, b.draft.review == nil,
+      d.book.room.roomKey == room, b.lanes.count > 1, b.lanes.allSatisfy({ $0.pocket.notes.isEmpty }),
+      let ask = d.register.latest?[room], d.register.mentions[ask] != nil,
+      d.rows.contains(where: { $0.eventID == ask && $0.status == "ask" && $0.roomKey == room })
+    else { return }
+    var ids = [String: (event: String, seat: String)]()
+    var last: String?
+    for row in d.rows where row.roomKey == room && row.status == "answer" && row.str("parent") == ask {
+      guard row.mask, row.str("source") == "model", let r = d.register.reports[row.eventID],
+        r.batch == b.id, r.protected == false,
+        r.revision == b.draft.team.revision, ids[r.request] == nil,
+        b.lanes.contains(where: { $0.id == r.request && $0.member.id == r.member.id })
+      else { continue }
+      ids[r.request] = (row.eventID, r.member.id)
+      last = row.eventID
+    }
+    if let last { totals[b.id] = (room, ask, last, b.lanes.count, ids) }
+  }
+  func received(_ r: Receipt, at row: Object, in d: Desk) -> String? {
+    guard let t = totals[r.batch], row.eventID == t.last, d.line == nil, t.room == d.book.room.roomKey,
+      t.room == row.roomKey, row.str("parent") == t.ask, d.register.mentions[t.ask] != nil,
+      t.ids.allSatisfy({ request, id in
+        guard let proof = d.register.reports[id.event] else { return false }
+        return proof.batch == r.batch && proof.request == request && proof.member.id == id.seat
+          && proof.protected == false
+      })
+    else { return nil }
+    return "本批已收到 \(t.ids.count)/\(t.expected) 份回覆" + (t.ids.count == t.expected ? "" : " · 其餘結果不明")
+  }
   @Published var reading: ReadingPair?
   @Published var report: String?
   @Published var removing: String?
@@ -94,6 +129,7 @@ import UniformTypeIdentifiers
     editing = false
     memory = false
     reading = nil
+    totals.removeAll()
     report = nil
     removing = nil
     editingID = nil
@@ -241,7 +277,7 @@ extension View {
           if let id = ui.report { AuditPane(d: d, ui: ui, id: id).typePage(t).fittedSheet() }
         }
         .sheet(isPresented: present($d.batch)) {
-          if let batch = d.batch { BatchPane(d: d, batch: batch).id(batch.id).typePage(t).fittedSheet() }
+          if let batch = d.batch { BatchPane(d: d, batch: batch, ui: ui).id(batch.id).typePage(t).fittedSheet() }
         }
         .onChange(of: phase) { _, next in if next == .active { d.refresh() } }
         .onChange(of: d.wipeID) { _, _ in ui.clear() }

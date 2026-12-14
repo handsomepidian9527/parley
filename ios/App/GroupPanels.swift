@@ -32,17 +32,9 @@ struct MemoryPane: View {
     d.jump(id)
   }
   @ViewBuilder func options(_ row: Object) -> some View {
-    Button {
-      ui.propose(d, reason: row)
-    } label: {
-      Text("以此理由另立新決定").minorAction(t)
-    }
+    Button(action: { ui.propose(d, reason: row) }, label: { Text("以此理由另立新決定").minorAction(t) })
     if row.related.count == 1, let key = row.related.first {
-      Button {
-        show(key)
-      } label: {
-        Text("跳回原句").minorAction(t)
-      }.disabled(original(key) == nil)
+      Button(action: { show(key) }, label: { Text("跳回原句").minorAction(t) }).disabled(original(key) == nil)
     }
   }
   // One group per actual supersession step. Multiple direct parents are peers, never a chain.
@@ -74,9 +66,7 @@ struct MemoryPane: View {
                     .foregroundStyle(t.quiet)
                 }
                 ForEach(level, id: \.self) { key in
-                  Button {
-                    show(key)
-                  } label: {
+                  Button(action: { show(key) }) {
                     Text(verbatim: (level.count > 1 ? "• " : "") + (original(key)?.text ?? "原句已移除")).foregroundStyle(
                       t.quiet
                     ).rowHit()
@@ -85,9 +75,7 @@ struct MemoryPane: View {
                 Image(systemName: "arrow.down").foregroundStyle(t.quiet)
               }
               let conflict = row.status == "conflict"
-              Button {
-                show(row.eventID)
-              } label: {
+              Button(action: { show(row.eventID) }) {
                 VStack(alignment: .leading, spacing: 4) {
                   HStack(spacing: 6) {
                     StatusPoint(status: row.status)
@@ -117,9 +105,7 @@ struct MemoryPane: View {
           }.padding(.top, 5)
           ForEach(d.here.dissent, id: \.eventID) { row in
             VStack(alignment: .leading, spacing: 5) {
-              Button {
-                show(row.eventID)
-              } label: {
+              Button(action: { show(row.eventID) }) {
                 Text(verbatim: row.text).font(TypeScale.body.weight(.medium)).rowHit()
               }.accessibilityHint("跳回理由原文")
               Text(row.author + " · " + row.clock + (row.mask ? " · 本機" : "")).font(TypeScale.caption).foregroundStyle(
@@ -135,9 +121,7 @@ struct MemoryPane: View {
           }
           Divider()
           ForEach(d.rows.filter { ["history", "pin"].contains($0.status) }, id: \.eventID) { row in
-            Button {
-              show(row.eventID)
-            } label: {
+            Button(action: { show(row.eventID) }) {
               VStack(alignment: .leading) {
                 Text((labels[row.status] ?? "歷史") + (row.mask ? " · 本機" : "")).font(TypeScale.caption).foregroundStyle(
                   t.quiet)
@@ -244,6 +228,7 @@ struct PatchText: View {
 struct BatchPane: View {
   @ObservedObject var d: Desk
   let batch: Batch
+  var ui: HomeState? = nil
   @Environment(\.tones) var t
   var body: some View {
     let count = batch.lanes.count
@@ -391,7 +376,12 @@ struct BatchPane: View {
           "核准期限 · " + Date(timeIntervalSince1970: Double(batch.expires)).formatted(.dateTime.hour().minute().second())
         )
         .font(TypeScale.caption).foregroundStyle(t.quiet)
-        MainAction("確認派送給 \(count) 席", disabled: d.sending) { Task { await d.dispatch(batch) } }
+        MainAction("確認派送給 \(count) 席", disabled: d.sending) {
+          Task {
+            await d.dispatch(batch)
+            ui?.tabulate(batch, in: d)
+          }
+        }
       }.padding(14).frost(t.canvas)
     }
   }
@@ -401,6 +391,10 @@ struct AuditPane: View {
   @ObservedObject var ui: HomeState
   let id: String
   @Environment(\.tones) var t
+  func show(_ id: String) {
+    ui.report = nil
+    d.jump(id)
+  }
   var body: some View {
     VStack(spacing: 0) {
       SheetTitle(name: "引文與核准") { ui.report = nil }
@@ -427,28 +421,19 @@ struct AuditPane: View {
             }
             if let count = r.noteCount { Text("已核准本席私有筆記 \(count) 則").font(TypeScale.caption) }
             let parent = row.str("parent")
-            Quotation(title: "本輪提問", target: d.rows.first { $0.eventID == parent }) {
-              ui.report = nil
-              d.jump(parent)
-            }
+            Quotation(title: "本輪提問", target: d.rows.first { $0.eventID == parent }) { show(parent) }
             if let ids = r.forwarded {
               SectionLabel(name: "本人指定轉述")
               ForEach(ids, id: \.self) { key in
                 let turn = d.rows.first { $0.eventID == key }
-                Quotation(title: "轉述", target: turn) {
-                  ui.report = nil
-                  d.jump(key)
-                }
+                Quotation(title: "轉述", target: turn) { show(key) }
               }
             }
             SectionLabel(name: "當時帶入的議室記憶 · \(r.quotes.count)")
             ForEach(r.quotes, id: \.self) { key in
               let target = d.rows.first { $0.eventID == key }
               let status = r.statuses?[key] ?? target?.str("kind") ?? ""
-              Quotation(title: labels[status] ?? "原句", target: target) {
-                ui.report = nil
-                d.jump(key)
-              }
+              Quotation(title: labels[status] ?? "原句", target: target) { show(key) }
               if status == "dissent", let key = target?.related.first, r.quotes.contains(key),
                 let focus = d.rows.first(where: { $0.eventID == key })
               {

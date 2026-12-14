@@ -486,9 +486,7 @@ struct SeatPicker: View {
       #endif
       Viewport {
         VStack(spacing: 4) {
-          Button {
-            ui.resetFilter()
-          } label: {
+          Button(action: ui.resetFilter) {
             Label("顯示全部", systemImage: "text.bubble").rowHit()
           }
           ForEach(d.team.members) { m in
@@ -655,16 +653,16 @@ struct Bubble: View {
     if row.status == "bookmark", let url = web(row.text) { Button("開啟連結…") { ui.link = url } }
     Button("刪除原文…", role: .destructive) { ui.deleting = row.eventID }
   }
+  var dots: some View { Image(systemName: "ellipsis").font(TypeScale.caption).foregroundStyle(t.quiet).iconHit("更多動作") }
   @ViewBuilder var more: some View {
     #if os(iOS) || PARLEY_MAC
       Menu {
         commands
       } label: {
-        Image(systemName: "ellipsis").font(TypeScale.caption).foregroundStyle(t.quiet).iconHit("更多動作")
-      }
-      .disabled(d.sending).fixedSize()
+        dots
+      }.disabled(d.sending).fixedSize()
     #else
-      Image(systemName: "ellipsis").font(TypeScale.caption).foregroundStyle(t.quiet).iconHit("更多動作")
+      dots
     #endif
   }
 
@@ -673,9 +671,7 @@ struct Bubble: View {
     let id = r.quotes.first(where: { r.statuses?[$0] == kind }) ?? r.quotes.first
     if let id, let row = d.rows.first(where: { $0.eventID == id }) {
       let state = r.statuses?[id] ?? ""
-      Button {
-        d.jump(id)
-      } label: {
+      Button(action: { d.jump(id) }) {
         HStack(spacing: 7) {
           Capsule().fill(t.spot(state)).frame(width: 1.5, height: 29)
           VStack(alignment: .leading, spacing: 2) {
@@ -690,9 +686,7 @@ struct Bubble: View {
   @ViewBuilder func forwarded(_ ids: [String]) -> some View {
     ForEach(ids, id: \.self) { id in
       let original = d.rows.first { $0.eventID == id }
-      Button {
-        d.jump(id)
-      } label: {
+      Button(action: { d.jump(id) }) {
         HStack(spacing: 10) {
           Capsule().fill(t.marker).frame(width: 1.5)
           VStack(alignment: .leading, spacing: 3) {
@@ -718,9 +712,7 @@ struct Bubble: View {
           Text(verbatim: suggestions.map(\.name).joined(separator: "、")).font(TypeScale.small.weight(.medium))
             .fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
-        Button {
-          d.relay(.recommendation(row.eventID))
-        } label: {
+        Button(action: { d.relay(.recommendation(row.eventID)) }) {
           Text("核對並點名").miniPrimary(t)
         }.fixedSize(horizontal: !textSize.isAccessibilitySize, vertical: true)
           .buttonStyle(.plain).disabled(d.sending).accessibilityHint("核對原話、收件席位與費用後才派送")
@@ -795,9 +787,7 @@ struct Bubble: View {
   }
   func audit(_ r: Receipt) -> some View {
     let count = r.quotes.count + (r.forwarded?.count ?? 0)
-    return Button {
-      ui.report = row.eventID
-    } label: {
+    return Button(action: { ui.report = row.eventID }) {
       HStack(spacing: 4) {
         Text(String(format: "%.1fs", Double(r.elapsed) / 1000) + " · \(count) 條引文")
         Image(systemName: "arrow.up.right")
@@ -862,7 +852,12 @@ struct Bubble: View {
             }.buttonStyle(.plain).accessibilityHint("只在本機看兩則原文，不會送出或建立決定")
           }
         }
-        if let r = report { foot(r) }
+        if let r = report {
+          foot(r)
+          if let text = ui.received(r, at: row, in: d) {
+            Text(verbatim: text).font(TypeScale.caption).foregroundStyle(t.quiet).padding(.bottom, 4)
+          }
+        }
       }
     }
     .padding(.horizontal, own ? 16 : 0).padding(.bottom, own ? 12 : 0)
@@ -887,15 +882,24 @@ struct MessageBar: View {
       return d.codeReview != nil
     #endif
   }
+  var addressed: [Member]? {
+    guard d.waking, !privateLink(d.input), let ids = try? d.team.addressed(d.input).ids else { return nil }
+    let to = d.mentions + ids.filter { !d.mentions.contains($0) }
+    let seats = try? d.team.recipients(to)
+    return d.codeReview != nil && (to.isEmpty || seats?.contains { $0.engine.gateway } == true) ? nil : seats
+  }
+  static func channel(_ seats: [Member]?) -> String {
+    guard let seats, !seats.isEmpty else { return "對象與通道請在核對時確認" }
+    if seats.allSatisfy({ $0.engine == .mock }) { return "本機模擬，不外送、不計費" }
+    if seats.contains(where: { [.agy, .codex].contains($0.engine) }) { return "含停用工具，請先改選席位" }
+    let routes = Set(seats.map { $0.engine.gateway ? "API 閘道" : $0.engine.cli ? "CLI" : "模擬" })
+    return routes.sorted().joined(separator: "＋") + " · 核准後可能外送、計費"
+  }
   var mode: String {
     if d.waking {
-      if d.typedRecipients { return "確認點名" }
-      if d.mentions.isEmpty, let host = d.team.members.first(where: { $0.id == d.team.leader }) {
-        return host.name + " 主持"
-      }
-      if d.mentions.count == 1 { return d.team.members.first(where: { $0.id == d.mentions.first })?.name ?? "單一席位" }
-      if d.mentions.count == d.team.members.count && !d.mentions.isEmpty { return "點名：全員 \(d.mentions.count) 席" }
-      return d.mentions.isEmpty ? "點名席位" : "點名：\(d.mentions.count) 席"
+      guard let seats = addressed else { return "確認點名" }
+      if seats.count == 1 { return seats[0].name + (seats[0].id == d.team.leader ? " 主持" : "") }
+      return (seats.count == d.team.members.count ? "點名：全員 " : "點名：") + "\(seats.count) 席"
     }
     if d.local && d.kind == "note" { return "僅記本機" }
     return (d.local ? "本機 · " : "") + (d.kind == "note" ? "記錄觀點" : labels[d.kind] ?? "本機")
@@ -1006,6 +1010,7 @@ struct MessageBar: View {
             }.buttonStyle(.plain)
           }
         #endif
+        if d.waking { Text(Self.channel(addressed)).font(TypeScale.caption).foregroundStyle(t.quiet) }
         let hint = "寫下觀點，或輸入 @ 點名席位…"
         #if os(iOS) || PARLEY_MAC
           TextField(
@@ -1274,6 +1279,8 @@ struct DirectLine: View {
           }.padding(.bottom, 12)
         }.onChange(of: pocket.posts.last?.id) { _, key in if let key { anchor.scrollTo(key, anchor: .bottom) } }
       }
+      Text(MessageBar.channel(d.member == seat && d.compartment?.key == pocket.key ? [seat] : nil))
+        .font(TypeScale.caption).foregroundStyle(t.quiet)
       compose
     }.frame(maxWidth: 740).frame(maxWidth: .infinity).background(t.canvas).buttonStyle(.plain)
       .alert(

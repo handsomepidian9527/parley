@@ -1,4 +1,20 @@
-# Parley｜同題盲讀
+# Parley｜看清送往哪裡、收回幾份
+
+輸入旁先標出預計使用的通道。純模擬只在本機；API 閘道或 CLI 可能外送、計費。這一行依所選席位判斷，不查帳號，也不代表已連接。實際對象、服務模式與內容仍須在送出前逐路核對。停用工具不會改送其他通道。
+
+| 情境 | Mac | iPhone |
+|---|---|---|
+| 三席皆有回覆 | [淺](previews/native/mac-received-light.png)／[深](previews/native/mac-received-dark.png) | [淺](previews/native/phone-received-light.png)／[深](previews/native/phone-received-dark.png) |
+| 同一批只留兩份回條（合成情境） | [淺](previews/native/mac-partial-light.png)／[深](previews/native/mac-partial-dark.png) | [淺](previews/native/phone-partial-light.png)／[深](previews/native/phone-partial-dark.png) |
+| 兩席本機模擬 | [淺](previews/native/mac-channel-local-light.png)／[深](previews/native/mac-channel-local-dark.png) | [淺](previews/native/phone-channel-local-light.png)／[深](previews/native/phone-channel-local-dark.png) |
+| API 閘道＋模擬 | [淺](previews/native/mac-channel-mixed-light.png)／[深](previews/native/mac-channel-mixed-dark.png) | [淺](previews/native/phone-channel-mixed-light.png)／[深](previews/native/phone-channel-mixed-dark.png) |
+| 1:1 專線的閘道提示 | [淺](previews/native/mac-channel-direct-light.png)／[深](previews/native/mac-channel-direct-dark.png) | [淺](previews/native/phone-channel-direct-light.png)／[深](previews/native/phone-channel-direct-dark.png) |
+
+同一批公開脈絡的多席提問結束後，看最後一份回覆下方。**「已收到 2/3」代表核准三席，本機存到兩份可核對的回覆**。其餘結果不明，不能當成失敗或未計費，請先查帳務，別直接重送。
+- 只用當次核准的席位和請求識別核對，不用席名、現有總席數或歷史文字猜測。重複、晚到和其他批次不增加數字。同一回合有私有筆記、專線或 Git 摘錄就不列。沒有任何可核對回條、刪除相關紀錄或重開 App 後也不顯示。
+- `bash tools/render_previews/render.sh --received`：共用 SwiftUI 靜態內容與合成情境。三席是原有本機模擬；2/3 由同一組資料在記憶體中去掉一份回覆和回條示範，不是實際斷線。三張通道情境只填入草稿，未送出。未操作裝置、登入或呼叫模型。
+
+## 同題盲讀
 
 在舊版助手問答的「同題最近另一答」旁按 **隱去署名盲讀**，只看同一題的兩則原文。每次開啟隨機排成 A、B；按「揭曉兩位作者」才顯示署名，順序不變。盲讀只隱藏這個面板的作者標記，不改寫原文；答案本身或先前議室畫面仍可能透露作者。
 

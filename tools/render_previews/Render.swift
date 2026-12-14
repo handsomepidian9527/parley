@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -541,6 +541,100 @@ struct Plate:View {
     let url=out.appending(path:"\(wide ? "mac":"phone")-\(name)-\(scheme == .light ? "light":"dark").png")
     try data.write(to:url,options:.atomic)
     print(url.lastPathComponent,data.count)
+  }
+  if CommandLine.arguments.contains("--received") {
+    func capture(_ name:String) throws {
+      for wide in [true,false] {
+        for scheme in [ColorScheme.light,.dark] {
+          try plate(NativePlate(d:d,ui:ui,wide:wide),name,wide,scheme)
+        }
+      }
+    }
+    let rows=d.rows, registry=d.register, file=folder.appending(path:"parley.json")
+    let before=try Data(contentsOf:file)
+    let ask=rows.last!.str("parent"), first=rows[rows.count-3].eventID, last=registry.reports[report]!
+    precondition(ui.totals.isEmpty && !d.sending && d.batch==nil)
+    ui.tabulate(plan,in:d)
+    precondition(ui.received(last,at:rows.last!,in:d)=="本批已收到 3/3 份回覆")
+    precondition(rows.dropLast().allSatisfy{row in
+      guard let r=registry.reports[row.eventID] else{return true}
+      return ui.received(r,at:row,in:d)==nil
+    })
+    try capture("received")
+    d.register.mentions[ask]=nil
+    precondition(ui.received(last,at:rows.last!,in:d)==nil)
+    d.register=registry; d.register.reports[first]=nil
+    precondition(ui.received(last,at:rows.last!,in:d)==nil)
+    d.register=registry; d.line=last.member.id
+    precondition(ui.received(last,at:rows.last!,in:d)==nil)
+    d.line=nil; ui.clear()
+    precondition(ui.totals.isEmpty && HomeState().received(last,at:rows.last!,in:Desk(folder:folder))==nil)
+    // Simulate one missing receipt from the same approved 3-seat card, without another dispatch.
+    d.rows.removeLast(); d.register.reports[report]=nil
+    let second=d.rows.last!, receipt=d.register.reports[second.eventID]!
+    ui.tabulate(plan,in:d)
+    let partial="本批已收到 2/3 份回覆 · 其餘結果不明"
+    precondition(ui.received(receipt,at:second,in:d)==partial)
+    try capture("partial")
+    d.rows=rows;d.register=registry
+    ui.tabulate(plan,in:d)
+    precondition(ui.received(receipt,at:second,in:d)==partial)
+    for key in ["duplicate","batch","request","member","parent","protected","revision"] {
+      ui=HomeState()
+      d.rows=rows; d.register=registry
+      var raw=try JSONSerialization.jsonObject(with:JSONEncoder().encode(last)) as! Object
+      switch key {
+      case "duplicate":d.register.reports[report]=receipt
+      case "parent":d.rows[rows.count-1]["parent"]=UUID().uuidString
+      case "member":raw[key]=try JSONSerialization.jsonObject(with:JSONEncoder().encode(receipt.member))
+      case "protected":raw[key]=true
+      default:raw[key]=UUID().uuidString
+      }
+      if key != "duplicate"{d.register.reports[report]=try JSONDecoder().decode(Receipt.self,from:sortedData(raw))}
+      ui.tabulate(plan,in:d)
+      precondition(ui.received(receipt,at:second,in:d)==partial,key)
+    }
+    d.rows=rows;d.register=registry;ui=HomeState()
+    d.register.reports=[:];ui.tabulate(plan,in:d)
+    precondition(ui.totals.isEmpty)
+    d.register=registry
+    let after=try Data(contentsOf:file)
+    precondition(before==after && d.register.reports.count==3 && d.batch==nil && !d.sending)
+    // Draft-only channel examples. Never submit or configure an external lane.
+    let example=Room(project:"studio",title:"課間專題",id:"channel",name:"校園導航")
+    var a=team.members[0], b=team.members[1]
+    a.name="模擬.路線分析";b.name="模擬.體驗設計"
+    guard d.select(example,team:Team(members:[a,b])) else{throw Trouble(code:"room")}
+    ui.tabulate(plan,in:d)
+    precondition(ui.totals.isEmpty && ui.received(last,at:rows.last!,in:d)==nil)
+    var scratch=d.book
+    _=try scratch.add("試走時同時記錄距離與轉彎次數。",kind:"decision")
+    try d.commit(scratch)
+    d.input="第一個路口要怎麼提示？"
+    d.address(nil)
+    let hint=MessageBar(d:d,ui:ui)
+    precondition(MessageBar.channel(hint.addressed)=="本機模擬，不外送、不計費")
+    try capture("channel-local")
+    d.reset(); b.name="OpenAI.體驗設計"; b.engine = .openai
+    try d.replaceTeam(Team(members:[a,b]))
+    d.input="第一個路口要怎麼提示？"
+    d.address(nil)
+    precondition(hint.addressed?.map(\.id)==[a.id,b.id] && MessageBar.channel(hint.addressed).contains("API 閘道"))
+    try capture("channel-mixed")
+    d.reset();d.input="@未知 誰負責原型？"
+    precondition(hint.addressed==nil)
+    d.input="不點名，先存草稿。"
+    precondition(hint.addressed==nil)
+    d.input="@所有人 先看第一次試走"
+    precondition(hint.addressed?.map(\.id)==[a.id,b.id])
+    d.reset()
+    ui.enter(d,example,b.id)
+    d.privateInput="幫我列出第一次試走的觀察要點。"
+    precondition(d.compartment != nil && d.member==b && MessageBar.channel([b]).contains("API 閘道"))
+    try capture("channel-direct")
+    precondition(!d.sending && d.batch==nil && d.register.reports.count==3)
+    print("Receipt checks: same room/parent/batch/request/member/revision; duplicate, later, missing, protected, deletion, direct, clear, relaunch. Only the initial local mock run; no extra requests or storage updates from counting. Channel examples were not submitted.")
+    return
   }
   if CommandLine.arguments.contains("--blind"){
     let old=try Fixture(.helperResult), receipt=d.register.reports[report]!

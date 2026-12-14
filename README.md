@@ -1,8 +1,10 @@
 # Parley v0.1
 
-**[同題盲讀與 Dot 交接 28 張、歷史 209 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+**[通道與本批回覆 20 張、歷史 237 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
 
 這是原生 iPhone、iPad 與 macOS 共用 SwiftUI 的離線優先議室工作台。角色可以回覆，只有你能決定哪些人看到哪些原句。已實作的主持人只提議，不執行後續派工。這不是第三方帳號匯入、個人 Dot 連接或雲端同步。
+
+**點名時**先看輸入旁的通道提示；送出仍須核對。本次開啟期間，沒有私有脈絡的多席提問有回條時，最後一份回覆下方標示本批收到幾份。未收到不代表未計費。
 
 **舊助手問答 → 同題最近另一答 → 隱去署名盲讀**：本機隨機排列原有兩答，按「揭曉兩位作者」才顯示署名。僅限已有的舊版同題配對，不含新版 @ 多席回覆。
 

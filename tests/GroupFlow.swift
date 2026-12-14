@@ -194,7 +194,10 @@ extension Desk {
     d.input = "變更"
     await d.dispatch(first)
     precondition(d.rows.isEmpty && d.batch == nil)
-    await d.dispatch(try d.testCard())
+    let confirmed = try d.testCard()
+    await d.dispatch(confirmed)
+    ui.tabulate(confirmed, in: d)
+    precondition(ui.totals[confirmed.id]?.ids.count == 3 && ui.totals[confirmed.id]?.expected == 3)
     precondition(d.rows.map(\.status) == ["ask", "answer", "answer", "answer"] && d.rows.allSatisfy(\.mask))
     precondition(d.register.reports.count == 3 && d.register.reports.values.allSatisfy { $0.mock && $0.elapsed > 200 })
     let prior = Desk(folder: root)
@@ -255,9 +258,8 @@ extension Desk {
     }
     let stream = String(decoding: try sortedData(d.book.state!), as: UTF8.self)
     let reports = String(decoding: try JSONEncoder().encode(d.register.reports), as: UTF8.self)
-    precondition(!stream.contains("PRIVATE_FIXTURE") && !reports.contains("PRIVATE_FIXTURE"))
     let bundle = try d.testExport()
-    precondition(!bundle.contains("PRIVATE_FIXTURE"))
+    precondition([stream, reports, bundle].allSatisfy { !$0.contains("PRIVATE_FIXTURE") })
     print("R1 Echo: actual Rust adapters, isolated stdin and local answers for fake A/B/G passed.")
     team.leader = team.members.last?.id
     try d.replaceTeam(team)
@@ -428,12 +430,10 @@ extension Desk {
     let hidden = try synthetic("private.example.org/private")
     let oversized = try synthetic(String(repeating: "長", count: 1900))
     let repeated = try synthetic("請 @代碼審查員、@代碼審查員 檢查")
-    let ambiguous = try synthetic("請 @代碼審查員、@陌生人 分工")
-    let unsolicited = try synthetic("讓我自行派送給全員吧")
-    let fake = try synthetic("請 @前端設計師-extra 執行")
+    let invalid = try ["請 @代碼審查員、@陌生人 分工", "讓我自行派送給全員吧", "請 @前端設計師-extra 執行"].map(synthetic)
     try d.commit(testBook, roster: registry)
     precondition(d.proposed(repeated).map(\.id) == [ids[0]])
-    precondition(d.proposed(ambiguous).isEmpty && d.proposed(unsolicited).isEmpty && d.proposed(fake).isEmpty)
+    precondition(invalid.allSatisfy { d.proposed($0).isEmpty })
     precondition((try? d.currentDraft(choice: .respond(hidden, [ids[0]]))) == nil)
     d.relay(.respond(oversized, [ids[0]]))
     precondition(d.batch == nil && d.message == Trouble(code: "narrow_topic").localizedDescription)
@@ -469,8 +469,7 @@ extension Desk {
     let seed = 2.73
     var poses = Set<Data>()
     for k in 0..<100 {
-      let a = Glance.blink(Double(k), seed: seed)
-      let b = Glance.blink(Double(k + 1), seed: seed)
+      let (a, b) = (Glance.blink(Double(k), seed: seed), Glance.blink(Double(k + 1), seed: seed))
       precondition((3...5).contains(b - a))
       precondition(Glance.at(a + 0.06, seed: seed, thinking: false).openness < 0.07)
       precondition(Glance.at(a + 0.121, seed: seed, thinking: false).openness == 1)
@@ -516,10 +515,8 @@ extension Desk {
     reopen.refreshNames()
     try d.replaceTeam(reopen.team)
     var data = d.book
-    let note = try data.add("共同背景", kind: "note")
-    let pin = try data.add("一定要看", kind: "pin")
-    _ = try data.add("無關釘選", kind: "pin")
-    _ = try data.add("無關背景", kind: "note")
+    let (note, pin) = try (data.add("共同背景", kind: "note"), data.add("一定要看", kind: "pin"))
+    for (text, kind) in [("無關釘選", "pin"), ("無關背景", "note")] { _ = try data.add(text, kind: kind) }
     _ = try data.add("非共享", kind: "note", local: true)
     let why = try data.add("補上依據", kind: "dissent", refs: [note])
     let diff = try data.add("不該只看一項", kind: "dissent", refs: [pin])
@@ -617,7 +614,10 @@ extension Desk {
     precondition((try? stale.consume(current: stale.draft, in: d.book, roster: tampered)) == nil)
     d.reset()
     for seat in names.members.prefix(2) { d.address(seat) }
-    await d.dispatch(try d.testCard("同步確認"))
+    let personal = try d.testCard("同步確認")
+    await d.dispatch(personal)
+    ui.tabulate(personal, in: d)
+    precondition(ui.totals.isEmpty)
     precondition(
       d.rows.count == 9 && d.previous.isEmpty && d.register.reports.values.allSatisfy { $0.protected == true })
     let answerA = d.rows.first { d.register.reports[$0.eventID]?.member.id == a }!
