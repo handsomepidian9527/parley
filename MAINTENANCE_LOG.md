@@ -1,5 +1,14 @@
 驗證結果只寫實際執行過的結果；程式已寫但未實測的項目一律標明未驗證
 
+## [2026-12-14] 功能 R2｜Mac 分身、Git 摘錄和個人閘道
+
+- 從 `794588b`（`parley-func-r1`）分開實作 Mac 與個人閘道，再於隔離工作樹 `.build/r2-mac-worktree/` 合併驗收。下列記錄路徑相對於該工作樹。新入口和 [22 張明暗圖](docs/MORNING_REVIEW.md) 由 `.build/logs/r2-render.74J0tZ` 產生，既有 175 張保留，索引 197/197。SwiftUI 靜態內容不代替原生視窗、VoiceOver、選檔、鍵盤、實機或帳戶實測。
+- `bash scripts/check_mac.sh` 以合成 Git 專案與假 Claude A/B 走 Desk → 真 Rust 核准 → 封裝內 helper，驗證共用摘錄一致、各席私有標記互斥、路徑失聯／改指／巢狀拒絕、改檔、取消、過期核准與重放防護。核准摘要包含別名、HEAD、摘錄及指紋；只取符合條件的一部分，保守篩選也可能略過含 private 的源檔，不能宣稱完全偵測機密。本機啟動工具不等於本機推論，目標帳號及費用來源未驗。
+- 首輪修正：重開僅有 B 或 A 的綁定都能復原正確程式，再加另一席會重新核對；路徑欄補朗讀標籤。AGY 在點名、核對層、實際打包 helper 及固定三路的舊 `parley review` 都停止派送，無默認替代；舊 `preview`、`resume` 保留。拒絕測試確認未啟動假 AGY；另以不進 App 的專用測試程式驗收三路假 A/B/AGY。未把變更 HOME 視作帳號、鑰匙圈或額度隔離，亦未操作任何正式工具或登入。
+- [個人閘道 v2](docs/GATEWAY_HANDOFF.md) 分開檢查模式、供應商與費用來源；內建模擬不連線，測試閘道仍會收到本人核准的資料。Mac 同機限定回環位址，手機必須是 HTTPS。以合成輸入跑 Rust 與 GatewayFlow，未開網路、連帳戶、存取鑰匙圈、呼叫模型或驗證真實收費。
+- `.build/logs/full-THupXm` 通過 Rust 14、Python 5、46/46 授權及完整 Swift 回歸，含 R1 私有專線和 R2 打包 helper 驗收。兩軌額度按此次授權調整，隔離工作樹含 .git 指標一行，非 UI 3944/4000、UI 6458/6800、核心 559/2000、橋接 81/160、Claude 25、Kit 106、AGY 53（各 400）。
+- 未改簽署的原 iOS 工程副本 `.build/direct.N1AhYO/build.log`、隔離 iOS `.build/logs/simulator-20261214T080629-63605.log`、Mac `.build/mac-target.NtPI9b/build.log` 皆 BUILD SUCCEEDED，編譯警告／錯誤 0/0。CoreSimulator 與 SimDiskImage 服務另有 3/17、3/18、1/6 則警告／錯誤，不能當作啟動或真機驗證。核對原工程、兩份 XCFramework 切片雜湊、三份內含隱私清單、單場景設定皆符合預期。
+
 ## [2026-12-14] 功能 R1｜議室與人格專線
 
 - 由本機 `5ea2a79`（`parley-native-n4`）續作。[18 張新增圖與操作路線](docs/MORNING_REVIEW.md) 涵蓋同一案例：唯讀共享決定／異議 → 兩席各自工作 → 私有短草稿 → 共同資料只列一次、各路列出私有材料 → 兩個署名觀點。新增席位以引擎＋對話名起名，舊稱呼不改；專線由專案、議室、主題和穩定席位 ID 分開。只複製本機篩過的共享摘要，不複製專線正文；非完整敏感資訊偵測。移除角色不是清除資料，舊私有原件不交給同名新席。

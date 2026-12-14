@@ -248,6 +248,7 @@ struct BatchPane: View {
   var body: some View {
     let count = batch.lanes.count
     let cli = batch.lanes.contains { $0.member.engine.cli }
+    let remoteMock = batch.reserve > 0 && batch.draft.access?.live == false
     VStack(spacing: 0) {
       SheetTitle(name: batch.draft.direct == nil ? "合併送出前核對" : "1:1 專線核對", caption: "取消") {
         batch.cancel()
@@ -258,12 +259,17 @@ struct BatchPane: View {
           VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
               Text("\(count) 席 · 約 \(batch.tokens) tokens").font(TypeScale.key)
-              Text(cli && batch.reserve == 0 ? "使用本機 CLI · 費用另計" : "閘道總預留上限 " + reserveLabel(batch.reserve)).font(
+              Text(
+                cli && batch.reserve == 0
+                  ? "使用本機 CLI · 費用另計" : (remoteMock ? "模擬閘道 · 測試預留 " : "閘道總預留上限 ") + reserveLabel(batch.reserve)
+              ).font(
                 TypeScale.body.bold()
               ).foregroundStyle(t.action)
               Text(
                 cli
-                  ? "CLI 在 Mac 啟動，核准內容會傳給供應商。登入身分未驗，無法預估實際上限。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。只轉述本人勾選或指定的發言。"
+                  ? "CLI 在 Mac 啟動，核准內容會傳給供應商。登入身分未驗，無法預估實際上限。"
+                  : remoteMock
+                    ? "會送至個人閘道測試，不呼叫模型；測試預留不是扣款。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。只轉述本人勾選或指定的發言。"
               )
               .font(TypeScale.caption).foregroundStyle(t.quiet)
             }.padding(12).rowHit().paper(t.card)
@@ -347,12 +353,12 @@ struct BatchPane: View {
               }.frame(maxWidth: .infinity, alignment: .leading)
               Divider()
               VStack(alignment: .leading, spacing: 12) {
-                if batch.draft.review != nil {
-                  Text("共用原句與 Git 摘錄 · 下捲看完整內容").font(TypeScale.caption).foregroundStyle(t.quiet)
-                }
+
                 let evidence = batch.lanes.first?.quotes ?? []
                 let quotes = evidence.filter { $0.status == "current" } + evidence.filter { $0.status != "current" }
-                Text("全席共享記憶 · \(quotes.count)").font(TypeScale.small.bold()).foregroundStyle(t.action)
+                Text("全席共享記憶 · \(quotes.count)" + (batch.draft.review != nil ? " · 下捲核對 Git 摘錄" : "")).font(
+                  TypeScale.small.bold()
+                ).foregroundStyle(t.action)
                 ForEach(quotes, id: \.eventID) { q in
                   let key = (q["links"] as? [String])?.first
                   let source = quotes.first { $0.eventID == key }

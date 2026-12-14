@@ -234,6 +234,9 @@ extension Desk {
     let engines = seats.map(\.engine)
     var bindings = [Engine: String]()
     var account: Access?
+    #if os(macOS)
+      if engines.contains(.agy) && !profiles.fixture { throw Trouble(code: "agy_disabled") }
+    #endif
     #if os(iOS) || PARLEY_MAC
       if engines.contains(where: \.gateway) { account = Access.load() }
     #endif
@@ -429,12 +432,15 @@ extension Desk {
     #if PARLEY_MAC
       let fixture = false
     #else
-      let fixture = true
+      var fixture = true
     #endif
     var pins = [Engine: String]()
     var verified = false
+    private var broken = false
     static let tools: [Engine] = [.claudeA, .claudeB, .agy]
     mutating func restore(_ url: URL) {
+      guard FileManager.default.fileExists(atPath: url.path) else { return }
+      broken = true
       guard let data = try? Data(contentsOf: url), data.count <= 65536,
         let saved = try? JSONDecoder().decode([Engine: String].self, from: data), !saved.isEmpty,
         saved.keys.allSatisfy(\.cli)
@@ -443,10 +449,13 @@ extension Desk {
         guard let item = try? JSONSerialization.jsonObject(with: Data(stamp.utf8)) as? Object,
           item.str("profile") == engine.rawValue
         else { return }
-        binary[engine] = item.str("binary")
+        let path = item.str("binary")
+        if engine != .agy, let prior = binary[.claudeA], prior != path { return }
+        edit(engine, folder: false, path: path)
         home[engine] = item.str("home")
       }
       pins = saved
+      broken = false
       verified = false
     }
     mutating func edit(_ engine: Engine, folder: Bool, path: String) {
@@ -495,6 +504,7 @@ extension Desk {
         ]), as: UTF8.self)
     }
     func health(_ key: Engine) -> String {
+      if broken { return "綁定資訊不一致 · 已凍結" }
       if home[key] == nil && pins[key] == nil { return "未設定" }
       do {
         let probe = try sample(key)
@@ -506,7 +516,7 @@ extension Desk {
       }
     }
     mutating func confirm() throws {
-      guard !home.isEmpty, home.keys.allSatisfy(\.cli), Set(pins.keys).isSubset(of: Set(home.keys)) else {
+      guard !broken, !home.isEmpty, home.keys.allSatisfy(\.cli), Set(pins.keys).isSubset(of: Set(home.keys)) else {
         throw Trouble(code: "profile")
       }
       var current = [Engine: String]()
@@ -519,8 +529,8 @@ extension Desk {
       verified = true
     }
     func binding(_ key: Engine) throws -> String {
-      guard key != .agy || fixture else { throw Trouble(code: "profile") }
-      guard verified, let anchor = pins[key], try sample(key) == anchor else { throw Trouble(code: "profile") }
+      guard key != .agy || fixture else { throw Trouble(code: "agy_disabled") }
+      guard !broken, verified, let anchor = pins[key], try sample(key) == anchor else { throw Trouble(code: "profile") }
       return anchor
     }
     func review(_ path: String, in room: String) throws -> CodeReview {

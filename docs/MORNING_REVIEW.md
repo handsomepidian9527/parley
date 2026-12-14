@@ -1,4 +1,27 @@
-# Parley｜R1 一個議室，多條人格專線
+# Parley｜R2 兩個分身，核對同一份變更
+
+**無帳號試跑**：專案根目錄 `bash scripts/check_mac.sh` 建置未簽署 Mac App，從封裝內取出 helper 走 App 的 Desk → Rust 核准 → 假 Claude A/B，並驗證同一個 helper 拒絕 AGY；另以不打包的測試 helper 驗證 A/B 與假 AGY 三路並行。它只使用一次性的合成 Git 專案，不開 App 視窗。輸出 R2 PASS 表示各路同時在等彼此、都有同一摘錄和拍板、每路只拿到本席筆記。**不是實際登入、額度、上傳或真人使用介面測試。**
+
+| 步驟 | Mac 1280×800 | iPhone 393×852 |
+|---|---|---|
+| 設定中的連線入口 | [淺](previews/native/mac-connections-light.png) / [深](previews/native/mac-connections-dark.png) | [淺](previews/native/phone-connections-light.png) / [深](previews/native/phone-connections-dark.png) |
+| 選席前的 AGY 限制 | [淺](previews/native/mac-tools-mention-light.png) / [深](previews/native/mac-tools-mention-dark.png) | 不提供這條 Mac 路徑 |
+| 路徑核對與停用提示 | [淺](previews/native/mac-tools-light.png) / [深](previews/native/mac-tools-dark.png) | 不提供這條 Mac 路徑 |
+| 分身共用目錄被拒 | [淺](previews/native/mac-blocked-light.png) / [深](previews/native/mac-blocked-dark.png) | 不提供這條 Mac 路徑 |
+| 僅一個已追蹤原始檔的安全摘錄 | [淺](previews/native/mac-changes-light.png) / [深](previews/native/mac-changes-dark.png) | 不提供這條 Mac 路徑 |
+| 附加本輪，可撤下 | [淺](previews/native/mac-attached-light.png) / [深](previews/native/mac-attached-dark.png) | 不提供這條 Mac 路徑 |
+| 共用摘錄、逐席私有材料與另計提示 | [淺](previews/native/mac-code-review-light.png) / [深](previews/native/mac-code-review-dark.png) | 不提供這條 Mac 路徑 |
+| 雙路假程式實際回傳 | [淺](previews/native/mac-code-results-light.png) / [深](previews/native/mac-code-results-dark.png) | 不提供這條 Mac 路徑 |
+| 雙路模擬閘道核對 | [淺](previews/native/mac-gateway-light.png) / [深](previews/native/mac-gateway-dark.png) | [淺](previews/native/phone-gateway-light.png) / [深](previews/native/phone-gateway-dark.png) |
+
+這 22 張是 `bash tools/render_previews/render.sh --tools` 產出的 SwiftUI ImageRenderer 靜態內容；標題列、表單輸入和原生控制項以版面對照呈現。圖中的名稱、位置、摘錄及回答均為本機合成資料，閘道用保留的 .invalid 網域，不會送出。設定圖取自產品的 SettingsIndex，呈現入口而非憑證表單；閘道圖是送前核對，不是設定頁。未驗鍵盤、捲動、選檔權限、VoiceOver、鑰匙圈、真機或遠端連線。
+
+1. **選工具**：Mac 設定 →「連接模型 · 本機工具與雙分身」。手動填入信任的實體執行檔、各自的 CLAUDE_CONFIG_DIR 或 AGY HOME；不用 Parley 帳號。相同、巢狀、改指、失聯與符號連結路徑拒絕。核對後路徑與檔案身分存在本機，重開再核對；升級後應先確認新來源，再清除舊綁定。清除不刪工具或登出。**unverified 指帳號與費用來源未驗**，不保證不同鑰匙圈或額度；有疑慮勿用。Claude A/B 採固定純文字參數、空作業目錄，沒有自動放行權限，但不是 OS 沙箱。AGY 路徑可核對，實際 App 停用 AGY 派送，因預設規則及全域 hooks 的行為無法保證；只測假 ACP。點名包含 AGY 會整批停止，請取消點名 AGY 後重新核對。正式獨立命令 `parley review` 也因固定三路而暫停，既有 `preview` 與 `resume` 保留。
+2. **找 Git**：開新議室或管理席位時為兩席選不同引擎。共用議室輸入列 Git → 選無機密、本機 Git 根目錄 →「預覽本機安全變更」。只比較 HEAD 已追蹤、仍在工作樹的小型文字原始檔；未追蹤、刪除、過大、非允許副檔名、建置產物與重新導向不納入；特殊 Git 設定可能整案拒絕。篩選保守，像 `private` 也可能使整個 Swift 檔略過。別名和篩選不保證程式內文無洩密。檢查顯示的 HEAD、每檔增減、最多 620 字及指紋，再按附加。只傳明列的摘錄包，檔案內容、路徑與附件不另外上傳。
+3. **核對**：點名兩席，輸入問題，開啟核對。左欄分開列出兩份筆記，右欄查看共用原句和 Git 摘錄，可展開完整請求。GUI 尚待實際操作。核准後本機 CLI 可以把核准內容傳給供應商，收費另計；不要把訂閱當 API 餘額。變更路徑、檔案、撤下或換房須重做。回覆可能含程式原文，不准再跨席轉述；摘出的筆記只留本機，不在後續自動送出。
+4. **個人閘道為獨立入口**：以[模擬驗收](GATEWAY_HANDOFF.md)起步。App 內建模擬不連線；測試閘道會收到核准內容，但不向模型交件。正式模式另計，預留不是帳單。Mac 回環只限合成測試；手機必須另備自管 HTTPS。Git 摘錄不能直接送給閘道席位。
+
+## R1｜一個議室，多條人格專線
 
 **五分鐘試用，選「模擬」即可。** 從「議室」清單進入任一專線，讀最上面的共享拍板與異議。按「口袋」手記一句，再只問此席一題。核對後會新增私有回覆及待確認短草稿；可保留或捨棄，這些動作不改共享決定。換另一席重做，確認看不到第一席內容。按「複製交接短文」只複製短版共享摘要，不含兩條專線。新席位用「引擎.對話名稱」作可編輯預設名；手改後固定，重名需要區分。重新開啟仍會隨引擎更新自動名稱，舊有自訂名不改；換引擎後已有的口袋預設不帶入。移除席位後，在本議室「管理席位」的「封存的專線」唯讀回看，或另行確認清除該封存。重用名稱不會取得舊資料。
 

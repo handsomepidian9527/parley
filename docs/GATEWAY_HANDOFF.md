@@ -1,6 +1,6 @@
 # 連接模型｜先模擬，再由本人用 API 測試
 
-**只想試操作？** 議室選「本機模擬」，不必安裝閘道。想驗證 App 如何交件才需要以下步驟。**這不是 Parley 註冊或 ChatGPT／Claude 會員登入**；正式模式用本人的 OpenAI 或 Anthropic API 金鑰及獨立額度。Mac 的 Claude Code A／B、AGY 是另一條本機工具路徑，不共用這裡的憑證。
+**只想試操作？** 議室選「本機模擬」，不必安裝閘道。想驗證 App 如何交件才需要以下步驟。**這不是 Parley 註冊或 ChatGPT／Claude 會員登入**；正式模式用本人的 OpenAI 或 Anthropic API 金鑰及獨立額度。Mac 的 Claude Code A／B 走另一條本機工具路徑，不共用這裡的憑證。AGY 只供核對綁定，正式 App 不派送。
 
 ## 1. 在自己的 Mac 啟動模擬閘道
 

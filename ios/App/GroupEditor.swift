@@ -424,6 +424,7 @@ struct GroupEditor: View {
         Text(title).font(TypeScale.caption).foregroundStyle(t.quiet)
         #if PARLEY_MAC
           TextField("絕對路徑", text: path(e, dir), prompt: Text("絕對路徑").foregroundColor(t.quiet)).textFieldStyle(.plain)
+            .accessibilityLabel(title)
         #else
           let value = path(e, dir).wrappedValue
           Text(verbatim: value.isEmpty ? "絕對路徑 · 尚未設定" : "測試用 / " + URL(fileURLWithPath: value).lastPathComponent)
@@ -433,7 +434,7 @@ struct GroupEditor: View {
       }
     }
     @ViewBuilder func state(_ e: Engine) -> some View {
-      let info = d.profiles.health(e)
+      let info = d.profiles.health(e).replacingOccurrences(of: "已就緒", with: e == .agy ? "路徑符合" : "已就緒")
       HStack(alignment: .firstTextBaseline, spacing: 6) {
         Image(systemName: info.hasPrefix("已就緒") ? "checkmark.circle" : "info.circle")
         Text(e.label + " · " + info)
@@ -524,7 +525,8 @@ struct GroupEditor: View {
         SheetTitle(name: "本機工作區", caption: "取消") { ui.openPatch = false }
         Viewport {
           VStack(alignment: .leading, spacing: 15) {
-            Text("只比對 HEAD 已追蹤的文字程式碼。檔名以別名顯示，但原文仍可能含路徑或敏感資料，請逐行核對。").font(TypeScale.small).lineSpacing(4)
+            Text("僅摘錄符合條件的部分變更，不是完整 Diff。只看 HEAD 已追蹤的文字程式碼。檔名改用別名，原文仍可能含路徑或敏感資料，請逐行核對。").font(TypeScale.small)
+              .lineSpacing(4)
             HStack {
               Button {
                 form.choosing = true

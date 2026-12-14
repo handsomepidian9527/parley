@@ -5,6 +5,7 @@ enum Engine: String, Codable, CaseIterable {
   case mock, openai, anthropic, claudeA, claudeB, agy, codex
   var gateway: Bool { self == .openai || self == .anthropic }
   var cli: Bool { [.claudeA, .claudeB, .agy].contains(self) }
+  var routeLabel: String { self == .agy ? "AGY · 派送停用" : label }
   var label: String {
     switch self {
     case .claudeA: return "Claude Code A"

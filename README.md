@@ -1,8 +1,16 @@
 # Parley v0.1
 
-**[R1 專線 18 張新圖與歷史 157 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+**[R2 新圖 22 張與歷史 175 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
 
 這是原生 iPhone、iPad 與 macOS 共用 SwiftUI 的離線優先議室工作台。角色可以回覆，只有你能決定哪些人看到哪些原句。已實作的主持人只提議，不執行後續派工。這不是第三方帳號匯入、個人 Dot 連接或雲端同步。
+
+## R2｜先試兩席看同一份改動
+
+在 Mac 專案根目錄執行 `bash scripts/check_mac.sh`。它建置未簽署的開發版，用合成 Git 專案、App 的 Desk 與實際封裝 helper 驗收兩路假 Claude，同時測到正式入口拒收 AGY。另用未打包的驗收執行檔測三路假程式。這套流程不會啟動圖形介面、登入帳戶或呼叫模型。
+
+- **Mac 本機工具**：設定 →「連接模型 · 本機工具與雙分身」→ 核對本人準備的程式和隔離目錄。核對不會登入或查額度。只有在信任程式、已檢查帳號、收費及全域自動化後才使用 Claude Code。AGY 目前只可選席、核對路徑，**正式 App 不會啟動 AGY**；相容測試只用假 ACP，無法排除正式工具的預設規則或掛鉤。沒有自動替代路由。
+- **Git**：共用議室下方 Git → 明選本機專案根目錄 → 預覽 → 檢查所有摘錄 → 附加 → 點名 Claude A/B 或模擬席 → 再核對並確認。核准後使用 CLI 代表資料可能交給服務商，不等於純本機運算。摘錄不能透過此功能附給閘道。詳見[操作與限制](docs/MORNING_REVIEW.md)。
+- **API**：另一個「連接模型」入口是[個人閘道](docs/GATEWAY_HANDOFF.md)，預設測試模式，不需 Parley 帳戶；正式模式獨立計費。不用時保留內建模擬即可。
 
 ## R1｜同一顆大腦，各有一本筆記
 
@@ -48,39 +56,18 @@ cd "$HOME/Desktop/parly"
 
 請依照[連接模型：模擬驗收與個人 API 測試](docs/GATEWAY_HANDOFF.md)操作。OpenAI、Anthropic 可單選或兩家共用。預設模擬，不向模型送出；正式 API 用量獨立計費，會員登入不等於 API 金鑰。請先更新 App 與閘道，不要混用舊版。
 
-## 人工驗收 C：Mac 三路文字互審
+## 人工驗收 C：Mac 議室與舊版三路命令的差異
 
-先準備一個丟棄式、不含任何真實機密的 Git 專案，有 HEAD 及小幅已追蹤純文字變更。另準備一個只供這次使用的私有儲存資料夾、兩個獨立 Claude 設定目錄及一個隔離 AGY 測試 HOME。各目錄均用絕對路徑、互不包含。由本人使用各官方登入流程完成登入，核對實際帳號及費用來源。請先確認安裝版本支援此處的 CLI 旗標與 ACP 訊息，尚未用正式帳號驗證。
+目前操作請走［設定 → 連接模型 · 本機工具與雙分身］及共用議室的 Git 按鈕。Claude A/B 給兩個獨立目錄，不以路徑推論登入者、額度或 OAuth 隔離。正式 Mac App 和內附 helper 都拒絕 AGY；若點「全員」含 AGY，**整批不送**，請取消點名 AGY 再重新核對。這不會替換成其他服務。
+
+舊版獨立命令 `parley preview`（本機查看）與 `parley resume`（恢復本機紀錄）保留；`parley review` 固定需要 A/B/G 三路，因此正式命令一併停用。不是漏裝工具，不需在正式帳號試登入。驗收另建未打包的 `fixture-review`、`fixture-group`，僅對隔離的假 Claude 與假 AGY。請勿把驗收執行檔放進 App 或用來連接正式帳號。
+
+可用以下命令單獨跑舊三路的合成工作區、取消、重開、失聯及改指回歸，不需輸入帳號或安裝服務：
 
 ```sh
 cd "$HOME/Desktop/parly"
-( source scripts/env.sh; cargo build --locked --offline -p parley-cli --bin parley )
+( source scripts/env.sh; cargo test --locked --offline -p parley-cli --test review )
 ```
-
-自行在工作區以外建立專用設定檔，不含任何 Token、Key 或密碼。下列是欄位範例，不是這台機器已驗證的路徑：
-
-```json
-{
-  "workspace": "/absolute/synthetic-repo",
-  "store": "/absolute/private-parley-review",
-  "A": "/absolute/claude-a",
-  "B": "/absolute/claude-b",
-  "G": "/absolute/isolated-agy-home",
-  "claude": "/absolute/path/to/claude",
-  "agy": "/absolute/path/to/agy",
-  "draft": "只檢查這一版的輸入對齊"
-}
-```
-
-```sh
-target/debug/parley preview /absolute/config.json
-target/debug/parley review /absolute/config.json
-target/debug/parley resume /absolute/config.json
-```
-
-第一步只產生基準、檔案別名、變更統計和摘錄。請親眼檢查所有摘錄；排除名單與純文字白名單不是萬能的機密掃描器。第二步逐一檢視並輸入 `SEND A`、`SEND B`、`SEND G`，任何一項不願意就按 Return 取消。三方回覆後輸入 `KEEP` 才加入本機 Vault。第三步只恢復房間路標、草稿和綁定，不重發工作。目錄缺失、身分變更或改指時，此儲存區凍結而不回落原生預設。重新核對後使用新的專用儲存區重新綁定，原資料保留。
-
-Claude 使用每路獨立的 CLAUDE_CONFIG_DIR，AGY 僅以單一身分走 `agy acp`。子程序接收的是本機預覽過的同一份文字，不會自動看其他模型輸出。每路用不同空目錄、清空繼承環境、保留受限 PATH 和指定 HOME。這是資料與工作目錄隔離，並非 OS 權限沙箱，不能證明原廠 OAuth、Keychain 或帳單確實分離。此版只接受文字 ACP 回覆，額外工具或權限要求直接中止。Codex 接口停用。
 
 ## 邊界與資料格式
 

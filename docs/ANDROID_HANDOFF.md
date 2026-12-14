@@ -1,6 +1,12 @@
 # Parley → Android｜先走完離線議室
 
-**移植藍圖，沒有建置 Android。** R1 的 Apple 端共用 SwiftUI，Android 重用 JSON 契約和 Rust 邊界，不移植 Swift View、Keychain 或 Mac 程式路徑。手機、Mac 各有獨立本機資料庫；「共享」指同一議室本輪核准的原句，並非跨裝置同步。
+**移植藍圖，沒有建置 Android。** R2 的 Apple 端共用 SwiftUI，Android 重用 JSON 契約和 Rust 邊界，不移植 Swift View、Keychain 或 Mac 程式路徑。手機、Mac 各有獨立本機資料庫；「共享」指同一議室本輪核准的原句，並非跨裝置同步。
+
+## R2　不應移植的 Mac 權限
+
+本機 Claude A/B、AGY 路徑、CLI helper、Git 根目錄及摘錄只屬於 Mac。正式 Mac App 只核對 AGY 路徑，不派送；整批若含停用席則拒絕，不能自行刪席。不要以 Android 檔案系統、遠端 shell 或一般分享入口取代，也不匯入目錄身分。新欄位 `reviewHash` 只供本機歷史核對，不代表持有原文；含 `localOnly=true` 的私有筆記，即使保留也不可帶到下一輪。缺少這兩個新欄位仍應讀得出舊資料。受保護的個別回覆不可跨席轉述或放進交接、共享匯出。
+
+Android 如果另行開發連線版，沿用[閘道 v2](GATEWAY_HANDOFF.md)但只准自管 HTTPS 根網址，不允許 Mac 專屬的 HTTP 回環位址。每次重新配對重置 generation；預設模擬，正式模式另行確認。合併核准仍需指明每席的地址、模式、供應商、筆記及預留額，交件使用該路獨有的 Idempotency-Key、核准 digest 和 X-Parley-Mode。逾時與狀態不明不自動重送。沒有 v1 降級、會員登入、帳務保證或自動備援。
 
 ## 0　議室契約優先
 

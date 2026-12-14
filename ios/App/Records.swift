@@ -67,6 +67,7 @@ struct Trouble: LocalizedError {
     case "occupied": return "請先完成或清空草稿，再選擇跨席回應。"
     case "mention": return "請將 @席位名 放在訊息開頭，以空白分開，或直接點選席位。未送出。"
     case "members": return "請選擇本議室席位，並檢查名稱、任務與主持人設定。"
+    case "agy_disabled": return "AGY 目前只可核對路徑，這批未派送。請取消點名 AGY，或另選可用席位。"
     case "profile": return "本機工具尚未綁定或設定已變更。請先核對電腦上的路徑與身分。"
     case "narrow_topic": return "資料太多。請縮小範圍或另開議室，重要異議不會自動刪減。"
     case "hash_mismatch", "quarantined", "invalid_pack": return "檔案內容有衝突或已變更。這批未匯入。"

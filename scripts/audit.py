@@ -106,6 +106,7 @@ if __name__ == "__main__":
     try:
         subprocess.run(["xcrun", "clang-format", "--dry-run", "--Werror", "include/parley_ffi.h", "tests/bridge_double.c"], check=True)
         subprocess.run(["cargo", "fmt", "--all", "--check"], check=True)
+        subprocess.run(["rustfmt", "--edition", "2021", "--check", *map(str, sorted(Path("crates/parley-cli/src").glob("*_entry.rs")))], check=True)
         subprocess.run(["xcrun", "swift-format", "lint", "--strict", "--recursive", "ios", "tests"], check=True)
         rows = audit(json.loads(subprocess.check_output(["cargo", "metadata", "--offline", "--locked", "--format-version=1"])))
     except (FileNotFoundError, subprocess.CalledProcessError) as err:

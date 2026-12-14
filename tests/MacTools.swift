@@ -95,3 +95,23 @@ import Foundation
     return confirmed
   }
 }
+
+extension MacTools {
+  func gateway() throws -> Batch {
+    let team = Team(members: [
+      Member(name: "OpenAI.步行指標", duty: "比較距離。", engine: .openai, mark: 2),
+      Member(name: "Anthropic.路口辨識", duty: "比較轉彎。", engine: .anthropic, mark: 4),
+    ])
+    let room = Room(project: "demo", title: "離線試驗", id: "test", name: "測試閘道")
+    guard d.select(room, team: team) else { throw Trouble(code: "storage") }
+    var book = d.book
+    _ = try book.add("提供最短和少轉彎兩條路。", kind: "decision")
+    try d.commit(book)
+    let access = Access(
+      base: "https://gateway.invalid", token: String(repeating: "x", count: 48), until: Date().addingTimeInterval(1800))
+    let draft = GroupDraft(
+      team: d.team, to: d.team.members.map(\.id), text: "兩條路怎麼比較？", refs: [], ticket: d.ticket, access: access,
+      bindings: [:])
+    return try Batch(draft, in: d.book, roster: d.register)
+  }
+}

@@ -546,6 +546,14 @@ struct Plate:View {
     d=sample.d;ui=sample.ui
     try d.confirmProfiles()
     let good=d.profiles
+    for wide in [true,false] {
+      for scheme in [ColorScheme.light,.dark] {
+        try plate(VStack(spacing:0){SheetTitle(name:"設定"){};Viewport{SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}},"connections",wide,scheme,true)
+      }
+    }
+    d.input="@"
+    for scheme in [ColorScheme.light,.dark] {try plate(NativePlate(d:d,ui:ui,wide:true),"tools-mention",true,scheme)}
+    d.reset()
     for name in ["tools","blocked"]{
       if name=="blocked"{d.profiles.edit(.claudeB,folder:true,path:good.home[.claudeA]!)}
       for scheme in [ColorScheme.light,.dark]{
@@ -568,6 +576,8 @@ struct Plate:View {
     for scheme in [ColorScheme.light,.dark]{
       try plate(NativePlate(d:d,ui:ui,wide:true),"code-results",true,scheme)
     }
+    let offline=try sample.gateway()
+    for wide in [true,false]{for scheme in [ColorScheme.light,.dark]{try plate(BatchPane(d:d,batch:offline),"gateway",wide,scheme,true)}}
     return
   }
   if CommandLine.arguments.contains("--lines"){

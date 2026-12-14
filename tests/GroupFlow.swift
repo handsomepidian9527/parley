@@ -176,7 +176,7 @@ import UniformTypeIdentifiers
     let prior = Desk(folder: root)
     precondition(prior.register.reports.count == 3 && prior.team == d.team)
     var team = d.team
-    d.profiles.helper = bin.appending(path: "parley-group")
+    d.profiles.helper = bin.appending(path: "fixture-group")
     d.profiles.folder = root.appending(path: "jobs")
     for (i, item) in [(Engine.claudeA, "A"), (.claudeB, "B"), (.agy, "G")].enumerated() {
       let (engine, short) = item

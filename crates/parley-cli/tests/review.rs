@@ -47,8 +47,10 @@ fn review() {
     let config = json!({"workspace":ws,"store":store,"A":root.join("A"),"B":root.join("B"),"G":root.join("G"),"draft":"still here",
         "claude":env!("CARGO_BIN_EXE_fake-claude"),"agy":env!("CARGO_BIN_EXE_fake-agy")});
     fs::write(&cfg, config.to_string()).unwrap();
+    let denied = Command::new(env!("CARGO_BIN_EXE_parley")).env_clear().arg("review").arg(&cfg).output().unwrap();
+    assert!(!denied.status.success() && String::from_utf8_lossy(&denied.stderr).contains("agy_disabled"));
     let cli = |op: &str, input: &str, ok: bool| {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_parley"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_fixture-review"))
             .env_clear()
             .arg(op)
             .arg(&cfg)

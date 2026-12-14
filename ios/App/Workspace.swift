@@ -504,8 +504,10 @@ struct SeatPicker: View {
                   VStack(alignment: .leading, spacing: 4) {
                     Text(m.name + (d.team.leader == m.id ? " · 主持" : "")).font(TypeScale.small.bold())
                     Text(
-                      m.engine.label + " · "
-                        + (d.progress.contains(m.name) ? "等待中" : m.engine == .mock ? "本機就緒" : "核對時確認")
+                      m.engine == .agy
+                        ? m.engine.routeLabel
+                        : m.engine.label + " · "
+                          + (d.progress.contains(m.name) ? "等待中" : m.engine == .mock ? "本機就緒" : "核對時確認")
                     ).font(TypeScale.caption).foregroundStyle(t.quiet)
                   }.rowHit()
                 }
@@ -917,7 +919,7 @@ struct MessageBar: View {
               Face(member: m, size: 29)
               Text(m.name).bold()
               Spacer()
-              Text(m.engine.label).foregroundStyle(t.quiet)
+              Text(m.engine.routeLabel).foregroundStyle(t.quiet)
             }.rowHit()
           }.accessibilityAddTraits(d.mentions.contains(m.id) ? .isSelected : [])
         }
@@ -1018,7 +1020,7 @@ struct MessageBar: View {
                       d.address(m)
                     } label: {
                       Label(
-                        m.name + " · " + m.engine.label,
+                        m.name + " · " + m.engine.routeLabel,
                         systemImage: d.mentions.contains(m.id) ? "checkmark.circle.fill" : "circle")
                     }
                   }
@@ -1138,7 +1140,7 @@ struct DirectLine: View {
         Face(member: seat, size: 48, waiting: d.sending, idle: !ui.pocketOpen && d.batch == nil && !d.sending)
         VStack(alignment: .leading, spacing: 4) {
           Text(verbatim: seat.name).font(TypeScale.key)
-          Text("1:1 專線 · " + seat.engine.label).font(TypeScale.caption).foregroundStyle(t.quiet)
+          Text("1:1 專線 · " + seat.engine.routeLabel).font(TypeScale.caption).foregroundStyle(t.quiet)
         }.frame(maxWidth: .infinity, alignment: .leading)
         Button {
           ui.pocketOpen = true

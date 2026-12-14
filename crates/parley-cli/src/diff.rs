@@ -86,6 +86,12 @@ fn local(root: &Path) -> R<()> {
     )
 }
 fn sensitive(text: &str) -> bool {
+    if text.chars().any(|c| {
+        (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    }) {
+        return true;
+    }
     let t = text.to_ascii_lowercase();
     [
         "secret",
@@ -126,6 +132,14 @@ fn sensitive(text: &str) -> bool {
         "/tmp/",
         "/var/",
         "/opt/",
+        "/etc/",
+        "/volumes/",
+        "/library/",
+        "/applications/",
+        "file:/",
+        ".env",
+        "session_key",
+        "refresh_token",
         "~/",
         ":\\",
         "://",
@@ -178,6 +192,8 @@ pub fn diff(root: &Path) -> R<V> {
                         | "html"
                 )
             )
+            || !p.starts_with(root)
+            || p.components().any(|x| matches!(x, std::path::Component::ParentDir))
             || !p.is_file()
             || p.canonicalize().ok().as_ref() != Some(&p)
             || p.metadata().map_or(true, |m| m.len() > 512000)
