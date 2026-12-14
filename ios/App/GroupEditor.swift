@@ -369,7 +369,7 @@ struct GroupEditor: View {
         LabeledContent(
           "模式", value: form.team.members.first { $0.id == form.team.leader }.map { "主持人統籌 · " + $0.name } ?? "自由點名")
       #endif
-      Text(form.team.leader == nil ? "自由點名時，未指定席位只記錄觀點。每一輪都由你一次核對後再派送。" : "未點名時由主持人回覆。主持人只能提案分工，每一輪都由你一次核對後再派送。").font(
+      Text((form.team.leader == nil ? "自由點名時，未指定席位只記錄觀點。" : "未點名時由主持人回覆。主持人只能提案分工。") + "首次外送先核對，後續依對話設定。").font(
         TypeScale.caption
       ).foregroundStyle(t.quiet).frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -196,6 +196,39 @@ struct PlanNotes: View {
   }
 }
 
+struct ChatPreferences: View {
+  @ObservedObject var d: Desk
+  @Environment(\.tones) var t
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      SectionLabel(name: "對話體驗")
+      VStack(spacing: 0) {
+        Menu {
+          Picker("模式", selection: $d.strict) {
+            Text("流暢對話模式").tag(false)
+            Text("嚴格逐次核對模式").tag(true)
+          }
+        } label: {
+          PolicyRow(title: d.strict ? "嚴格逐次核對模式" : "流暢對話模式", symbol: "bubble.left.and.text.bubble.right")
+        }
+        Divider()
+        Menu {
+          Picker("單輪提醒", selection: $d.reminder) {
+            Text("關閉").tag(0)
+            ForEach([500_000, 1_000_000, 2_000_000], id: \.self) { Text(reserveLabel($0)).tag($0) }
+          }
+        } label: {
+          PolicyRow(title: "單輪提醒 · " + (d.reminder > 0 ? reserveLabel(d.reminder) : "關閉"), symbol: "bell")
+        }
+      }.buttonStyle(.plain).paper(t.card).disabled(d.sending)
+        .onChange(of: d.strict) { _, new in UserDefaults.standard.set(new, forKey: "chat.strict") }
+        .onChange(of: d.reminder) { _, new in UserDefaults.standard.set(new, forKey: "chat.threshold") }
+      Text(d.strict ? "每輪先核對提問、引文、各席口袋與費用。" : "模擬可直接聊。外送先核對，勾選後同一議室、席位和材料可直送。一般直送不帶口袋；需要筆記時改用嚴格模式。")
+        .font(TypeScale.caption).foregroundStyle(t.quiet)
+      Text("提醒按閘道預留額，不是帳單上限。CLI 登入身分與費用未驗，每輪須核對。").font(TypeScale.caption).foregroundStyle(t.quiet)
+    }
+  }
+}
 struct SettingsIndex: View {
   @Environment(\.tones) var t
   let clear: () -> Void
@@ -252,6 +285,7 @@ struct SettingsIndex: View {
         #endif
         Text("加大只提高最小字級，保留系統的更大文字。").font(TypeScale.caption).foregroundStyle(t.quiet)
       }
+      if let desk { ChatPreferences(d: desk) }
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "連接模型")
         Text("開新議室時只選「模擬」席位，就能離線試用，不必登入或付費。").font(TypeScale.small)

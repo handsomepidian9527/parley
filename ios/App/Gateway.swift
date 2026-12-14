@@ -75,10 +75,9 @@ struct Access: Codable, Equatable {
     let requestID = key ?? digest
     guard payload.str("destination") == destination, payload.str("budget") == "gateway",
       digest.range(of: #"^[a-f0-9]{64}\z"#, options: .regularExpression) != nil,
-      requestID.range(of: #"^[a-zA-Z0-9_-]{1,72}\z"#, options: .regularExpression) != nil,
-      !privateLink(payload.str("question")),
-      !payload.list("quotes").contains(where: { privateLink($0.str("body")) || privateLink($0.str("author")) })
+      requestID.range(of: #"^[a-zA-Z0-9_-]{1,72}\z"#, options: .regularExpression) != nil
     else { throw Trouble(code: "approval_invalid") }
+    try checkOutbound(payload.str("question"), payload.list("quotes"))
     var req = URLRequest(url: url, timeoutInterval: 25)
     req.httpMethod = "POST"
     req.httpBody = try JSONSerialization.data(withJSONObject: proof, options: .withoutEscapingSlashes)
@@ -99,8 +98,11 @@ struct Access: Codable, Equatable {
     else { throw Trouble(code: "reconcile") }
     return (!live && !answer.hasPrefix("［模擬］") ? "［模擬］" + answer : answer, !live)
   }
-  func send(_ proof: Object, to destination: String, key: String? = nil) async throws -> (String, Bool) {
-    let req = try request(proof, to: destination, key: key)
+  func send(_ proof: Object, to destination: String, key: String? = nil, stream: Delta? = nil) async throws -> (
+    String, Bool
+  ) {
+    var req = try request(proof, to: destination, key: key)
+    if stream != nil { req.setValue("text/event-stream", forHTTPHeaderField: "Accept") }
     let config = URLSessionConfiguration.ephemeral
     #if os(macOS)
       if req.url?.scheme == "http" {
@@ -115,11 +117,24 @@ struct Access: Codable, Equatable {
     config.httpCookieStorage = nil
     config.urlCache = nil
     let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
-    defer { session.finishTasksAndInvalidate() }
-    guard let (data, res) = try? await session.data(for: req), let http = res as? HTTPURLResponse,
-      http.url == req.url, http.mimeType == "application/json", data.count <= 524288,
-      let response = try? JSONSerialization.jsonObject(with: data) as? Object
+    defer { session.invalidateAndCancel() }
+    try Task.checkCancellation()
+    guard let (bytes, res) = try? await session.bytes(for: req), let http = res as? HTTPURLResponse, http.url == req.url
     else { throw Trouble(code: "reconcile") }
+    if let stream, http.statusCode == 200, http.mimeType == "text/event-stream" {
+      let event = try await Frames.read(bytes, sse: true, stream)
+      return try decode(event, status: 200, destination: destination)
+    }
+    // Legacy servers may respond with JSON to this exact request. Never replay a dropped stream.
+    guard http.mimeType == "application/json" else { throw Trouble(code: "reconcile") }
+    var data = Data()
+    for try await byte in bytes {
+      guard data.count < 524288 else { throw Trouble(code: "reconcile") }
+      data.append(byte)
+    }
+    guard let response = try? JSONSerialization.jsonObject(with: data) as? Object else {
+      throw Trouble(code: "reconcile")
+    }
     return try decode(response, status: http.statusCode, destination: destination)
   }
 }
@@ -129,4 +144,61 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
     completionHandler: @escaping (URLRequest?) -> Void
   ) { completionHandler(nil) }
+}
+
+typealias Delta = @MainActor @Sendable (String) -> Void
+
+// A local lane owns its own bounded decoder. The terminal must vouch for exactly the displayed UTF-8.
+enum Frames {
+  static func read<S: AsyncSequence>(_ bytes: S, sse: Bool, _ emit: Delta) async throws -> Object
+  where S.Element == UInt8 {
+    let bad = Trouble(code: "reconcile")
+    var pending = Data()
+    var text = ""
+    var size = 0
+    var done: Object?
+    var event: Data?
+    var last = Date.distantPast
+    for try await byte in bytes {
+      try Task.checkCancellation()
+      size += 1
+      guard size <= 3_000_000, pending.count <= 524288 else { throw bad }
+      if byte != 10 {
+        pending.append(byte)
+        continue
+      }
+      if pending.last == 13 { pending.removeLast() }
+      var data = pending
+      pending = Data()
+      if sse {
+        if data.first == 58 { continue }
+        if !data.isEmpty {
+          guard event == nil, data.starts(with: "data:".utf8) else { throw bad }
+          event = Data(data.dropFirst(5))
+          continue
+        }
+        guard let next = event else { continue }
+        data = next
+        event = nil
+      }
+      guard done == nil, let item = try? JSONSerialization.jsonObject(with: data) as? Object else { throw bad }
+      if let piece = item["delta"] as? String {
+        guard item.count == 1, !piece.isEmpty, text.utf8.count + piece.utf8.count <= 65536 else { throw bad }
+        text += piece
+        if Date().timeIntervalSince(last) >= 0.04 {
+          last = Date()
+          await emit(text)
+        }
+      } else {
+        guard Set(item.keys) == (sse ? ["answer", "route", "mock", "reservedMicros"] : ["answer"]),
+          !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          item.str("answer").utf8.elementsEqual(text.utf8)
+        else { throw bad }
+        done = item
+      }
+    }
+    try Task.checkCancellation()
+    guard let done, pending.isEmpty, event == nil else { throw bad }
+    return done
+  }
 }

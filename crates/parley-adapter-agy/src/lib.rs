@@ -3,9 +3,15 @@ use parley_wire::*;
 pub struct Agy;
 impl Adapter for Agy {
     fn review(&self, job: &Job<'_>) -> R<String> {
+        Ok(self.quarantine(job)?.concat())
+    }
+}
+impl Agy {
+    // A late refusal must not expose even a prefix to the caller.
+    pub fn quarantine(&self, job: &Job<'_>) -> R<Vec<String>> {
         let mut child = job.start(&["acp"], false)?;
         let mut session = String::new();
-        let mut answer = String::new();
+        let mut answer = Vec::new();
         for (index, method) in ["initialize", "session/new", "session/prompt"].iter().enumerate() {
             let id = index + 1;
             let params = match id {
@@ -23,7 +29,7 @@ impl Adapter for Agy {
                     let bad = "unsupported_update";
                     check(id == 3 && r["params"]["sessionId"] == session, bad)?;
                     check(update["sessionUpdate"] == "agent_message_chunk" && content["type"] == "text", bad)?;
-                    answer.push_str(content["text"].as_str().ok_or(bad)?);
+                    answer.push(content["text"].as_str().ok_or(bad)?.to_owned());
                     continue;
                 }
                 check(r.get("method").is_none() && r["id"] == id && r["result"].is_object(), "unapproved_action")?;
@@ -33,7 +39,10 @@ impl Adapter for Agy {
                         session = s(&r["result"], "sessionId").to_owned();
                         check(!session.is_empty(), "session")?;
                     }
-                    _ => check(r["result"]["stopReason"] == "end_turn" && !answer.trim().is_empty(), "incomplete")?,
+                    _ => check(
+                        r["result"]["stopReason"] == "end_turn" && answer.iter().any(|x| !x.trim().is_empty()),
+                        "incomplete",
+                    )?,
                 }
                 break;
             }

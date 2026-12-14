@@ -321,6 +321,26 @@ struct GroupDraft: Equatable {
   private var usable = true
   var reserve: Int { lanes.reduce(0) { $0 + $1.reserve } }
   var tokens: Int { lanes.reduce(0) { $0 + $1.tokens } }
+  // Only plain user text may vary. No reusable permission for CLI logins (path pin != account).
+  var conversation: String? {
+    guard draft.review == nil, draft.relay == nil, draft.refs.isEmpty,
+      lanes.allSatisfy({ $0.pocket.notes.isEmpty && !$0.member.engine.cli }),
+      reserve == 0 || (draft.access?.valid == true && draft.omitNotes)
+    else { return nil }
+    let recipients: [Object] = lanes.map {
+      [
+        "seat": $0.member.id, "role": $0.member.duty, "name": $0.member.name, "engine": $0.member.engine.rawValue,
+        "target": $0.target, "shared": $0.quotes,
+      ]
+    }
+    let fields: Object = [
+      "room": draft.ticket.room, "revision": draft.team.revision.uuidString,
+      "direct": draft.direct ?? "", "wipe": draft.ticket.wipe.uuidString, "leader": draft.team.leader ?? "",
+      "routes": recipients, "maximum": reserve, "access": draft.access?.binding ?? "",
+      "identity": Self.hash(Data((draft.access?.token ?? "").utf8)),
+    ]
+    return (try? sortedData(fields)).map(Self.hash)
+  }
   private static func envelope(_ id: String, _ draft: GroupDraft, _ rows: [Lane], _ until: Int) throws -> Data {
     var transport = draft.team
     for i in transport.members.indices {
@@ -435,8 +455,8 @@ struct GroupDraft: Equatable {
       let lane = Lane(
         member: member, id: key, target: target, query: q, proof: result.obj("preview"),
         tokens: result["tokens"] as? Int ?? 0, binding: binding, pocket: pocket)
-      guard lane.payload["missing"] as? [String] == [], !privateLink(question),
-        lane.quotes.allSatisfy({ !privateLink($0.text) && !privateLink($0.str("author")) }),
+      try checkOutbound(question, lane.quotes)
+      guard lane.payload["missing"] as? [String] == [],
         Set(draft.refs).isSubset(of: Set(lane.quotes.map(\.eventID)))
       else { throw Trouble(code: "hidden") }
       if engine.cli, try sortedData(lane.payload).count > 4096 { throw Trouble(code: "narrow_topic") }

@@ -6,10 +6,13 @@ use parley_adapter_claude::Claude;
 use parley_adapter_kit::{Adapter, Job};
 use parley_wire::*;
 use std::{
-    io::{self, Read},
+    io::{self, BufRead, Read, Write},
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
-    sync::atomic::AtomicBool,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 fn checked(v: &V, key: &str, folder: bool) -> R<PathBuf> {
@@ -22,7 +25,13 @@ fn checked(v: &V, key: &str, folder: bool) -> R<PathBuf> {
 }
 fn main() -> R<()> {
     let mut buf = String::new();
-    io::stdin().take(32769).read_to_string(&mut buf).map_err(|_| "input")?;
+    let stream = std::env::args_os().len() == 2 && std::env::args().nth(1).as_deref() == Some("--stream");
+    if stream {
+        io::stdin().lock().take(32770).read_line(&mut buf).map_err(|_| "input")?;
+        check(buf.pop() == Some('\n'), "input")?;
+    } else {
+        io::stdin().take(32769).read_to_string(&mut buf).map_err(|_| "input")?;
+    }
     check(buf.len() <= 32768, "input")?;
     let v = parse(&buf)?;
     if std::env::args().nth(1).as_deref() == Some("--preview-local") {
@@ -33,7 +42,7 @@ fn main() -> R<()> {
         print!("{package}");
         return Ok(());
     }
-    check(std::env::args_os().len() == 1, "arguments")?;
+    check(stream || std::env::args_os().len() == 1, "arguments")?;
     check(s(&v, "profile") != "agy" || FIXTURE_ONLY, "agy_disabled")?;
     let binary = checked(&v, "binary", false)?;
     if FIXTURE_ONLY {
@@ -60,21 +69,47 @@ fn main() -> R<()> {
     )?;
     let input = proof["payload"].to_string();
     check(fits(&proof["payload"]) && proof["payload"]["missing"] == json!([]) && input.len() <= 4096, "input")?;
-    let adapter: &dyn Adapter = match s(&v, "profile") {
-        "claudeA" | "claudeB" => &Claude,
-        "agy" => &Agy,
-        _ => return Err("disabled"),
-    };
-    let answer = adapter.review(&Job {
+    let cancel = Arc::new(AtomicBool::new(false));
+    if stream {
+        let flag = cancel.clone();
+        std::thread::spawn(move || {
+            // EOF, a cancellation line, or any further input ends this one-shot lane.
+            let _ = io::stdin().read(&mut [0]);
+            flag.store(true, Ordering::Release);
+        });
+    }
+    let job = Job {
         binary: &binary,
         config: &config,
         cwd: &cwd,
         input: &input,
-        cancel: &AtomicBool::new(false),
+        cancel: &cancel,
         timeout: Duration::from_secs(75),
-    })?;
+    };
+    let send = |event: V| -> R<()> {
+        check(!cancel.load(Ordering::Acquire), "cancelled")?;
+        writeln!(io::stdout().lock(), "{event}").map_err(|_| "closed")
+    };
+    let emit = |text: &str| send(json!({"delta":text}));
+    let mut quarantine = Vec::new();
+    let answer = match (s(&v, "profile"), stream) {
+        ("claudeA" | "claudeB", true) => Claude.stream(&job, emit)?,
+        ("claudeA" | "claudeB", false) => Claude.review(&job)?,
+        ("agy", _) => {
+            quarantine = Agy.quarantine(&job)?;
+            quarantine.concat()
+        }
+        _ => return Err("disabled"),
+    };
     checked(&v, "home", true)?;
     checked(&v, "binary", false)?;
-    print!("{answer}");
+    if stream {
+        for part in quarantine.iter().filter(|p| !p.is_empty()) {
+            emit(part)?
+        }
+        send(json!({"answer":answer}))?;
+    } else {
+        print!("{answer}");
+    }
     Ok(())
 }

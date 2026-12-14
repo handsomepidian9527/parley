@@ -251,10 +251,10 @@ extension Desk {
       ticket: ticket, access: account, bindings: bindings, relay: relay, direct: line, omitNotes: omit ?? moved,
       review: codeReview)
   }
-  func submit() {
+  func submit(omit: Bool? = nil) {
     guard !sending, !loading else { return }
     if line != nil {
-      relay(nil)
+      relay(nil, omit: omit)
       return
     }
     if kind == "note", old.isEmpty, !work, !local, !background || wake, input.contains("@") {
@@ -274,7 +274,48 @@ extension Desk {
       save()
       return
     }
-    attempt { batch = try Batch(currentDraft(), in: book, roster: register) }
+    relay(nil, omit: omit)
+  }
+  func remind(_ b: Batch) -> Bool {
+    reminder > 0 && (b.reserve >= reminder || b.lanes.contains { $0.member.engine.cli })
+  }
+  func permitted(_ b: Batch) -> Bool {
+    guard !strict, !remind(b), let key = b.conversation else { return false }
+    return b.reserve == 0 || permissions.contains(key)
+  }
+  func halt() {
+    flight = nil
+    activeRequests.removeAll()
+    fragments = [:]
+    job?.cancel()
+  }
+  // Both entry points converge before consume. A plain submit never turns an earlier one-off into a grant.
+  func startChat(_ ui: HomeState?, review: Batch? = nil, remember: Bool = false) {
+    guard job == nil, !sending, !loading, batch === review else { return }
+    let held = ticket
+    job = Task {
+      defer { job = nil }
+      guard held == ticket, batch === review, !Task.isCancelled else { return }
+      if review == nil {
+        let plain = !strict && codeReview == nil && (line != nil || replyIDs.isEmpty)
+        submit(omit: plain ? true : nil)
+      }
+      guard let b = batch, review != nil || permitted(b) else { return }
+      await dispatch(b, stream: true, remember: remember && review === b && !strict)
+      ui?.tabulate(b, in: self)
+    }
+  }
+  func currentFlight(_ id: String, _ prepared: GroupDraft) -> Bool {
+    guard flight == id, book.room.roomKey == prepared.ticket.room, team == prepared.team,
+      line == prepared.direct, wipeID == prepared.ticket.wipe, !Task.isCancelled
+    else { return false }
+    return true
+  }
+  func publish(_ value: String, lane: Lane, id: String, draft: GroupDraft) {
+    guard currentFlight(id, draft), activeRequests[lane.member.id] == lane.id,
+      draft.direct != nil || (lane.pocket.notes.isEmpty && draft.review == nil)
+    else { return }
+    fragments[lane.member.id] = value
   }
   nonisolated static func simulate(_ request: GroupDraft, _ m: Member, _ index: Int) -> String {
     if request.direct != nil { return "我會先" + m.duty + " 這段只在本席的專線回覆。" }
@@ -292,7 +333,7 @@ extension Desk {
     }
     return (index == 0 ? "我會" : "我負責") + m.duty
   }
-  func dispatch(_ consent: Batch) async {
+  func dispatch(_ consent: Batch, stream: Bool = false, remember: Bool = false) async {
     guard batch === consent, !sending else { return }
     batch = nil
     do {
@@ -302,8 +343,11 @@ extension Desk {
           let held = ticket
           loading = true
           let current = await Task.detached { try? runner.review(patch.root, in: patch.room) }.value
-          guard held == ticket else { return }
           loading = false
+          guard held == ticket, !Task.isCancelled else {
+            consent.cancel()
+            return
+          }
           guard current == patch, codeReview == patch else {
             codeReview = nil
             consent.cancel()
@@ -312,6 +356,10 @@ extension Desk {
           }
         }
       #endif
+      guard !Task.isCancelled else {
+        consent.cancel()
+        return
+      }
       let routes = try consent.consume(
         current: currentDraft(choice: consent.draft.relay?.choice, omit: consent.draft.omitNotes), in: book,
         roster: register)
@@ -352,18 +400,25 @@ extension Desk {
         jump(ask)
       }
       sending = true
+      flight = consent.id
+      activeRequests = Dictionary(uniqueKeysWithValues: routes.map { ($0.member.id, $0.id) })
       progress = routes.map(\.member.name)
       defer {
         sending = false
+        flight = nil
+        activeRequests.removeAll()
+        fragments = [:]
         progress = []
       }
       var failed = [String]()
       let prepared = consent.draft
+      let run = consent.id
       #if os(macOS)
         let runner = profiles
       #endif
       await withTaskGroup(of: (Int, String?, Bool, Int).self) { jobs in
         for (index, lane) in routes.enumerated() {
+          let update: Delta = { [weak self] text in self?.publish(text, lane: lane, id: run, draft: prepared) }
           jobs.addTask {
             let start = Date()
             do {
@@ -371,14 +426,28 @@ extension Desk {
               guard Int(start.timeIntervalSince1970) < (lane.proof["expires"] as? Int ?? 0) else {
                 throw Trouble(code: "expired")
               }
+              try Task.checkCancellation()
               if lane.member.engine == .mock {
-                try await Task.sleep(for: .milliseconds(420 + index * 375))
-                outcome = (Self.simulate(prepared, lane.member, index), true)
+                let text = Self.simulate(prepared, lane.member, index)
+                if stream {
+                  try await Task.sleep(for: .milliseconds(220 + index * 75))
+                  var prefix = ""
+                  for ch in text {
+                    try await Task.sleep(for: .milliseconds(42))
+                    prefix.append(ch)
+                    await update(prefix)
+                  }
+                } else {
+                  try await Task.sleep(for: .milliseconds(420 + index * 375))
+                }
+                outcome = (text, true)
               } else if lane.member.engine.gateway, let account = prepared.access {
-                outcome = try await account.send(lane.proof, to: lane.member.engine.rawValue, key: lane.id)
+                outcome = try await account.send(
+                  lane.proof, to: lane.member.engine.rawValue, key: lane.id, stream: stream ? update : nil)
               } else {
                 #if os(macOS)
-                  outcome = (try runner.call(lane), runner.fixture)
+                  let answer = stream ? try await runner.stream(lane, update) : try runner.call(lane)
+                  outcome = (answer, runner.fixture)
                 #else
                   throw Trouble(code: "profile")
                 #endif
@@ -390,7 +459,19 @@ extension Desk {
         for await (index, text, simulated, ms) in jobs {
           let lane = routes[index]
           progress.removeAll { $0 == lane.member.name }
-          guard let text, book.room.roomKey == prepared.ticket.room else {
+          activeRequests[lane.member.id] = nil
+          fragments[lane.member.id] = nil
+          guard currentFlight(run, prepared) else {
+            jobs.cancelAll()
+            continue
+          }
+          #if os(iOS) || PARLEY_MAC
+            if lane.member.engine.gateway && prepared.access != Access.load() {
+              failed.append(lane.member.name)
+              continue
+            }
+          #endif
+          guard let text else {
             failed.append(lane.member.name)
             continue
           }
@@ -434,7 +515,14 @@ extension Desk {
           } catch { failed.append(lane.member.name) }
         }
       }
-      if !failed.isEmpty { message = failed.joined(separator: "、") + " 未收到或未保存。外送結果可能不明，請先核對帳務，不要直接重送。" }
+      if !currentFlight(run, prepared) {
+        message =
+          routes.allSatisfy({ $0.member.engine == .mock }) ? "已停止。未完成的模擬不會保存。" : "已停止接收。未完成的回覆不保存；外部請求可能已計費，請勿直接重送。"
+      } else if !failed.isEmpty {
+        message = failed.joined(separator: "、") + " 未收到或未保存。外送結果可能不明，請先核對帳務，不要直接重送。"
+      } else if remember, let key = consent.conversation, !strict, !remind(consent) {
+        permissions.insert(key)
+      }
     } catch { message = error.localizedDescription }
   }
 }
@@ -559,7 +647,7 @@ extension Desk {
       else { throw Trouble(code: "hidden") }
       return review
     }
-    func call(_ lane: Lane) throws -> String {
+    private func payload(_ lane: Lane) throws -> (Object, URL) {
       guard try binding(lane.member.engine) == lane.target,
         var data = try JSONSerialization.jsonObject(with: Data(lane.target.utf8)) as? Object
       else { throw Trouble(code: "profile") }
@@ -569,15 +657,67 @@ extension Desk {
       guard !Task.isCancelled else { throw Trouble(code: "expired") }
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       try FileManager.default.createDirectory(at: current, withIntermediateDirectories: false)
+      return (data, current)
+    }
+    func call(_ lane: Lane) throws -> String {
+      let (data, current) = try payload(lane)
       let result = try run(data, at: current)
       guard try binding(lane.member.engine) == lane.target, let body = String(data: result, encoding: .utf8),
         !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       else { throw Trouble(code: "reconcile") }
       return body
     }
-    private func run(_ data: Object, at current: URL, preview: Bool = false) throws -> Data {
+    func stream(_ lane: Lane, _ emit: Delta) async throws -> String {
+      let (data, current) = try payload(lane)
+      let (process, writer, reader, exit) = try launch(data, at: current, args: ["--stream"])
+      // One dedicated reader per pipe, never wait for another process on Swift's cooperative executor.
+      let pipe = AsyncThrowingStream<UInt8, Error>(bufferingPolicy: .bufferingOldest(262144)) { output in
+        DispatchQueue.global(qos: .utility).async {
+          var buf = [UInt8](repeating: 0, count: 8192)
+          var remaining = 3_000_000
+          pump: while true {
+            let n = Darwin.read(reader.fileDescriptor, &buf, 8192)
+            if n < 0 && errno == EINTR { continue }
+            if n == 0 { break }
+            if n < 0 || n > remaining {
+              try? writer.close()
+              remaining = -1
+              break
+            }
+            remaining -= n
+            for byte in buf.prefix(n) {
+              guard case .enqueued = output.yield(byte) else {
+                remaining = -1
+                break pump
+              }
+            }
+          }
+          try? writer.close()
+          try? reader.close()
+          if remaining >= 0 && exit.wait(timeout: .now() + 3) == .success && process.terminationStatus == 0 {
+            output.finish()
+          } else {
+            output.finish(throwing: Trouble(code: "reconcile"))
+          }
+        }
+      }
+      defer { try? writer.close() }
+      let end = try await withTaskCancellationHandler {
+        try await Frames.read(pipe, sse: false, emit)
+      } onCancel: {
+        try? writer.close()
+      }
+      try Task.checkCancellation()
+      guard try binding(lane.member.engine) == lane.target else { throw Trouble(code: "reconcile") }
+      return end.str("answer")
+    }
+    private func launch(_ data: Object, at current: URL, args: [String]) throws -> (
+      Process, FileHandle, FileHandle, DispatchSemaphore
+    ) {
       let process = Process()
-      if preview { process.arguments = ["--preview-local"] }
+      let exit = DispatchSemaphore(value: 0)
+      process.terminationHandler = { _ in exit.signal() }
+      process.arguments = args
       let input = Pipe()
       let output = Pipe()
       process.executableURL = helper
@@ -586,12 +726,22 @@ extension Desk {
       process.standardInput = input
       process.standardOutput = output
       process.standardError = FileHandle.nullDevice
+      let bytes = try sortedData(data) + (args == ["--stream"] ? Data([10]) : Data())
+      try Task.checkCancellation()
       try process.run()
-      try input.fileHandleForWriting.write(contentsOf: sortedData(data))
-      try input.fileHandleForWriting.close()
-      let result = output.fileHandleForReading.readDataToEndOfFile()
-      process.waitUntilExit()
-      guard process.terminationStatus == 0, !result.isEmpty, result.count <= (preview ? 4096 : 65536) else {
+      do { try input.fileHandleForWriting.write(contentsOf: bytes) } catch {
+        try? input.fileHandleForWriting.close()
+        throw error
+      }
+      return (process, input.fileHandleForWriting, output.fileHandleForReading, exit)
+    }
+    private func run(_ data: Object, at current: URL, preview: Bool = false) throws -> Data {
+      let (process, writer, reader, exit) = try launch(data, at: current, args: preview ? ["--preview-local"] : [])
+      try writer.close()
+      let result = reader.readDataToEndOfFile()
+      guard exit.wait(timeout: .now() + 3) == .success, process.terminationStatus == 0, !result.isEmpty,
+        result.count <= (preview ? 4096 : 65536)
+      else {
         throw Trouble(code: preview ? "hidden" : "reconcile")
       }
       return result

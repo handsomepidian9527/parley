@@ -19,14 +19,7 @@ async fn post_to(g: &Shared, a: &V, key: &str, token: &str, approve: bool) -> (u
     try_mode(g, a, key, token, approve, &g.mode).await
 }
 async fn try_mode(g: &Shared, a: &V, key: &str, token: &str, approve: bool, mode: &str) -> (u16, String) {
-    let r = Request::post(format!("/v2/chat/{}", s(&a["payload"], "destination")))
-        .header("authorization", format!("Bearer {token}"))
-        .header("idempotency-key", key)
-        .header("x-parley-mode", mode)
-        .header("x-parley-approved", if approve { s(a, "digest") } else { "" })
-        .extension("127.0.0.1:3011".parse::<SocketAddr>().unwrap())
-        .body(Body::from(a.to_string()))
-        .unwrap();
+    let r = approved_request(a, key, token, approve, mode);
     let response = route(g.clone()).oneshot(r).await.unwrap();
     let (parts, body) = response.into_parts();
     (parts.status.as_u16(), String::from_utf8(to_bytes(body, 8192).await.unwrap().to_vec()).unwrap())
@@ -179,4 +172,53 @@ fn vendor_formats_without_network() {
         assert_eq!(upstream(route, &p, |_| Some("fixture".into()), send).as_deref(), Some("pass"));
         assert!(upstream(route, &p, |_| Some("fixture".into()), |_, _, _, _| Some(json!({"error":"no"}))).is_none());
     }
+}
+
+fn approved_request(a: &V, key: &str, token: &str, approve: bool, mode: &str) -> Request<Body> {
+    Request::post(format!("/v2/chat/{}", s(&a["payload"], "destination")))
+        .header("authorization", format!("Bearer {token}"))
+        .header("idempotency-key", key)
+        .header("x-parley-mode", mode)
+        .header("x-parley-approved", if approve { s(a, "digest") } else { "" })
+        .extension("127.0.0.1:3011".parse::<SocketAddr>().unwrap())
+        .body(Body::from(a.to_string()))
+        .unwrap()
+}
+
+#[test]
+fn streamed_approval_and_replay() {
+    tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap().block_on(async {
+        for provider in ["openai", "anthropic"] {
+            let g = gate("mock");
+            let payload = json!({"destination":provider,"question":"test","quotes":[],"budget":"gateway","missing":[]});
+            let a = approval(&payload, now() + 20);
+            let request = |key: &str, approve: bool| {
+                let mut r = approved_request(&a, key, &g.token, approve, "mock");
+                r.headers_mut().insert("accept", "text/event-stream".parse().unwrap());
+                route(g.clone()).oneshot(r)
+            };
+            assert_eq!(request("one", false).await.unwrap().status(), 400);
+            assert_eq!(g.book.lock().unwrap().spent, 0);
+            let resp = request("one", true).await.unwrap();
+            assert_eq!(resp.headers()["content-type"], "text/event-stream");
+            let b = to_bytes(resp.into_body(), 4096).await.unwrap();
+            let rows = std::str::from_utf8(&b)
+                .unwrap()
+                .split_terminator("\n\n")
+                .map(|s| parse(s.strip_prefix("data: ").unwrap()).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[2]["answer"], s(&rows[0], "delta").to_owned() + s(&rows[1], "delta"));
+            assert_eq!(rows[2]["route"], provider);
+            assert_eq!(rows[2]["mock"], true);
+            assert_eq!(rows[2]["reservedMicros"], 1);
+            assert_eq!(parse(&post_to(&g, &a, "one", &g.token, true).await.1).unwrap(), rows[2]);
+            assert_eq!(to_bytes(request("one", true).await.unwrap().into_body(), 4096).await.unwrap(), b);
+            assert_eq!(g.book.lock().unwrap().calls, 1);
+            drop(request("cancel", true).await.unwrap());
+            tokio::task::yield_now().await;
+            assert_eq!(post_to(&g, &a, "cancel", &g.token, true).await.0, 409);
+            assert_eq!(g.book.lock().unwrap().spent, 2);
+        }
+    });
 }

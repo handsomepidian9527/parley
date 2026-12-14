@@ -367,14 +367,7 @@ struct Studio: View {
             ).rowHit().padding(.horizontal)
           }
           ChatTimeline(d: d, ui: ui, wide: wide)
-          if !d.progress.isEmpty {
-            HStack {
-              ForEach(d.team.members.filter { d.progress.contains($0.name) }.prefix(3)) { member in
-                Face(member: member, size: 26, waiting: foreground)
-              }
-              Text("等待回覆 · " + d.progress.joined(separator: "、")).font(TypeScale.caption).foregroundStyle(t.quiet)
-            }
-          }
+          LiveStrip(d: d, live: foreground)
           MessageBar(d: d, ui: ui).disabled(d.sending || d.loading)
         }.frame(maxWidth: 740, maxHeight: .infinity).frame(maxWidth: .infinity).background(t.paperTone)
           #if os(iOS) || PARLEY_MAC
@@ -403,6 +396,48 @@ struct Studio: View {
             }
           #endif
       }
+    }
+  }
+}
+struct LiveStrip: View {
+  @ObservedObject var d: Desk
+  let live: Bool
+  @Environment(\.tones) var t
+  var body: some View {
+    if !d.progress.isEmpty {
+      let pending = d.team.members.filter { d.progress.contains($0.name) }
+      VStack(spacing: 0) {
+        HStack {
+          Text("回覆中 · \(pending.count) 席").font(TypeScale.small.bold()).accessibilityAddTraits(.isHeader)
+          Spacer()
+          Button {
+            d.halt()
+          } label: {
+            Label("停止", systemImage: "stop.fill").font(TypeScale.small.weight(.medium)).frame(minHeight: 44)
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain)
+        }
+        Viewport {
+          VStack(alignment: .leading, spacing: 12) {
+            ForEach(pending) { member in
+              HStack(alignment: .top, spacing: 10) {
+                Face(member: member, size: 32, waiting: live && pending.prefix(3).contains(member))
+                VStack(alignment: .leading, spacing: 3) {
+                  Text(verbatim: member.name + " · " + member.engine.label).font(TypeScale.caption).foregroundStyle(
+                    t.quiet)
+                  if let partial = d.fragments[member.id] {
+                    let excerpt = partial.suffix(128)
+                    Text(verbatim: (excerpt.startIndex == partial.startIndex ? "" : "…") + excerpt).font(TypeScale.body)
+                      .lineSpacing(4)
+                  } else {
+                    Text("整理中…").font(TypeScale.small).foregroundStyle(t.quiet)
+                  }
+                }
+              }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
+        }.frame(maxHeight: pending.count == 1 ? 92 : pending.count == 2 ? 152 : 196)
+      }.padding(.horizontal, 14).padding(.bottom, 10).paper(t.card).padding(.horizontal, 12)
     }
   }
 }
@@ -566,13 +601,13 @@ struct ChatTimeline: View {
               VStack(spacing: 12) {
                 HStack(spacing: -5) { ForEach(d.team.members.prefix(2)) { Face(member: $0, size: 58) } }
                 Text("兩個角度，看同一題").font(TypeScale.key)
-                Text("先填入可修改的範例問題。\n確認後才在本機模擬，不連網、不計費。").font(TypeScale.small).foregroundStyle(t.quiet)
+                Text("先填入可修改的範例問題。\n按 ↑ 試聊，全程在這台裝置。").font(TypeScale.small).foregroundStyle(t.quiet)
                 MainAction("用兩席模擬試一次") { ui.tryPair(d) }.frame(maxWidth: 320)
               }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
             } else {
               Blank(
-                symbol: "person.3", title: d.waking ? "先核對，再確認" : "這輪想請誰看？",
-                detail: d.waking ? "你可以修改下方問題。\n按 ↑ 先核對對象與內容。" : "輸入 @ 或從下方選單點名，按 ↑ 先核對。\n模擬席位只在本機報到，不呼叫模型。")
+                symbol: "person.3", title: d.waking ? "從這一題開始" : "這輪想請誰看？",
+                detail: d.waking ? "修改問題後，按 ↑ 開始。" : "輸入 @ 或用下方選單點名。\n未點名時，若有主持人會由他回覆。")
             }
             VStack(spacing: 4) {
               if d.input.isEmpty || !d.waking {
@@ -907,10 +942,10 @@ struct MessageBar: View {
   }
   static func channel(_ seats: [Member]?) -> String {
     guard let seats, !seats.isEmpty else { return "對象與通道請在核對時確認" }
-    if seats.allSatisfy({ $0.engine == .mock }) { return "本機模擬，不外送、不計費" }
+    if seats.allSatisfy({ $0.engine == .mock }) { return "本機模擬" }
     if seats.contains(where: { [.agy, .codex].contains($0.engine) }) { return "含停用工具，請先改選席位" }
     let routes = Set(seats.map { $0.engine.gateway ? "API 閘道" : $0.engine.cli ? "CLI" : "模擬" })
-    return routes.sorted().joined(separator: "＋") + " · 核准後可能外送、計費"
+    return routes.sorted().joined(separator: "＋") + " · 外部通道"
   }
   var mode: String {
     if d.waking {
@@ -1091,11 +1126,11 @@ struct MessageBar: View {
           Spacer(minLength: 0)
           Button {
             typing = false
-            d.submit()
+            d.startChat(ui)
           } label: {
             Image(systemName: "arrow.up").font(.title3.bold()).foregroundStyle(blocked ? t.quiet : t.onAction)
               .frame(width: 38, height: 38).background(blocked ? t.wash : t.action, in: Circle()).iconHit(
-                d.waking ? "先核對" : "收錄")
+                d.waking ? (d.strict ? "先核對" : "送出") : "收錄")
           }.disabled(blocked)
         }.buttonStyle(.plain)
       }.font(TypeScale.small).padding(.horizontal, 13).padding(.top, 12).padding(.bottom, 6).paper(t.card, 19)
@@ -1262,8 +1297,10 @@ struct DirectLine: View {
       #endif
       Spacer(minLength: 1)
       Button(
-        action: { if d.compartment?.key == pocket.key { d.submit() } },
-        label: { Text(d.sending ? "等待回覆" : "核對").miniPrimary(t) })
+        action: { if d.compartment?.key == pocket.key { d.startChat(ui) } },
+        label: {
+          Image(systemName: "arrow.up").frame(minWidth: 16).miniPrimary(t).accessibilityLabel(d.strict ? "先核對" : "送出")
+        })
     }.padding(11).paper(t.card).padding(.horizontal, 14).padding(.vertical, 10).frost(t.canvas).disabled(d.sending)
   }
   var body: some View {
@@ -1274,12 +1311,13 @@ struct DirectLine: View {
             header
             VStack(alignment: .leading, spacing: 16) {
               shared
-              Text("只有本席可見本次核准的材料。專線歷史不整段重播。").font(TypeScale.caption).foregroundStyle(t.quiet)
+              Text("專線只交給這一席，不重播整段歷史。").font(TypeScale.caption).foregroundStyle(t.quiet)
               ForEach(pocket.posts) { item in post(item).id(item.id) }
             }.padding(.horizontal, 16)
           }.padding(.bottom, 12)
         }.onChange(of: pocket.posts.last?.id) { _, key in if let key { anchor.scrollTo(key, anchor: .bottom) } }
       }
+      LiveStrip(d: d, live: !ui.pocketOpen && d.batch == nil && !ui.settings)
       Text(MessageBar.channel(d.member == seat && d.compartment?.key == pocket.key ? [seat] : nil))
         .font(TypeScale.caption).foregroundStyle(t.quiet)
       compose
@@ -1408,7 +1446,7 @@ struct PocketPanel: View {
               }
             }
             if pocket.engineChanged == true { Text("引擎已更換。口袋預設不帶入，可在核對卡重新勾選。").font(TypeScale.caption) }
-            Text("回覆由本機摘成短句，不會變成拍板。每輪可核對長期筆記和最近兩條草稿；超量及私人網址只在此回看。").font(TypeScale.small).lineSpacing(4)
+            Text("回覆由本機摘成短句，不會變成拍板。嚴格模式可核對長期筆記和最近兩條草稿；超量及私人網址只在此回看。").font(TypeScale.small).lineSpacing(4)
               .foregroundStyle(t.quiet)
             HStack {
               #if os(iOS) || PARLEY_MAC

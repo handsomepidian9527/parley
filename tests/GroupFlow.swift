@@ -237,6 +237,36 @@ extension Desk {
     }
     let data = try [sortedData(d.book.state!), JSONEncoder().encode(d.register.reports), Data(d.testExport().utf8)]
     precondition(data.allSatisfy { $0.range(of: Data("PRIVATE_FIXTURE".utf8)) == nil })
+    ui.visit(d, .first)
+    d.profiles.folder = root.appending(path: "stream-jobs")
+    d.address(nil)
+    d.input = "請回覆一行"
+    d.startChat(ui)
+    await d.job?.value
+    guard let cli = d.batch else { throw Trouble(code: "expect_cli_review") }
+    precondition(cli.conversation == nil && cli.lanes.allSatisfy { $0.pocket.notes.isEmpty })
+    d.startChat(ui, review: cli, remember: true)
+    await d.job?.value
+    precondition(d.register.reports.values.filter { $0.batch == cli.id }.count == 3 && d.permissions.isEmpty)
+    for text in ["TEST_BAD_STREAM", "TEST_SLOW_STREAM"] {
+      d.address(d.team.members[0])
+      d.input = text
+      d.startChat(ui)
+      await d.job?.value
+      guard let check = d.batch else { throw Trouble(code: "missing") }
+      d.startChat(ui, review: check)
+      let started = Date()
+      if text == "TEST_SLOW_STREAM" {
+        try await Task.sleep(for: .milliseconds(420))
+        precondition(d.sending && d.fragments.count == 1)
+        d.halt()
+      }
+      await d.job?.value
+      if text == "TEST_SLOW_STREAM" { precondition(Date().timeIntervalSince(started) < 2.4) }
+      precondition(!d.sending && d.fragments.isEmpty && !d.register.reports.values.contains { $0.batch == check.id })
+      d.message = nil
+    }
+    print("S1 CLI: independently confirmed fake A/B/G, incomplete rejection and interactive stop.")
     print("R1 Echo: actual Rust adapters, isolated stdin and local answers for fake A/B/G passed.")
     team.leader = team.members.last?.id
     try d.replaceTeam(team)
@@ -655,7 +685,117 @@ extension Desk {
     precondition(Desk(folder: root).register.pockets == nil && restored.lineDrafts.isEmpty)
     print("R1: direct scope, private lanes, budget, note lifecycle, stale consent, export and wipe passed.")
   }
+  @MainActor static func smooth() async throws {
+    let (root, d, ui) = fixture("smooth")
+    ui.tryPair(d)
+    d.startChat(ui)
+    d.halt()
+    await d.job?.value
+    precondition(d.rows.isEmpty && d.batch == nil && d.register.reports.isEmpty && !d.input.isEmpty)
+    d.startChat(ui)
+    d.startChat(ui)
+    try await Task.sleep(for: .milliseconds(440))
+    precondition(d.batch == nil && d.fragments.count == 2 && d.register.reports.isEmpty && d.rows.count == 1)
+    let previous = d.flight!
+    d.halt()
+    await d.job?.value
+    precondition(d.fragments.isEmpty && d.rows.count == 1 && Desk(folder: root).register.reports.isEmpty)
+    d.message = nil
+    d.address(nil)
+    d.input = "第二題"
+    let held = try Batch(d.currentDraft(), in: d.book, roster: d.register)
+    d.startChat(ui)
+    try await Task.sleep(for: .milliseconds(90))
+    d.publish("LATE", lane: held.lanes[0], id: previous, draft: held.draft)
+    d.publish("WRONG REQUEST", lane: held.lanes[0], id: d.flight!, draft: held.draft)
+    precondition(d.fragments.isEmpty && d.sending)
+    await d.job?.value
+    precondition(d.register.reports.count == 3 && d.rows.count == 5 && d.fragments.isEmpty && !d.sending)
+    ui.enter(d, .first, d.team.members[0].id)
+    d.privateInput = "私下請教"
+    d.startChat(ui)
+    await d.job?.value
+    precondition(d.compartment?.posts.count == 2 && d.register.reports.count == 3)
+    d.strict = true
+    d.privateInput = "核對"
+    d.startChat(ui)
+    await d.job?.value
+    guard let confirm = d.batch else { throw Trouble(code: "strict") }
+    precondition(!confirm.lanes[0].pocket.notes.isEmpty && !d.permitted(confirm))
+    d.privateInput = "更動"
+    d.startChat(ui, review: confirm)
+    await d.job?.value
+    precondition(d.batch == nil && d.compartment?.posts.count == 2)
+    d.strict = false
+    for text in ["example.org/private", "read .env", "-----BEGIN RSA PRIVATE KEY-----", "API_KEY = FAKE"] {
+      d.privateInput = text
+      d.startChat(ui)
+      await d.job?.value
+      precondition(d.batch == nil && d.message != nil && d.compartment?.posts.count == 2)
+      d.message = nil
+    }
+    var t = d.team
+    t.members[0].engine = .openai
+    let key = t.members[0].id
+    let a = Access(
+      base: "https://test.invalid", token: String(repeating: "x", count: 48), until: .now.addingTimeInterval(600))
+    func card(
+      _ team: Team, _ account: Access, _ text: String = "A", _ direct: String? = nil, _ book: Notebook = Notebook()
+    ) throws -> Batch {
+      try Batch(
+        GroupDraft(
+          team: team, to: [key], text: text, refs: [], ticket: d.ticket, access: account, bindings: [:], direct: direct,
+          omitNotes: true), in: book)
+    }
+    let first = try card(t, a)
+    precondition(!d.permitted(first))
+    d.permissions.insert(first.conversation!)
+    let (next, line) = try (card(t, a, "B"), card(t, a, "B", key))
+    precondition(d.permitted(next) && !d.permitted(line) && next.id != first.id)
+    d.reminder = 500000
+    precondition(!d.permitted(next) && d.remind(next))
+    d.reminder = 0
+    var other = a
+    other.generation = UUID()
+    let changed = try card(t, other)
+    var n = Notebook()
+    _ = try n.add("新條件", kind: "decision")
+    let more = try card(t, a, "A", nil, n)
+    t.members[0].engine = .anthropic
+    let moved = try card(t, a)
+    precondition(!d.permitted(changed) && !d.permitted(more) && !d.permitted(moved))
+    d.strict = true
+    precondition(d.permissions.isEmpty)
+    print("S1: smooth, strict, duplicate, stop, stale fragments, privacy, context/identity and budget.")
+  }
+  @MainActor static func frames() async throws {
+    let chunk = "data: {\"delta\":\"測🥝\"}\r\n\r\n"
+    let end = "data: {\"answer\":\"測🥝\",\"route\":\"openai\",\"mock\":true,\"reservedMicros\":500000}\n\n"
+    func decode(_ raw: String) async throws -> String {
+      let bytes = AsyncStream<UInt8> { out in
+        for b in raw.utf8 { out.yield(b) }
+        out.finish()
+      }
+      let event = try await Frames.read(bytes, sse: true) { text in precondition(text == "測🥝") }
+      return try Access(base: "", token: "", until: .now).decode(event, status: 200, destination: "openai").0
+    }
+    let answer = try await decode(chunk + end)
+    precondition(answer == "［模擬］測🥝")
+    for bad in [
+      chunk, end, chunk + end + end, chunk + end + chunk, chunk + end.dropLast(),
+      chunk + end.replacingOccurrences(of: "測", with: "錯"),
+      chunk + end.replacingOccurrences(of: "openai", with: "anthropic"),
+      chunk + end.replacingOccurrences(of: "true", with: "false"),
+      chunk + end.replacingOccurrences(of: "500000", with: "500001"), chunk + "data: {\"error\":\"reconcile\"}\n\n",
+    ] {
+      let result = try? await decode(bad)
+      precondition(result == nil)
+    }
+    print("S1 SSE: UTF-8 split, 10 invalid/mismatched terminal sequences rejected.")
+  }
   @MainActor static func main() async throws {
+    try await frames()
+    try await smooth()
     var n = Notebook()
     let old = try n.add("週五", kind: "decision")
     let (dissent, changed) = try (n.add("太趕", kind: "dissent", refs: [old]), n.add("週一", kind: "decision", old: [old]))

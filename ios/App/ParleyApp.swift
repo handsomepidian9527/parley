@@ -328,7 +328,7 @@ extension View {
             }
             .searchable(text: $ui.search, prompt: "找議室、專案或決定")
             .navigationDestination(for: Room.self) { _ in
-              Studio(d: d, ui: ui, wide: false).toolbar(.hidden, for: .tabBar)
+              Studio(d: d, ui: ui, wide: false).onDisappear { d.halt() }.toolbar(.hidden, for: .tabBar)
             }
           }.tabItem { Label("議室", systemImage: "bubble.left.and.bubble.right") }.tag(0)
           NavigationStack {
@@ -351,7 +351,7 @@ extension View {
         } else if ui.tab == 2 {
           Inbox(d: d, ui: ui).navigationTitle("收件匣")
         } else {
-          Studio(d: d, ui: ui, wide: true)
+          Studio(d: d, ui: ui, wide: true).onDisappear { d.halt() }
         }
       }.navigationSplitViewStyle(.balanced)
     }
@@ -382,7 +382,14 @@ extension View {
         .sheet(isPresented: present($d.batch)) {
           if let batch = d.batch { BatchPane(d: d, batch: batch, ui: ui).id(batch.id).typePage(t).fittedSheet() }
         }
-        .onChange(of: phase) { _, next in if next == .active { d.refresh() } }
+        .onChange(of: phase) { _, next in
+          if next == .active {
+            d.refresh()
+          } else if next == .background {
+            d.halt()
+            d.permissions.removeAll()
+          }
+        }
         .onChange(of: d.wipeID) { _, _ in ui.clear() }
         .sheet(isPresented: $ui.settings) { Settings(d: d).typePage(t).fittedSheet() }
         .sheet(item: $d.demo) { example in DemoPanel(example: example).typePage(t).fittedSheet() }

@@ -229,6 +229,8 @@ struct BatchPane: View {
   @ObservedObject var d: Desk
   let batch: Batch
   var ui: HomeState? = nil
+  final class Choice: ObservableObject { @Published var remember = false }
+  @StateObject private var choice = Choice()
   @Environment(\.tones) var t
   var body: some View {
     let count = batch.lanes.count
@@ -258,6 +260,9 @@ struct BatchPane: View {
               )
               .font(TypeScale.caption).foregroundStyle(t.quiet)
             }.padding(12).rowHit().paper(t.card)
+            if d.remind(batch) {
+              Label("達到單輪提醒金額，或無法預估費用。", systemImage: "bell").font(TypeScale.small.bold())
+            }
             let relay = batch.draft.relay
             let includes = relay?.choice == .previous
             if batch.draft.review == nil, relay == nil || includes, !d.previous.isEmpty {
@@ -376,11 +381,19 @@ struct BatchPane: View {
           "核准期限 · " + Date(timeIntervalSince1970: Double(batch.expires)).formatted(.dateTime.hour().minute().second())
         )
         .font(TypeScale.caption).foregroundStyle(t.quiet)
+        if !d.strict, batch.reserve > 0, batch.conversation != nil, !d.remind(batch) {
+          Button {
+            choice.remember.toggle()
+          } label: {
+            Label(
+              "本次開啟期間，允許 ↑ 直送同席位及相同共享原句，不帶口袋。",
+              systemImage: choice.remember ? "checkmark.square.fill" : "square"
+            )
+            .font(TypeScale.small).rowHit()
+          }.buttonStyle(.plain).accessibilityValue(choice.remember ? "已允許" : "未允許")
+        }
         MainAction("確認派送給 \(count) 席", disabled: d.sending) {
-          Task {
-            await d.dispatch(batch)
-            ui?.tabulate(batch, in: d)
-          }
+          d.startChat(ui, review: batch, remember: choice.remember)
         }
       }.padding(14).frost(t.canvas)
     }

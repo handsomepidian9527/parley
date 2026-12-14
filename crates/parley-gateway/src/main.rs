@@ -1,5 +1,6 @@
 use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::IntoResponse;
+mod stream;
+use axum::response::{IntoResponse, Response};
 use axum::{body::Bytes, extract::State, routing::post, Extension, Router};
 use hyper_util::{rt::TokioIo, service::TowerToHyperService};
 use parley_wire::*;
@@ -71,6 +72,9 @@ fn upstream(
         return None;
     };
     let v = exchange(route, url, &header, &data)?;
+    extract(route, &v)
+}
+fn extract(route: &str, v: &V) -> Option<String> {
     let (blocks, kind) = if route == "openai" {
         (v["status"] == "completed").then_some(())?;
         let row = list(&v["output"]).ok()?.iter().find(|b| b["type"] == "message" && b["role"] == "assistant")?;
@@ -83,12 +87,19 @@ fn upstream(
     let answer = parts.map(|b| b["text"].as_str()).collect::<Option<Vec<_>>>()?.join("\n");
     (!answer.trim().is_empty() && answer.len() <= 65536).then_some(answer)
 }
-fn curl(route: &str, url: &str, header: &str, data: &V) -> Option<V> {
+fn curl(route: &str, url: &str, header: &str, data: &V, feed: Option<&stream::Feed>) -> Option<V> {
     header.bytes().all(|b| b.is_ascii_graphic() || b == b' ').then_some(())?;
+    let mut data = data.clone();
+    if let Some(out) = feed {
+        if out.closed() {
+            return None;
+        }
+        data["stream"] = json!(true);
+    }
     let mut child = Command::new("/usr/bin/curl")
         .env_clear()
         .args(["-q", "--fail", "--silent", "--proto", "=https", "--max-time", "18", "--max-filesize", "262144"])
-        .args(["-H", "Content-Type: application/json", "--config", "-", url])
+        .args(["--no-buffer", "-H", "Content-Type: application/json", "--config", "-", url])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -96,10 +107,22 @@ fn curl(route: &str, url: &str, header: &str, data: &V) -> Option<V> {
         .ok()?;
     let vendor = if route == "anthropic" { "header = \"anthropic-version: 2023-06-01\"\n" } else { "" };
     let config = format!("{vendor}header = {}\ndata-binary = {}\n", json!(header), json!(data.to_string()));
-    child.stdin.take()?.write_all(config.as_bytes()).ok()?;
+    if child.stdin.take()?.write_all(config.as_bytes()).is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    if let Some(out) = feed {
+        return out.read(route, child);
+    }
     let out = child.wait_with_output().ok()?;
     out.status.success().then_some(())?;
     parse(std::str::from_utf8(&out.stdout).ok()?).ok()
+}
+struct Ticket {
+    key: String,
+    payload: V,
+    cached: Option<String>,
 }
 impl Gate {
     fn admit(&self, ip: &str, key: &str, digest: &str, t: u64) -> R<Option<String>> {
@@ -121,7 +144,7 @@ impl Gate {
         book.requests.insert(key.into(), (digest.into(), None));
         Ok(None)
     }
-    async fn run(&self, ip: &str, provider: &str, h: &HeaderMap, body: &[u8]) -> R<String> {
+    fn prepare(&self, ip: &str, provider: &str, h: &HeaderMap, body: &[u8]) -> R<Ticket> {
         let header = |name: &str| {
             let mut values = h.get_all(name).iter();
             let first = values.next().and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -147,7 +170,15 @@ impl Gate {
             "not_approved",
         )?;
         check(!s(p, "question").trim().is_empty() && list(&p["quotes"]).is_ok() && fits(p), "invalid_payload")?;
-        if let Some(cached) = self.admit(ip, key, s(&a, "digest"), t)? {
+        let cached = self.admit(ip, key, s(&a, "digest"), t)?;
+        Ok(Ticket { key: key.into(), payload: p.clone(), cached })
+    }
+    async fn run(&self, provider: &str, ticket: Ticket, feed: Option<&stream::Feed>) -> R<String> {
+        let Ticket { key, payload, cached } = ticket;
+        if let Some(cached) = cached {
+            if let Some(out) = feed {
+                out.preview(s(&parse(&cached)?, "answer")).await?;
+            }
             return Ok(cached);
         }
         let route = provider.to_owned();
@@ -158,10 +189,21 @@ impl Gate {
         let ans = match self.mode.as_str() {
             #[cfg(test)]
             "slow" => tokio::time::timeout(Duration::from_millis(1), std::future::pending::<String>()).await.ok(),
-            "mock" => Some(mock(p)),
+            "mock" => {
+                let result = mock(&payload);
+                if let Some(out) = feed {
+                    out.preview(&result).await?
+                }
+                Some(result)
+            }
             "live" => tokio::time::timeout(
                 Duration::from_secs(20),
-                tokio::task::spawn_blocking(move || upstream(&route, &a["payload"], |k| env::var(k).ok(), curl)),
+                tokio::task::spawn_blocking({
+                    let out = feed.cloned();
+                    move || {
+                        upstream(&route, &payload, |k| env::var(k).ok(), |r, u, h, v| curl(r, u, h, v, out.as_ref()))
+                    }
+                }),
             )
             .await
             .ok()
@@ -170,29 +212,45 @@ impl Gate {
             _ => None,
         }
         .ok_or("reconcile")?;
+        check(!feed.is_some_and(stream::Feed::closed), "reconcile")?;
         let reply =
             json!({"answer":ans,"route":provider,"reservedMicros":self.reserve,"mock":self.mode=="mock"}).to_string();
-        self.book.lock().unwrap().requests.get_mut(key).unwrap().1 = Some(reply.clone());
+        self.book.lock().unwrap().requests.get_mut(&key).unwrap().1 = Some(reply.clone());
         Ok(reply)
     }
 }
-async fn chat(
-    State(g): State<Shared>,
-    peer: Extension<SocketAddr>,
-    uri: Uri,
-    h: HeaderMap,
-    b: Bytes,
-) -> impl IntoResponse {
-    let start = Instant::now();
-    let provider = uri.path().rsplit('/').next().unwrap();
-    let reply = g.run(&peer.ip().to_string(), provider, &h, &b).await;
+struct Audit {
+    request_id: String,
+    start: Instant,
+    size: usize,
+}
+fn record(g: &Gate, provider: &str, audit: Audit, reply: &R<String>) -> &'static str {
+    let Audit { request_id, start, size } = audit;
+    #[cfg(not(test))]
+    let _ = g;
     let status = reply.as_ref().err().copied().unwrap_or("ok");
-    let log = json!({"request_id":hash(&h.get("idempotency-key").map(|v|v.as_bytes())),"route":provider,
-        "status":status,"ms":start.elapsed().as_millis() as u64,"bytes_estimate":b.len()})
+    let log = json!({"request_id":request_id,"route":provider,
+        "status":status,"ms":start.elapsed().as_millis() as u64,"bytes_estimate":size})
     .to_string();
     eprintln!("{log}");
     #[cfg(test)]
     g.book.lock().unwrap().logs.push(log);
+    status
+}
+async fn chat(State(g): State<Shared>, peer: Extension<SocketAddr>, uri: Uri, h: HeaderMap, b: Bytes) -> Response {
+    let start = Instant::now();
+    let provider = uri.path().rsplit('/').next().unwrap();
+    let request_id = hash(&h.get("idempotency-key").map(|v| v.as_bytes()));
+    let audit = Audit { request_id, start, size: b.len() };
+    let request = g.prepare(&peer.ip().to_string(), provider, &h, &b);
+    let reply = match request {
+        Ok(ticket) if h.get("accept").is_some_and(|v| v == "text/event-stream") => {
+            return stream::respond(g, provider.to_owned(), ticket, audit)
+        }
+        Ok(ticket) => g.run(provider, ticket, None).await,
+        Err(e) => Err(e),
+    };
+    let status = record(&g, provider, audit, &reply);
     let code = match status {
         "ok" => StatusCode::OK,
         "unauthorized" => StatusCode::UNAUTHORIZED,
@@ -201,7 +259,7 @@ async fn chat(
         _ => StatusCode::BAD_REQUEST,
     };
     let body = reply.unwrap_or_else(|e| json!({"error":e}).to_string());
-    (code, [("content-type", "application/json")], body)
+    (code, [("content-type", "application/json")], body).into_response()
 }
 fn affordable(limit: u64, reserve: u64) -> bool {
     (1..=500_000).contains(&reserve) && limit >= reserve

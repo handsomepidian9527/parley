@@ -384,7 +384,7 @@ struct Plate:View {
   }
   @MainActor static func main() async throws{
     if CommandLine.arguments.dropFirst().first == "--decision-before" { try await groupPlates(); return }
-    if ["--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -501,6 +501,61 @@ struct Plate:View {
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
   let largeReader = TypeScale.previewLarge && ["--batch-pair","--received","--blind"].contains(CommandLine.arguments[1])
+  if CommandLine.arguments.contains("--smooth") {
+    func images<V:View>(_ name:String,_ sheet:Bool=false,_ body:(Bool)->V) throws {
+      for wide in [false,true] {for scheme in [ColorScheme.light,.dark] {try plate(body(wide),name,wide,scheme,sheet)}}
+    }
+    team.members=Array(team.members.prefix(2))
+    guard d.select(room,team:team) else {throw Trouble(code:"select")}
+    var book=d.book
+    _=try book.add("週一先邀 12 人試用。",kind:"decision")
+    try d.commit(book)
+    d.input="先小規模試用，需要準備什麼？"
+    d.address(nil)
+    d.startChat(ui)
+    try await Task.sleep(for:.milliseconds(795))
+    guard d.sending,d.batch==nil,d.fragments.count==2,d.register.reports.isEmpty else{throw Trouble(code:"stream")}
+    try images("stream"){NativePlate(d:d,ui:ui,wide:$0)}
+    await d.job?.value
+    precondition(d.register.reports.count==2 && d.fragments.isEmpty)
+    ui.enter(d,room,team.members[1].id)
+    d.privateInput="只請你檢查手機版的可讀性。"
+    d.startChat(ui)
+    try await Task.sleep(for:.milliseconds(820))
+    guard d.sending,d.fragments.count==1,d.batch==nil else{throw Trouble(code:"direct")}
+    try images("stream-direct"){NativePlate(d:d,ui:ui,wide:$0)}
+    d.halt();await d.job?.value
+    precondition(d.fragments.isEmpty && d.compartment?.posts.count==1)
+    d.message=nil
+    ui.visit(d,room)
+    try images("chat-settings",true){ wide in
+      VStack(spacing:0){SheetTitle(name:"設定"){};Viewport{SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}}
+    }
+    d.strict=true
+    d.input="試用前要先確認哪兩個問題？"
+    d.address(nil)
+    d.startChat(ui)
+    await d.job?.value
+    guard let strict=d.batch else{throw Trouble(code:"strict")}
+    try images("strict",true){_ in BatchPane(d:d,batch:strict,ui:ui)}
+    strict.cancel()
+    d.batch=nil
+    d.strict=false
+    d.reminder=500_000
+    team.members[0].engine = .openai
+    try d.replaceTeam(team)
+    let access=Access(base:"https://gateway.invalid",token:String(repeating:"x",count:48),until:Date().addingTimeInterval(600),live:true)
+    let raw=GroupDraft(team:d.team,to:[team.members[0].id],text:"試用前要先確認哪兩個問題？",refs:[],ticket:d.ticket,access:access,bindings:[:],omitNotes:true)
+    let first=try Batch(raw,in:d.book,roster:d.register)
+    precondition(d.remind(first) && !d.permitted(first))
+    try images("budget",true){_ in BatchPane(d:d,batch:first,ui:ui)}
+    d.reminder=0
+    precondition(!d.remind(first) && !d.permitted(first))
+    try images("first-send",true){_ in BatchPane(d:d,batch:first,ui:ui)}
+    first.cancel()
+    print("S1: local mock streams sampled mid-reply; direct interrupted. Built synthetic first-send card, never dispatched.")
+    return
+  }
   if CommandLine.arguments.contains("--decision-before") {
     guard d.select(room,team:team) else { throw Trouble(code:"select") }
     let current="週五讓所有人一起試用。", next="週一先邀 12 人試用，週三再開放給所有人。"

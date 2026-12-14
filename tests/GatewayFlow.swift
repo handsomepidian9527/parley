@@ -7,12 +7,15 @@ import Foundation
     var book = Notebook()
     _ = try book.add("改到週二", kind: "decision")
     var q = book.query
-    q["question"] = "怎麼調整？"
     q["endpoint"] = account.binding
-    for provider in ["openai", "anthropic"] {
-      q["destination"] = provider
+    for (provider, topic) in [("openai", "怎麼調整？"), ("anthropic", "怎麼調整？"), ("openai", "API_KEY = FAKE")] {
+      (q["destination"], q["question"]) = (provider, topic)
       let preview = try book.call("preview", ["query": q]).obj("preview")
       let proof = try book.call("approve", ["query": q, "preview": preview, "confirmed": true]).obj("approved")
+      if topic.hasPrefix("API_") {
+        precondition((try? account.request(proof, to: provider)) == nil)
+        continue
+      }
       let req = try account.request(proof, to: provider, key: "A")
       precondition(req.url?.absoluteString == account.base + "/v2/chat/" + provider)
       precondition(
@@ -23,8 +26,7 @@ import Foundation
       precondition(!body.contains(token) && !body.contains(account.base))
       precondition((try? account.request(proof, to: provider, key: "A\n")) == nil)
       var next = account
-      next.live = true
-      next.scope = provider
+      (next.live, next.scope) = (true, provider)
       let other = provider == "openai" ? "anthropic" : "openai"
       precondition(next.url(for: other) == nil && (try? account.request(proof, to: other)) == nil)
       var changed = q
@@ -56,6 +58,6 @@ import Foundation
       old.token = invalid
       precondition(!old.valid)
     }
-    print("GatewayFlow: Rust approvals, scope and mode changes, safe URLs, strict replies; no Keychain or network.")
+    print("GatewayFlow: Rust approvals, blocked singleton secret, scope/mode, URLs, replies; no Keychain or network.")
   }
 }

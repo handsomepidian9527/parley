@@ -47,3 +47,13 @@ env -i PATH=/usr/bin:/bin /bin/bash --noprofile --norc scripts/gateway_personal.
 - App 只送 POST `/v2/chat/openai` 或 `/v2/chat/anthropic`。新舊版不混用：沒有 v1 回退；限時憑證、明確模式標頭、路由、核准摘要、個別冪等鍵與預算均檢查後才派送。設定變更請重新預覽。正式閘道只映射 OpenAI Responses 或 Anthropic Messages，單次最多要求 512 輸出 tokens，沒有通用代理、重試或串流。
 - 限單人受信 App。摘要不取代數位簽章。模型 ID、帳號與費率由本人在服務端核對；App 不查詢這些帳務資料。每次變更設定、重啟均換新憑證。預算、防重與待對帳狀態只在同一程序中有效。記錄只有雜湊識別碼、路由、結果、耗時及大小。
 - 離線測試：`cargo test --offline --locked -p parley-gateway` 及 `scripts/verify_m0.sh` 中的 GatewayFlow。測的是程式內路由、合成供應商請求與回覆、Rust 預覽至 Swift URLRequest，不是 HTTPS 部署、鑰匙圈實測、實機登入或實際扣費。
+
+## S1｜逐段顯示與停止（不改授權或計費）
+
+本節取代上節「沒有串流」的舊限制；仍無通用代理或自動重試。
+
+- 閘道沿用同一路由、憑證、核對摘要、模式及每路冪等鍵。沒有另派一個請求。要求 `Accept: text/event-stream` 才開串流；否則仍是原本一次性 JSON。每筆 SSE 的 `data` 是一個 JSON 物件：`{"delta":"片段"}`，最後一筆是原本含 `answer / route / mock / reservedMicros` 的回條。累積原文與最後完整回答須相同，片段本身不能抵作成功回條。核准前的錯誤沿用 HTTP / JSON；串流中斷、拒絕、格式不符或收到 `{"error":"reconcile"}` 均不得當成功或自動重送。
+- 官方 [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) 只轉送同一助理訊息的 `response.output_text.delta`，以 `response.completed` 的完成狀態與完整原文比對；[Anthropic Messages](https://platform.claude.com/docs/en/build-with-claude/streaming) 只接受文字區塊及 `text_delta`，必須見到 `end_turn` 與 `message_stop`。這是文字子集，不支援工具、跨訊息或通用事件轉發；未知事件或中途錯誤可以讓本次結果不明。不傳原始事件。上游 SSE 上限 262,144 bytes，回答上限 65,536 bytes，待送上限 32 個事件。模擬及已完成的重播以本機既有答案分段示範，不假裝正在連線。
+- 本機助手 `parley-group --stream` 只讀一行已核對 JSON 加換行，保持標準輸入開啟；輸出每行一個 `delta` 物件，最末僅一個 `answer` 物件，程序成功退出後才作準。無參數仍是原流程。[Claude Code](https://code.claude.com/docs/en/headless#stream-responses) 使用官方 `stream-json`，只顯示主對話文字，最後必須有吻合的成功結果。沿用原始程序輸出 64 KiB 上限，冗長中繼資料可能觸頂。AGY 正式入口仍關閉；測試替身的片段等完整 `end_turn` 且綁定複核通過後才逐筆釋出，晚到權限請求或非文字不會先露出半句。
+- 停止時關閉該批 HTTP 回應與本機助手的標準輸入；助手會停止、回收它直接啟動的子程序。關閉連線不保證供應商沒處理或沒扣費；已核准的預留不退回，結果不明先對帳。不做跨重啟防重或取消退款承諾。
+- 離線驗收：在已備妥專案工具與依賴的環境執行 `cargo test --locked --offline --workspace`。測試走記憶體 HTTP 路由、合成官方事件、實際本機 helper＋測試替身，以及無網路阻塞子程序；未對真帳號或供應商執行。

@@ -60,7 +60,14 @@ final class Walkthrough: ObservableObject, Identifiable {
     var input: String, kind: String, local: Bool, reply: [String], old: [String], work: Bool, to: [String], wake: Bool,
       background: Bool
   }
-  @Published var line: String? { didSet { if line != oldValue { invalidateDraft() } } }
+  @Published var line: String? {
+    didSet {
+      if line != oldValue {
+        halt()
+        invalidateDraft()
+      }
+    }
+  }
   @Published var lineDrafts = [String: String]() { didSet { invalidateDraft() } }
   var member: Member? { team.members.first { $0.id == line } }
   var compartment: Pocket? {
@@ -170,13 +177,20 @@ final class Walkthrough: ObservableObject, Identifiable {
   @Published var background = false { didSet { if background != oldValue { invalidateDraft() } } }
   @Published var wake = false { didSet { if wake != oldValue { invalidateDraft() } } }
   @Published var progress = [String]()
+  @Published var fragments = [String: String]()
+  @Published var strict = UserDefaults.standard.bool(forKey: "chat.strict") { didSet { permissions.removeAll() } }
+  @Published var reminder = UserDefaults.standard.integer(forKey: "chat.threshold")
+  var permissions = Set<String>()
+  var job: Task<Void, Never>?
+  var flight: String?
+  var activeRequests = [String: String]()
   @Published var demo: Walkthrough?
   @Published var pack: Pack?
   @Published var exporting = false
   @Published var sending = false
   @Published var delay: Object?
   @Published var loading = false
-  @Published var wipeID = UUID()
+  @Published var wipeID = UUID() { didSet { permissions.removeAll() } }
   @Published var work = false { didSet { if work != oldValue { invalidateDraft() } } }
   private(set) var generation = UUID()
   struct PasteTicket: Equatable { let room: String, wipe: UUID, draft: UUID }
@@ -563,9 +577,8 @@ final class Walkthrough: ObservableObject, Identifiable {
         q["question"] = "助手：\(row.text)\n請獨立審查這個問題：\(input)"
       }
       if !["local", "export"].contains(destination) {
-        guard question != nil || (!local && kind != "bookmark"), !privateLink(q.str("question")) else {
-          throw Trouble(code: "private_link")
-        }
+        guard question != nil || (!local && kind != "bookmark") else { throw Trouble(code: "private_link") }
+        try checkOutbound(q.str("question"), [])
         #if os(iOS) || PARLEY_MAC
           if let access = Access.load(), access.url(for: destination) != nil {
             q["endpoint"] = access.binding
@@ -669,9 +682,7 @@ final class Walkthrough: ObservableObject, Identifiable {
         guard let access = Access.load(), access.binding == p.query.str("endpoint") else {
           throw Trouble(code: "unconfigured")
         }
-        guard !privateLink(p.query.str("question")),
-          !p.payload.list("quotes").contains(where: { privateLink($0.str("body")) })
-        else { throw Trouble(code: "private_link") }
+        try checkOutbound(p.query.str("question"), p.payload.list("quotes"))
         let ticket = revision
         sending = true
         defer { sending = false }

@@ -71,6 +71,7 @@ struct Trouble: LocalizedError {
     case "profile": return "本機工具尚未綁定或設定已變更。請先核對電腦上的路徑與身分。"
     case "narrow_topic": return "資料太多。請縮小範圍或另開議室，重要異議不會自動刪減。"
     case "hash_mismatch", "quarantined", "invalid_pack": return "檔案內容有衝突或已變更。這批未匯入。"
+    case "confidential": return "可能含敏感檔案或憑證。未派送，請先移除或遮蔽。"
     case "expired", "approval_invalid": return "預覽過期、缺少引用或內容已更動，請重新核對。"
     case "unconfigured": return "請到「設定 → 連接模型」核對供應商、閘道根網址與限時憑證。勿填 API 金鑰。"
     case "reconcile": return "這次請求的結果不明，先核對帳務，請勿直接重送。"
@@ -89,6 +90,18 @@ struct Trouble: LocalizedError {
 func isLink(_ text: String) -> Bool {
   let scheme = #"^(?:[A-Za-z][A-Za-z0-9+.-]*://|(?i:mailto|javascript|data|tel):)"#
   return text.range(of: scheme, options: .regularExpression) != nil
+}
+func checkOutbound(_ question: String, _ quotes: [Object]) throws {
+  let fields = [question] + quotes.flatMap { [$0.str("body"), $0.str("author")] }
+  if fields.contains(where: sensitiveText) { throw Trouble(code: "confidential") }
+  if fields.contains(where: privateLink) { throw Trouble(code: "private_link") }
+}
+func sensitiveText(_ text: String) -> Bool {
+  let files =
+    #"(?i)\.env\b|(?:^|[^a-z0-9])id_(?:rsa|ed25519)\b|\.(?:pem|p12|pfx|key|keychain)\b|BEGIN [A-Z ]*PRIVATE KEY"#
+  let values =
+    #"(?i)(?:api[_-]?key|password|secret|token|密碼|私鑰)\W{0,4}[:=]|\bbearer\s+\S+|\b(?:sk[-_]|ghp_|github_pat_|AIza|AKIA)[a-z0-9_-]{8,}"#
+  return [files, values].contains { text.range(of: $0, options: .regularExpression) != nil }
 }
 func privateLink(_ text: String) -> Bool {
   // Check protocols separately: a real absolute URL can itself end in a source extension.

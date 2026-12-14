@@ -28,7 +28,10 @@ fn main() {
                     let notice = json!({"sessionId":"mock","update":message});
                     println!("{}", json!({"jsonrpc":"2.0","method":"session/update","params":notice}));
                 };
-                chunk(json!({"type":"text","text":text}));
+                let (a, b) = text.split_at(text.chars().next().unwrap().len_utf8());
+                for part in [a, b] {
+                    chunk(json!({"type":"text","text":part}));
+                }
                 if input.contains("ACP_BAD_") {
                     let image = json!({"type":"image","text":"mock-trick"});
                     chunk(if input.contains("ACP_BAD_IMAGE") { image } else { json!({"type":"text","text":1}) });
