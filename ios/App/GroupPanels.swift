@@ -235,6 +235,8 @@ struct BatchPane: View {
   var body: some View {
     let count = batch.lanes.count
     let cli = batch.lanes.contains { $0.member.engine.cli }
+    let direct = batch.lanes.contains { $0.member.engine.personal != nil }
+    let bridge = batch.lanes.contains { $0.member.engine.bridge }
     let remoteMock = batch.reserve > 0 && batch.draft.access?.live == false
     VStack(spacing: 0) {
       SheetTitle(name: batch.draft.direct == nil ? "合併送出前核對" : "1:1 專線核對", caption: "取消") {
@@ -247,25 +249,33 @@ struct BatchPane: View {
             VStack(alignment: .leading, spacing: 6) {
               Text("\(count) 席 · 約 \(batch.tokens) tokens").font(TypeScale.key)
               Text(
-                cli && batch.reserve == 0
-                  ? "使用本機 CLI · 費用另計" : (remoteMock ? "模擬閘道 · 測試預留 " : "閘道總預留上限 ") + reserveLabel(batch.reserve)
+                bridge
+                  ? "私人橋接 · 僅模擬"
+                  : direct && batch.reserve == 0
+                    ? "個人 API 直連 · 按用量另計"
+                    : cli && batch.reserve == 0
+                      ? "使用本機 CLI · 費用另計" : (remoteMock ? "模擬閘道 · 測試預留 " : "閘道總預留上限 ") + reserveLabel(batch.reserve)
               ).font(
                 TypeScale.body.bold()
               ).foregroundStyle(t.action)
               Text(
-                cli
-                  ? "CLI 在 Mac 啟動，核准內容會傳給供應商。登入身分未驗，無法預估實際上限。"
+                bridge
+                  ? "只傳本次問題與核准識別到已配對的 Mac；不連模型，不帶共享原句或口袋。"
                   : remoteMock
-                    ? "會送至個人閘道測試，不呼叫模型；測試預留不是扣款。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。只轉述本人勾選或指定的發言。"
-              )
-              .font(TypeScale.caption).foregroundStyle(t.quiet)
+                    ? "送至個人閘道測試，閘道不呼叫模型。"
+                    : batch.reserve > 0
+                      ? "閘道預留不等於帳單，也不含其他通道。"
+                      : direct || cli ? "逐席核對下方目的地與內容。" : "本機模擬，不外送、不收費。"
+              ).font(TypeScale.caption).foregroundStyle(t.quiet)
+              if direct { Text("直連把提問與所列材料交給各席指定的官方 API，依專案計費，無法預估總額。").font(TypeScale.small) }
+              if cli { Text("CLI 在 Mac 啟動，核准內容會傳給供應商。登入身分未驗，費用另計。").font(TypeScale.small) }
             }.padding(12).rowHit().paper(t.card)
             if d.remind(batch) {
               Label("達到單輪提醒金額，或無法預估費用。", systemImage: "bell").font(TypeScale.small.bold())
             }
             let relay = batch.draft.relay
             let includes = relay?.choice == .previous
-            if batch.draft.review == nil, relay == nil || includes, !d.previous.isEmpty {
+            if !bridge, batch.draft.review == nil, relay == nil || includes, !d.previous.isEmpty {
               Button {
                 d.relay(includes ? nil : .previous, replacing: batch)
               } label: {
@@ -285,7 +295,7 @@ struct BatchPane: View {
               }.padding(14).rowHit().paper(t.card)
             }
             Text(verbatim: batch.draft.text).font(TypeScale.body.bold())
-            if batch.lanes.contains(where: { !$0.pocket.notes.isEmpty || !$0.pocket.folded.isEmpty }) {
+            if !bridge && batch.lanes.contains(where: { !$0.pocket.notes.isEmpty || !$0.pocket.folded.isEmpty }) {
               Button {
                 d.relay(batch.draft.relay?.choice, replacing: batch, omit: !batch.draft.omitNotes)
               } label: {
@@ -302,7 +312,7 @@ struct BatchPane: View {
               : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             layout {
               VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(name: "各席私有筆記 · 彼此隔離")
+                SectionLabel(name: bridge ? "接收端 · 無私有筆記" : "各席私有筆記 · 彼此隔離")
                 ForEach(batch.lanes) { lane in
                   HStack(alignment: .top, spacing: 10) {
                     Face(member: lane.member)
@@ -326,13 +336,16 @@ struct BatchPane: View {
                         #endif
                       }
                       Text(
-                        verbatim: Batch.auditTarget(lane.target, lane.member.engine) + " · \(lane.tokens) tokens · "
-                          + (lane.member.engine.cli ? "另計" : reserveLabel(lane.reserve))
+                        verbatim: (bridge
+                          ? lane.target.components(separatedBy: " · ").dropLast().joined(separator: " · ")
+                          : Batch.auditTarget(lane.target, lane.member.engine)) + " · \(lane.tokens) tokens · "
+                          + (lane.member.engine.unpriced ? "費用另計" : reserveLabel(lane.reserve))
                       )
                       .font(TypeScale.caption).foregroundStyle(t.quiet)
                       #if os(iOS) || PARLEY_MAC
                         DisclosureGroup("核對完整內容與摘要") {
                           if lane.member.engine.cli { Text(verbatim: "本機路徑，不外送：" + lane.target) }
+                          if lane.member.engine.separate { Text(verbatim: "核准綁定：" + lane.target) }
                           Text(verbatim: String(decoding: (try? sortedData(lane.proof)) ?? Data(), as: UTF8.self))
                             .textSelection(.enabled)
                         }.font(TypeScale.caption)
@@ -427,7 +440,8 @@ struct AuditPane: View {
             ).font(TypeScale.caption)
               .foregroundStyle(t.quiet)
             Text(
-              "約 \(r.estimates) tokens · " + (r.member.engine.cli ? "CLI 費用另計" : "閘道預留上限 " + reserveLabel(r.reserve))
+              "約 \(r.estimates) tokens · "
+                + (r.member.engine.unpriced ? "費用另計" : r.mock ? "模擬" : "閘道預留上限 " + reserveLabel(r.reserve))
             ).font(TypeScale.small.bold())
             if let code = r.reviewHash {
               Text(verbatim: "Git 摘錄 SHA-256  " + code).font(TypeScale.caption.monospaced()).foregroundStyle(t.quiet)

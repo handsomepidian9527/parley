@@ -57,3 +57,13 @@ env -i PATH=/usr/bin:/bin /bin/bash --noprofile --norc scripts/gateway_personal.
 - 本機助手 `parley-group --stream` 只讀一行已核對 JSON 加換行，保持標準輸入開啟；輸出每行一個 `delta` 物件，最末僅一個 `answer` 物件，程序成功退出後才作準。無參數仍是原流程。[Claude Code](https://code.claude.com/docs/en/headless#stream-responses) 使用官方 `stream-json`，只顯示主對話文字，最後必須有吻合的成功結果。沿用原始程序輸出 64 KiB 上限，冗長中繼資料可能觸頂。AGY 正式入口仍關閉；測試替身的片段等完整 `end_turn` 且綁定複核通過後才逐筆釋出，晚到權限請求或非文字不會先露出半句。
 - 停止時關閉該批 HTTP 回應與本機助手的標準輸入；助手會停止、回收它直接啟動的子程序。關閉連線不保證供應商沒處理或沒扣費；已核准的預留不退回，結果不明先對帳。不做跨重啟防重或取消退款承諾。
 - 離線驗收：在已備妥專案工具與依賴的環境執行 `cargo test --locked --offline --workspace`。測試走記憶體 HTTP 路由、合成官方事件、實際本機 helper＋測試替身，以及無網路阻塞子程序；未對真帳號或供應商執行。
+
+## S2｜私人 Mac 橋接不等於模型閘道
+
+這條通道只驗證「配對後傳一題，兩個模擬席位分段回覆」。A 數字元，B 數 UTF-8 位元組。兩者均不呼叫供應商、不啟動 CLI、不讀專案檔。不能拿來轉用 ChatGPT、Claude 或 AGY 訂閱。既有薄閘道的 bearer、帳號、金鑰或用量都不會在這裡使用；本機 BYOK 是另一個手選、獨立計費的目的地。
+
+- 本人先在同一私人 tailnet 核對存取規則、未公開分享、沒有 Funnel、使用者裝置非 tagged。依 [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) 讓自己的 HTTPS 443 在根路徑轉接至本機 HTTP 127.0.0.1:7922。只在已確認私網的主機使用；不符合就不要開。App 不代設網路，不開區網埠、不降級明文。服務不會自動啟動。
+- 兩端都核對同一個完整小寫主機名，例如 mac.example.ts.net，不能帶協定、路徑或連接埠。由 Mac 手動開始，再給自己的 iPhone 單次 2 分鐘配對碼，勿拍照、傳訊或記錄。兩端各存裝置金鑰於本機、不同步的鑰匙圈，有效 90 天。每台 Mac 最多 4 台；iPhone 僅一個綁定。重啟後仍需本人在 Mac 重新啟用原主機，不必重新輸入配對碼。
+- 暫停保留配對；Mac「撤銷」關閉該裝置的進行中連線並移除授權。iPhone「忘記本機配對」只清手機，不替代 Mac 撤銷。憑證損壞、時鐘倒退至登記時間前、鑰匙圈拒讀或撤銷未寫入，都不應當成已清除，請保持停用並由本人核對。
+- 僅支援固定 POST /parley/v1/pair、/parley/v1/review。Serve 必須保留原 Host、Content-Length 與使用者標頭；標頭不是授權。配對碼與裝置金鑰分離；每筆 AES-GCM 綁主機、路徑、裝置、請求、回覆方向和序號。服務只接受純文字核對的本輪題目（最多 4096 UTF-8 bytes）與必要的核准資料／議室識別值。Mac 重驗 Rust 核准，先登記防重播再回覆，每台 Mac 最多保留 32 個未過期請求。拒絕工具、角色提示、引文、私筆、Git、轉述與其他通道；連線中斷不重送。信任邊界為已配對的本人裝置及 App，不能證明真人點擊，也無法替你判斷 tailnet ACL。
+- 驗證只涵蓋合成鑰匙圈及 Mac 上 127.0.0.1 暫埠的雙向傳輸、重啟、重播與撤銷。簽署版真鑰匙圈、外部 Serve 代理格式、真機 HTTPS、休眠及背景切換仍待本人實測。AGY 的「離線演練」也只檢查派送鎖，不能停用[自動 Hooks](https://antigravity.google/docs/hooks/?tab=cli) 或證明額度；未開放實際 AGY。

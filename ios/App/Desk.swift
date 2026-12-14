@@ -181,6 +181,7 @@ final class Walkthrough: ObservableObject, Identifiable {
   @Published var strict = UserDefaults.standard.bool(forKey: "chat.strict") { didSet { permissions.removeAll() } }
   @Published var reminder = UserDefaults.standard.integer(forKey: "chat.threshold")
   var permissions = Set<String>()
+  var personalWire = PersonalWire()
   var job: Task<Void, Never>?
   var flight: String?
   var activeRequests = [String: String]()
@@ -511,11 +512,18 @@ final class Walkthrough: ObservableObject, Identifiable {
         wipeID = UUID()
         var failed = false
         #if os(macOS)
+          #if PARLEY_MAC
+            do { try BridgeHost.shared.forgetAll() } catch { failed = true }
+          #endif
           do { try clearProfiles() } catch { failed = true }
         #endif
         #if os(iOS) || PARLEY_MAC
           for key in ["letter", "round", "warm", "recentRoom"] { UserDefaults.standard.removeObject(forKey: key) }
           do { try Access.clear() } catch { failed = true }
+          for api in PersonalAPI.allCases {
+            do { try personalWire.clear(api) } catch { failed = true }
+          }
+          do { try BridgeClient.forget() } catch { failed = true }
         #endif
         do {
           let files = FileManager.default

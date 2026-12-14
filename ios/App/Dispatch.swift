@@ -234,6 +234,15 @@ extension Desk {
     let engines = seats.map(\.engine)
     var bindings = [Engine: String]()
     var account: Access?
+    for engine in Set(engines) {
+      if let api = engine.personal { bindings[engine] = try personalWire.target(api) }
+      if engine.bridge {
+        guard !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+          throw Trouble(code: "bridge_only")
+        }
+        bindings[engine] = try BridgeClient.target(engine)
+      }
+    }
     #if os(macOS)
       if engines.contains(.agy) && !profiles.fixture { throw Trouble(code: "agy_disabled") }
     #endif
@@ -248,7 +257,8 @@ extension Desk {
       text: question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         ? (codeReview == nil ? "請報到，簡述你在這一輪的工作。" : "請獨立檢查這段變更，指出風險與具體建議。") : question,
       refs: refs,
-      ticket: ticket, access: account, bindings: bindings, relay: relay, direct: line, omitNotes: omit ?? moved,
+      ticket: ticket, access: account, bindings: bindings, relay: relay, direct: line,
+      omitNotes: engines.contains(where: \.bridge) || (omit ?? moved),
       review: codeReview)
   }
   func submit(omit: Bool? = nil) {
@@ -277,7 +287,7 @@ extension Desk {
     relay(nil, omit: omit)
   }
   func remind(_ b: Batch) -> Bool {
-    reminder > 0 && (b.reserve >= reminder || b.lanes.contains { $0.member.engine.cli })
+    reminder > 0 && (b.reserve >= reminder || b.lanes.contains { $0.member.engine.unpriced })
   }
   func permitted(_ b: Batch) -> Bool {
     guard !strict, !remind(b), let key = b.conversation else { return false }
@@ -385,7 +395,7 @@ extension Desk {
         let trace = NoteTrace(
           id: consent.id, request: lane.id, ask: ask, date: confirmed, engine: engine,
           direct: consent.draft.direct != nil,
-          mock: engine == .mock || (engine.gateway && consent.draft.access?.live == false),
+          mock: engine == .mock || engine.bridge || (engine.gateway && consent.draft.access?.live == false),
           noteIDs: lane.pocket.notes.map(\.id))
         if p.traces == nil { p.traces = [] }
         p.traces?.append(trace)
@@ -413,6 +423,8 @@ extension Desk {
       var failed = [String]()
       let prepared = consent.draft
       let run = consent.id
+      let afterCommit = ticket
+      let directAPI = personalWire
       #if os(macOS)
         let runner = profiles
       #endif
@@ -441,6 +453,14 @@ extension Desk {
                   try await Task.sleep(for: .milliseconds(420 + index * 375))
                 }
                 outcome = (text, true)
+              } else if let api = lane.member.engine.personal {
+                outcome = try await directAPI.send(api, lane.target, lane.payload, update)
+              } else if lane.member.engine.bridge {
+                guard try BridgeClient.target(lane.member.engine) == lane.target else {
+                  throw Trouble(code: "approval_invalid")
+                }
+                outcome = try await BridgeClient.send(lane, stream: stream ? update : nil)
+                guard outcome.1 else { throw Trouble(code: "reconcile") }
               } else if lane.member.engine.gateway, let account = prepared.access {
                 outcome = try await account.send(
                   lane.proof, to: lane.member.engine.rawValue, key: lane.id, stream: stream ? update : nil)
@@ -471,6 +491,13 @@ extension Desk {
               continue
             }
           #endif
+          let engine = lane.member.engine
+          if (engine.bridge && (try? BridgeClient.target(engine)) != lane.target)
+            || engine.personal.map({ (try? personalWire.target($0)) != lane.target }) == true
+          {
+            failed.append(lane.member.name)
+            continue
+          }
           guard let text else {
             failed.append(lane.member.name)
             continue
@@ -507,7 +534,7 @@ extension Desk {
             var pocket = try updated.pocket(prepared.ticket.room, lane.member.id)
             if guarded { pocket.posts.append(PrivatePost(id: id, text: text, receipt: receipt, fromRoom: !direct)) }
             if !lane.pocket.notes.isEmpty { pocket.engineChanged = nil }
-            pocket.summarize(text, source: id, localOnly: prepared.review != nil)
+            pocket.summarize(text, source: id, localOnly: prepared.review != nil || engine.bridge)
             updated.store(pocket)
             if !direct { updated.reports[id] = receipt }
             try commit(next, roster: updated)
@@ -515,7 +542,18 @@ extension Desk {
           } catch { failed.append(lane.member.name) }
         }
       }
-      if !currentFlight(run, prepared) {
+      if routes.allSatisfy({ $0.member.engine.bridge }) && (!failed.isEmpty || !currentFlight(run, prepared)) {
+        if failed.count == routes.count, currentFlight(run, prepared), afterCommit == ticket {
+          if line != nil {
+            privateInput = prepared.text
+          } else {
+            input = prepared.text
+            mentions = routes.map(\.member.id)
+            wake = true
+          }
+        }
+        message = "橋接模擬未完成。問題已留在本機，請確認 Mac 保持開啟及配對有效；不會改走 API。"
+      } else if !currentFlight(run, prepared) {
         message =
           routes.allSatisfy({ $0.member.engine == .mock }) ? "已停止。未完成的模擬不會保存。" : "已停止接收。未完成的回覆不保存；外部請求可能已計費，請勿直接重送。"
       } else if !failed.isEmpty {

@@ -1,3 +1,4 @@
+import CryptoKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
@@ -146,9 +147,9 @@ struct GroupEditor: View {
   }
   var engines: [Engine] {
     #if os(iOS)
-      return Engine.allCases.filter { !$0.cli }
+      return Engine.allCases.filter { !$0.cli && ($0.personal == nil || PersonalAPI.available) }
     #else
-      return Engine.allCases
+      return Engine.allCases.filter { !$0.bridge && ($0.personal == nil || PersonalAPI.available) }
     #endif
   }
   func start() {
@@ -397,6 +398,12 @@ struct GroupEditor: View {
 }
 #if os(macOS)
   @MainActor final class ToolForm: ObservableObject {
+    @Published var rehearsal = false
+    func checkLock(_ read: () -> String) {
+      guard rehearsal else { return }
+      rehearsal = false
+      feedback = read()
+    }
     @Published var clearing = false
     @Published var choosing = false
     @Published var reading = false
@@ -435,7 +442,7 @@ struct GroupEditor: View {
     var agyLock: String {
       let probe = Result { try d.profiles.binding(.agy) }
       guard case .failure(let e as Trouble) = probe, e.code == "agy_disabled" else { return "無法確認鎖定，請停止測試。" }
-      return "AGY 派送仍鎖定。未啟動工具，也未檢查登入或 Hooks。"
+      return "AGY 派送仍鎖定。只核對拒送規則，沒有啟動工具。"
     }
     @ViewBuilder func state(_ e: Engine) -> some View {
       let info = d.profiles.health(e).replacingOccurrences(of: "已就緒", with: e == .agy ? "路徑符合" : "已就緒")
@@ -464,8 +471,14 @@ struct GroupEditor: View {
               Label("AGY · Antigravity CLI 僅限單一帳號，派送關閉", systemImage: "lock").font(TypeScale.body.bold())
               field("agy 執行檔 · 請先在官方工具核對版本與 Google 登入狀態", .agy)
               field("獨立 HOME · 另備無機密的空白工作區，不要共用目錄", .agy, true)
-              Text("Hooks 可能先於核准執行。離線檢查不會解鎖，也不會啟動 agy。").font(TypeScale.caption).foregroundStyle(t.quiet)
-              Button("離線驗收 · 檢查 AGY 是否仍鎖定") { form.feedback = agyLock }.buttonStyle(.bordered)
+              Text("Hooks 可能先於核准執行。無法確認已停用 Hooks、外掛與預先授權，亦未核實身分或訂閱額度。本機與遠端均不派送。").font(TypeScale.caption)
+                .foregroundStyle(t.quiet)
+              #if PARLEY_MAC
+                Toggle("只做一次離線演練，不啟動 agy", isOn: $form.rehearsal)
+              #else
+                Label("只做一次離線演練，不啟動 agy", systemImage: "square")
+              #endif
+              Button("檢查 AGY 是否拒送") { form.checkLock { agyLock } }.buttonStyle(.bordered).disabled(!form.rehearsal)
             }.padding(15).rowHit().paper(t.card)
             Text("不讀憑證，不驗登入或餘額。HOME 不保證隔離鑰匙圈或 OAuth。訂閱或 API 用量請看官方工具。").font(TypeScale.caption).foregroundStyle(t.quiet)
             Text("路徑識別僅存本機，重開請重核。改指先查來源再清除綁定，僅用已限制工具的環境。").font(TypeScale.caption).foregroundStyle(t.quiet)
@@ -717,4 +730,682 @@ struct AvatarWorkshop: View {
         }
       #endif
   }
+}
+
+// MARK: - Paired Mac · private text rehearsal only. No provider or tool is reachable here.
+enum PairWire {
+  static let denied = Trouble(code: "bridge")
+  static let join = "/parley/v1/pair", review = "/parley/v1/review"
+  static let mime = "application/octet-stream"
+  static func valid(_ host: String) -> Bool {
+    host.utf8.count <= 134
+      && host.range(
+        of: #"^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2}ts\.net\z"#,
+        options: .regularExpression) != nil
+  }
+  static func secret() -> Data { SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) } }
+  static func hash(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+  static func exact(_ data: Data, _ fields: Set<String>) throws -> Object {
+    guard let o = try JSONSerialization.jsonObject(with: data) as? Object, Set(o.keys) == fields,
+      try sortedData(o) == data
+    else { throw denied }
+    return o
+  }
+  static func uuid(_ id: String) -> Bool { UUID(uuidString: id)?.uuidString == id }
+}
+
+struct MacPass: Codable, Equatable, Identifiable {
+  let host: String, id: String, key: Data, until: Int
+  var active: Bool {
+    let dt = Double(until) - Date().timeIntervalSince1970
+    return PairWire.valid(host) && PairWire.uuid(id) && key.count == 32 && dt > 0 && dt <= 90 * 86400 + 60
+  }
+  func target(_ e: Engine) throws -> String {
+    guard active, e.bridge else { throw PairWire.denied }
+    return "\(e.label) · https://\(host) · \(id)"
+  }
+  func seal(_ o: Object, path: String, request: String, part: Int = -1) throws -> Data {
+    let box = try AES.GCM.seal(sortedData(o), using: SymmetricKey(data: key), authenticating: aad(path, request, part))
+    guard let bytes = box.combined else { throw PairWire.denied }
+    return bytes.base64EncodedData()
+  }
+  func open(_ data: Data, path: String, request: String, part: Int = -1) throws -> Data {
+    guard let raw = Data(base64Encoded: data), raw.base64EncodedData() == data else { throw PairWire.denied }
+    return try AES.GCM.open(
+      .init(combined: raw), using: SymmetricKey(data: key), authenticating: aad(path, request, part))
+  }
+  private func aad(_ path: String, _ request: String, _ part: Int) -> Data {
+    Data("POST https://\(host)\(path)\nmock-text\n\(id)\n\(request)\n\(part < 0 ? "request" : "response-\(part)")".utf8)
+  }
+}
+
+struct BridgeEnvelope {
+  let pass: MacPass, path: String, id: String, body: Data
+  init(_ pass: MacPass, path: String, id: String, object: Object) throws {
+    guard pass.active, PairWire.uuid(id), [PairWire.join, PairWire.review].contains(path) else { throw PairWire.denied }
+    self.pass = pass
+    self.path = path
+    self.id = id
+    body = try pass.seal(object, path: path, request: id)
+    guard body.count <= 16384 else { throw PairWire.denied }
+  }
+  func request() throws -> URLRequest {
+    guard pass.active, let url = URL(string: "https://" + pass.host + path), url.host == pass.host else {
+      throw PairWire.denied
+    }
+    var r = URLRequest(url: url, timeoutInterval: 10)
+    r.httpMethod = "POST"
+    r.httpBody = body
+    r.setValue(PairWire.mime, forHTTPHeaderField: "Content-Type")
+    r.setValue(pass.id, forHTTPHeaderField: "X-Parley-Device")
+    r.setValue(id, forHTTPHeaderField: "Idempotency-Key")
+    return r
+  }
+  // Each LF-delimited record authenticates the direction, original request and ordinal before display.
+  func receive<S: AsyncSequence>(_ bytes: S, _ emit: @escaping @MainActor @Sendable (String) -> Void) async throws
+    -> Object where S.Element == UInt8
+  {
+    var frame = Data()
+    var total = 0
+    var seq = 0
+    var pair: Object?
+    let pipe = AsyncThrowingStream<UInt8, Error>.makeStream()
+    let reading = Task { try await Frames.read(pipe.stream, sse: true, emit) }
+    defer {
+      pipe.continuation.finish()
+      reading.cancel()
+    }
+    for try await b in bytes {
+      try Task.checkCancellation()
+      total += 1
+      guard frame.count < 2048, total <= 8192, pass.active else { throw PairWire.denied }
+      if b != 10 {
+        frame.append(b)
+        continue
+      }
+      let data = try pass.open(frame, path: path, request: id, part: seq)
+      if path == PairWire.join {
+        guard seq == 0 else { throw PairWire.denied }
+        pair = try PairWire.exact(data, ["device", "expires", "secret"])
+      } else {
+        for u in Data("data: ".utf8) + data + Data("\n\n".utf8) { pipe.continuation.yield(u) }
+      }
+      frame = Data()
+      seq += 1
+    }
+    try Task.checkCancellation()
+    guard frame.isEmpty, seq > 0, pass.active else { throw PairWire.denied }
+    if let pair { return pair }
+    pipe.continuation.finish()
+    let done = try await reading.value
+    guard done["mock"] as? Bool == true, done["reservedMicros"] as? Int == 0 else { throw PairWire.denied }
+    return done
+  }
+  func deliver(_ emit: @escaping @MainActor @Sendable (String) -> Void = { _ in }) async throws -> Object {
+    let c = URLSessionConfiguration.ephemeral
+    c.httpCookieStorage = nil
+    c.httpShouldSetCookies = false
+    c.urlCache = nil
+    c.urlCredentialStorage = nil
+    c.timeoutIntervalForResource = 20
+    let s = URLSession(configuration: c, delegate: NoRedirect(), delegateQueue: nil)
+    defer { s.invalidateAndCancel() }
+    do {
+      let r = try request()
+      try Task.checkCancellation()
+      let (bytes, resp) = try await s.bytes(for: r)
+      guard let http = resp as? HTTPURLResponse, http.url == r.url, http.statusCode == 200,
+        http.mimeType == PairWire.mime
+      else { throw PairWire.denied }
+      return try await receive(bytes, emit)
+    } catch { throw PairWire.denied }
+  }
+}
+
+enum BridgeClient {
+  static let slot = "bridge.client"
+  static func current(_ vault: DeviceVault = DeviceVault()) throws -> MacPass {
+    guard let data = try vault.read(slot), let p = try? JSONDecoder().decode(MacPass.self, from: data), p.active else {
+      throw PairWire.denied
+    }
+    return p
+  }
+  static func forget() throws { try DeviceVault().clear(slot) }
+  static func target(_ engine: Engine) throws -> String { try current().target(engine) }
+  static func endpoint(_ engine: Engine, _ target: String, _ id: String, _ hash: String) -> String {
+    PairWire.hash(Data("parley.s2\n\(engine.rawValue)\n\(target)\n\(id)\n\(hash)".utf8))
+  }
+  static func invitation(_ host: String, _ code: String) throws -> BridgeEnvelope {
+    guard PairWire.valid(host), code.utf8.count == 44, let key = Data(base64Encoded: code), key.count == 32,
+      key.base64EncodedString() == code
+    else { throw PairWire.denied }
+    let inv = MacPass(host: host, id: UUID().uuidString, key: key, until: Int(Date().timeIntervalSince1970) + 120)
+    return try BridgeEnvelope(inv, path: PairWire.join, id: UUID().uuidString, object: ["scope": "mock-text"])
+  }
+  static func save(_ o: Object, _ offer: BridgeEnvelope, vault: DeviceVault = DeviceVault()) throws -> MacPass {
+    guard offer.path == PairWire.join, offer.pass.active, PairWire.uuid(o.str("device")),
+      let expiry = o["expires"] as? Int, let key = Data(base64Encoded: o.str("secret"))
+    else { throw PairWire.denied }
+    let p = MacPass(host: offer.pass.host, id: o.str("device"), key: key, until: expiry)
+    guard p.active, try vault.read(slot) == nil else { throw PairWire.denied }
+    try vault.write(slot, JSONEncoder().encode(p))
+    return p
+  }
+  static func prepared(_ lane: Lane, _ p: MacPass) throws -> BridgeEnvelope {
+    guard try p.target(lane.member.engine) == lane.target, lane.pocket.notes.isEmpty, lane.quotes.isEmpty,
+      lane.payload.str("question").utf8.count <= 4096, lane.binding.str("review").isEmpty
+    else { throw PairWire.denied }
+    try checkOutbound(lane.payload.str("question"), [])
+    return try BridgeEnvelope(
+      p, path: PairWire.review, id: lane.id,
+      object: [
+        "engine": lane.member.engine.rawValue,
+        "proof": lane.proof, "binding": PairWire.hash(try sortedData(lane.binding)),
+      ])
+  }
+  static func send(_ lane: Lane, stream: Delta?) async throws -> (String, Bool) {
+    let packet = try prepared(lane, current())
+    let result = try await packet.deliver { text in stream?(text) }
+    try Task.checkCancellation()
+    guard result.str("route") == lane.member.engine.rawValue, try current() == packet.pass else {
+      throw PairWire.denied
+    }
+    return (result.str("answer"), true)
+  }
+}
+
+#if os(macOS)
+  import Network
+
+  // A single HTTP/1.1 POST per local proxy connection. Never infer authority from forwarded headers.
+  struct LocalPost {
+    let path: String, device: String, id: String, body: Data
+    static func parse(_ packet: Data, host: String) throws -> Self? {
+      let bad = PairWire.denied
+      guard packet.count <= 24576 else { throw bad }
+      guard let cut = packet.range(of: Data("\r\n\r\n".utf8)) else {
+        guard packet.count <= 8192 else { throw bad }
+        return nil
+      }
+      guard cut.upperBound <= 8192, let raw = String(data: packet[..<cut.lowerBound], encoding: .utf8) else {
+        throw bad
+      }
+      var lines = raw.components(separatedBy: "\r\n")
+      let request = lines.removeFirst()
+      guard let path = [PairWire.join, PairWire.review].first(where: { request == "POST " + $0 + " HTTP/1.1" }) else {
+        throw bad
+      }
+      var hdr = [String: String]()
+      for line in lines {
+        let fields = line.split(separator: ":", maxSplits: 1)
+        guard fields.count == 2,
+          fields[0].utf8.allSatisfy({
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45
+          }),
+          fields[1].utf8.allSatisfy({ $0 >= 32 && $0 != 127 })
+        else { throw bad }
+        let name = fields[0].lowercased()
+        guard hdr[name] == nil, !name.hasPrefix("sec-fetch-"),
+          ![
+            "origin", "referer", "cookie", "authorization", "transfer-encoding", "upgrade", "content-encoding",
+            "expect", "trailer", "tailscale-funnel-request",
+          ].contains(name)
+        else { throw bad }
+        hdr[name] = fields[1].trimmingCharacters(in: .whitespaces)
+      }
+      guard PairWire.valid(host), hdr["host"] == host || hdr["host"] == host + ":443",
+        hdr["tailscale-user-login"]?.isEmpty == false, hdr["content-type"] == PairWire.mime,
+        let device = hdr["x-parley-device"], PairWire.uuid(device), let id = hdr["idempotency-key"], PairWire.uuid(id),
+        let digits = hdr["content-length"], let n = Int(digits), String(n) == digits, (1...16384).contains(n)
+      else { throw bad }
+      let count = packet.count - cut.upperBound
+      guard count <= n else { throw bad }
+      return count == n ? Self(path: path, device: device, id: id, body: packet.suffix(n)) : nil
+    }
+  }
+
+  @MainActor final class BridgeHost: ObservableObject {
+    static let shared = BridgeHost()
+    @Published private(set) var failed = false
+    @Published private(set) var ready = false
+    @Published private(set) var address = ""
+    @Published private(set) var offer: MacPass?
+    // Commit a replay receipt before emitting even the first byte. One Keychain value is the transaction.
+    private struct Registry: Codable {
+      var peers = [String: MacPass](), used = [String: Int](), floor = 0
+    }
+    private static let slot = "bridge.server"
+    private let vault: DeviceVault
+    init(vault: DeviceVault = DeviceVault()) { self.vault = vault }
+    @Published private var registry = Registry()
+    var peers: [String: MacPass] { registry.peers }
+    private func stamp() -> Int { Int(Date().timeIntervalSince1970) }
+    private func persisted() throws -> Registry {
+      guard let data = try vault.read(Self.slot) else { return Registry() }
+      let r = try JSONDecoder().decode(Registry.self, from: data)
+      guard r.floor <= stamp(), r.used.count <= 32, r.peers.count <= 4 else { throw PairWire.denied }
+      return r
+    }
+    private func restore(_ host: String) throws {
+      let r = try persisted()
+      guard
+        r.peers.allSatisfy({
+          $0.key == $0.value.id && $0.value.host == host && ($0.value.active || $0.value.until <= stamp())
+        })
+      else { throw PairWire.denied }
+      registry = r
+    }
+    private func update(_ change: (inout Registry) throws -> Void) throws {
+      var changed = registry
+      changed.floor = stamp()
+      guard changed.floor >= registry.floor else { throw PairWire.denied }
+      changed.used = changed.used.filter { $0.value > changed.floor }
+      try change(&changed)
+      do {
+        if changed.peers.isEmpty {
+          try vault.clear(Self.slot)
+        } else {
+          try vault.write(Self.slot, JSONEncoder().encode(changed))
+        }
+      } catch {
+        stop()
+        failed = true
+        throw PairWire.denied
+      }
+      registry = changed
+    }
+    private var listener: NWListener?
+
+    private var active = [UUID: (NWConnection, String)]()
+    func stop() {
+      failed = false
+      listener?.cancel()
+      listener = nil
+      ready = false
+      address = ""
+      offer = nil
+      registry = Registry()
+      for pair in active.values { pair.0.cancel() }
+      active.removeAll()
+    }
+    func forgetAll() throws {
+      stop()
+      try vault.clear(Self.slot)
+    }
+    func revoke(_ id: String) throws {
+      guard peers[id] != nil else { throw PairWire.denied }
+      defer {
+        for (ticket, pair) in active where pair.1 == id {
+          pair.0.cancel()
+          active[ticket] = nil
+        }
+      }
+      do { try update { $0.peers[id] = nil } } catch {
+        stop()
+        failed = true
+        throw PairWire.denied
+      }
+    }
+    func discardOffer() { offer = nil }
+    func invite() {
+      guard ready, peers.values.filter(\.active).count < 4 else { return }
+      let code = MacPass(
+        host: address, id: UUID().uuidString, key: PairWire.secret(), until: Int(Date().timeIntervalSince1970) + 120)
+      offer = code
+      Task { [weak self, id = code.id] in
+        try? await Task.sleep(for: .seconds(120))
+        if self?.offer?.id == id { self?.offer = nil }
+      }
+    }
+    func respond(_ r: LocalPost) throws -> [Data] {
+      let bad = PairWire.denied
+      guard ready, stamp() >= registry.floor else { throw bad }
+      do {
+        let stored = try persisted()
+        guard stored.floor == registry.floor, stored.peers == registry.peers, stored.used == registry.used else {
+          throw bad
+        }
+      } catch {
+        stop()
+        failed = true
+        throw bad
+      }
+      if r.path == PairWire.join {
+        guard let p = offer, p.active, p.until <= stamp() + 120, peers.values.filter(\.active).count < 4 else {
+          throw bad
+        }
+        let inv = MacPass(host: p.host, id: r.device, key: p.key, until: p.until)
+        let data = try inv.open(r.body, path: r.path, request: r.id)
+        guard try PairWire.exact(data, ["scope"]).str("scope") == "mock-text" else { throw bad }
+        let pass = MacPass(
+          host: address, id: UUID().uuidString, key: PairWire.secret(), until: stamp() + 90 * 86400)
+        let packet = try inv.seal(
+          ["device": pass.id, "secret": pass.key.base64EncodedString(), "expires": pass.until],
+          path: r.path, request: r.id, part: 0)
+        offer = nil
+        try update { book in
+          book.peers = book.peers.filter { $0.value.active }
+          book.peers[pass.id] = pass
+        }
+        return [packet]
+      }
+      guard r.path == PairWire.review, let p = peers[r.device], p.active, p.host == address else { throw bad }
+      let envelope = try PairWire.exact(p.open(r.body, path: r.path, request: r.id), ["engine", "binding", "proof"])
+      let proof = envelope.obj("proof")
+      let hash = envelope.str("binding")
+      let payload = proof.obj("payload")
+      let text = payload.str("question")
+      guard let engine = Engine(rawValue: envelope.str("engine")), engine.bridge, hash.utf8.count == 64,
+        hash.allSatisfy(\.isHexDigit),
+        !text.isEmpty, text.utf8.count <= 4096, registry.used[r.id] == nil
+      else { throw bad }
+      try checkOutbound(text, [])
+      let endpoint = try BridgeClient.endpoint(engine, p.target(engine), r.id, hash)
+      let query: Object = [
+        "project": payload.str("project"), "room": payload.str("room"), "topic": payload.str("topic"),
+        "mode": "work", "destination": "local", "question": text, "classes": [], "refs": [], "endpoint": endpoint,
+      ]
+      let checked = try Bridge.call([
+        "op": "approve", "query": query, "now": Int(Date().timeIntervalSince1970),
+        "preview": proof, "confirmed": true,
+      ])
+      guard !proof.isEmpty, try sortedData(checked.obj("approved")) == sortedData(proof) else { throw bad }
+      guard let expiry = proof["expires"] as? Int else { throw bad }
+      try update { book in
+        guard book.used.count < 32, expiry > book.floor else { throw bad }
+        book.used[r.id] = expiry
+      }
+      let parts = [
+        "［\(engine.label)］", engine == .bridgeA ? "收到 \(text.count) 個字元。" : "收到 \(text.utf8.count) 個位元組。", "沒有呼叫模型。",
+      ]
+      var rows: [Object] = parts.map { ["delta": $0] }
+      rows.append(["answer": parts.joined(), "route": engine.rawValue, "mock": true, "reservedMicros": 0])
+      return try rows.enumerated().map { try p.seal($0.element, path: r.path, request: r.id, part: $0.offset) }
+    }
+
+    func start(_ host: String) throws {
+      try listen(host, port: 7922)
+    }
+    #if !PARLEY_MAC
+      func syntheticFixture(_ host: String) throws {
+        try restore(host)
+        address = host
+        ready = true
+      }
+      func loopbackFixture(_ host: String) throws { try listen(host, port: .any) }
+      var fixturePort: NWEndpoint.Port? { listener?.port }
+    #endif
+    private func listen(_ host: String, port: NWEndpoint.Port) throws {
+      guard PairWire.valid(host), listener == nil else { throw PairWire.denied }
+      try restore(host)
+      let params = NWParameters.tcp
+      params.requiredInterfaceType = .loopback
+      params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: port)
+      let l = try NWListener(using: params)
+      failed = false
+      address = host
+      listener = l
+      l.stateUpdateHandler = { [weak self, weak l] state in
+        Task { @MainActor in
+          guard let self, let l, self.listener === l else { return }
+          switch state {
+          case .ready where port == .any || l.port == port: self.ready = true
+          case .ready, .failed, .cancelled, .waiting:
+            self.stop()
+            self.failed = true
+          default: break
+          }
+        }
+      }
+      l.newConnectionHandler = { [weak self, weak l] c in
+        Task { @MainActor in
+          guard let self, let l, self.listener === l, self.active.count < 12,
+            case .hostPort(.ipv4(.loopback), _) = c.endpoint
+          else {
+            c.cancel()
+            return
+          }
+          self.handle(c)
+        }
+      }
+      l.start(queue: .main)
+    }
+    private func handle(_ c: NWConnection) {
+      let ticket = UUID()
+      active[ticket] = (c, "")
+      c.start(queue: .main)
+      Task {
+        try? await Task.sleep(for: .seconds(10))
+        if let pair = active.removeValue(forKey: ticket) { pair.0.cancel() }
+      }
+      Task {
+        defer {
+          active[ticket] = nil
+          c.cancel()
+        }
+        do {
+          var bytes = Data()
+          while active[ticket] != nil {
+            let chunk: Data? = await withCheckedContinuation { done in
+              c.receive(minimumIncompleteLength: 1, maximumLength: 24576) { data, _, _, err in
+                done.resume(returning: err == nil ? data : nil)
+              }
+            }
+            guard let chunk, !chunk.isEmpty, active[ticket] != nil else { return }
+            bytes += chunk
+            guard let post = try LocalPost.parse(bytes, host: address) else { continue }
+            active[ticket]?.1 = post.device
+            let rows = try respond(post)
+            var head = Data(
+              "HTTP/1.1 200 OK\r\nContent-Type: \(PairWire.mime)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                .utf8)
+            for (i, row) in rows.enumerated() {
+              if i > 0 { try await Task.sleep(for: .milliseconds(130)) }
+              guard active[ticket] != nil, post.path == PairWire.join || peers[post.device]?.active == true else {
+                return
+              }
+              let ok: Bool = await withCheckedContinuation { done in
+                c.send(
+                  content: head + row + Data([10]),
+                  completion: .contentProcessed { err in done.resume(returning: err == nil) })
+              }
+              guard ok else { return }
+              head = Data()
+            }
+            return
+          }
+        } catch { return }
+      }
+    }
+  }
+#endif
+
+@MainActor final class BridgeForm: ObservableObject {
+  @Published var clearing = false
+  @Published var host = ""
+  @Published var secret = ""
+  @Published var paired: MacPass?
+  @Published var privateOnly = false
+  @Published var linking = false
+  @Published var status = ""
+  var attempt: Task<Void, Never>?
+}
+struct BridgeSettings: View {
+  #if os(macOS)
+    @ObservedObject private var service = BridgeHost.shared
+  #endif
+  @Environment(\.tones) var t
+  private let desktop: Bool, preview: Bool
+  @StateObject private var form = BridgeForm()
+  private let desk: Desk?
+  init(previewMac: Bool? = nil, desk: Desk? = nil) {
+    self.desk = desk
+    preview = previewMac != nil
+    #if os(macOS)
+      desktop = previewMac ?? true
+    #else
+      desktop = false
+    #endif
+  }
+  var body: some View {
+    Viewport {
+      VStack(alignment: .leading, spacing: 16) {
+        Label("私有 Mac 橋接", systemImage: "lock.shield").font(TypeScale.key).accessibilityAddTraits(.isHeader)
+        Text("只驗收模擬 A／B。每次核對後，只傳本輪文字和核准識別碼。不能使用訂閱、執行工具或讀檔。").font(TypeScale.body)
+        VStack(alignment: .leading, spacing: 10) {
+          Text("只連自己的 Mac").font(TypeScale.body.bold())
+          Text("Tailscale Serve 僅限本人私網 HTTPS。不可開 Funnel、公網或區網 HTTP。").foregroundStyle(t.quiet)
+          #if os(iOS) || PARLEY_MAC
+            TextField("完整主機名，如 mac.example.ts.net", text: $form.host)
+              .autocorrectionDisabled()
+              #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.asciiCapable)
+              #endif
+              .disabled(form.linking || locked).onChange(of: form.host) { _, _ in
+                form.privateOnly = false
+                form.secret = ""
+              }
+            if !locked { Toggle("已核對主機名與私人存取範圍", isOn: $form.privateOnly) }
+          #else
+            Text("完整主機名，如 mac.example.ts.net").foregroundStyle(t.quiet)
+            Label("已核對主機名與私人存取範圍", systemImage: "square")
+          #endif
+        }.padding(16).paper(t.card)
+        VStack(alignment: .leading, spacing: 10) {
+          #if os(macOS)
+            if desktop { controls } else { pairing }
+          #else
+            pairing
+          #endif
+        }.padding(16).paper(t.card)
+        if !form.status.isEmpty { Text(form.status).font(TypeScale.small.bold()) }
+        Text("配對保留 90 天，僅存兩端本機鑰匙圈。Mac 重開後需手動啟用。休眠時請留草稿，不補送也不會自動切到付費 API。").foregroundStyle(t.quiet)
+      }.padding(16).font(TypeScale.small).foregroundStyle(t.ink).buttonStyle(.plain)
+    }.background(t.canvas).navigationTitle("私有 Mac 橋接").allowsHitTesting(!preview)
+      .onDisappear {
+        form.attempt?.cancel()
+        form.secret = ""
+        #if os(macOS)
+          if desktop && !preview { service.discardOffer() }
+        #endif
+      }
+      .onAppear {
+        guard !preview else { return }
+        #if os(macOS)
+          if desktop {
+            form.host = service.address
+            return
+          }
+        #endif
+        form.paired = try? BridgeClient.current()
+        form.host = form.paired?.host ?? ""
+      }
+  }
+  private var locked: Bool {
+    #if os(macOS)
+      if desktop { return !service.address.isEmpty }
+    #endif
+    return form.paired != nil
+  }
+  @ViewBuilder private var pairing: some View {
+    Text("這部 iPhone").font(TypeScale.body.bold())
+    if let saved = form.paired {
+      Text("已存配對 · \(saved.id.prefix(8)) · 未檢查連線")
+      Text("到期 \(Date(timeIntervalSince1970:Double(saved.until)).formatted())")
+    } else {
+      #if os(iOS) || PARLEY_MAC
+        SecureField("Mac 上的單次配對碼", text: $form.secret).autocorrectionDisabled().privacySensitive().disabled(
+          form.linking
+        )
+        #if os(iOS)
+          .textInputAutocapitalization(.never)
+        #endif
+      #else
+        Label("Mac 上的單次配對碼", systemImage: "key").foregroundStyle(t.quiet)
+      #endif
+      Button {
+        form.linking = true
+        form.attempt = Task {
+          defer {
+            form.attempt = nil
+            form.linking = false
+            form.secret = ""
+          }
+          do {
+            let offer = try BridgeClient.invitation(form.host, form.secret)
+            let response = try await offer.deliver()
+            try Task.checkCancellation()
+            form.paired = try BridgeClient.save(response, offer)
+            form.status = "已配對。可加入「Mac 橋接模擬」A、B 席。"
+          } catch { form.status = "配對未完成。請確認主機、私網與配對碼；如有舊配對請先移除。" }
+        }
+      } label: {
+        Text(form.linking ? "正在配對…" : "只與此 Mac 配對").miniPrimary(t)
+      }
+      .disabled(!form.privateOnly || !PairWire.valid(form.host) || form.secret.isEmpty || form.linking)
+    }
+    Button("忘記本機配對", role: .destructive) {
+      do {
+        if let desk, desk.team.members.contains(where: { $0.engine.bridge && desk.activeRequests[$0.id] != nil }) {
+          desk.halt()
+        }
+        try BridgeClient.forget()
+        form.paired = nil
+        form.status = "已移除本機資料。請在 Mac 撤銷舊裝置。"
+      } catch { form.status = "無法清除，請確認裝置已解鎖。" }
+    }.disabled(form.linking)
+  }
+  #if os(macOS)
+    @ViewBuilder private var controls: some View {
+      Text("只在這台 Mac 接收").font(TypeScale.body.bold())
+      Text("請自行將 Serve 的 HTTPS 443 指向 127.0.0.1:7922。這裡不會代設網路。").foregroundStyle(t.quiet)
+      if !service.address.isEmpty {
+        Text(service.ready ? "只在本機等候，尚未驗證遠端可達。" : "正在啟動本機接收…")
+        if let ticket = service.offer {
+          Text("在自己的 iPhone 輸入，兩分鐘內有效一次。勿截圖或轉傳。")
+          Text(verbatim: ticket.key.base64EncodedString()).font(.body.monospaced()).privacySensitive().textSelection(
+            .disabled)
+        }
+        Button("產生新的單次配對碼") { service.invite() }.disabled(
+          !service.ready || service.peers.values.filter(\.active).count >= 4)
+        ForEach(Array(service.peers.values).sorted { $0.id < $1.id }) { p in
+          LabeledContent("裝置 \(p.id.prefix(8)) · \(Date(timeIntervalSince1970:Double(p.until)).formatted())") {
+            Button("撤銷", role: .destructive) {
+              do {
+                try service.revoke(p.id)
+                form.status = "已撤銷此裝置。"
+              } catch { form.status = "未能寫入撤銷結果。已停止橋接，請解鎖後清除配對。" }
+            }
+          }
+        }
+        Button("暫停接收，保留配對") {
+          service.stop()
+          form.privateOnly = false
+        }
+      } else {
+        if service.failed { Text("橋接已停。請核對權限、配對資料及本機埠。") }
+        Button {
+          do {
+            try service.start(form.host)
+            form.status = ""
+          } catch { form.status = "無法啟用。請核對原主機名與鑰匙圈存取。" }
+        } label: {
+          Text("只在此 Mac 開啟橋接").miniPrimary(t)
+        }
+        .disabled(!form.privateOnly || !PairWire.valid(form.host))
+      }
+      Button("停止並撤銷全部裝置", role: .destructive) { form.clearing = true }
+        .alert("要停止接收並清除所有配對嗎？", isPresented: $form.clearing) {
+          Button("取消", role: .cancel) {}
+          Button("確認撤銷", role: .destructive) {
+            do {
+              try service.forgetAll()
+              form.status = "已停止並撤銷。"
+            } catch { form.status = "已停止，尚未清除配對，請解鎖後再試。" }
+            form.privateOnly = false
+          }
+        }
+    }
+  #endif
 }

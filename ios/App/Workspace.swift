@@ -919,7 +919,7 @@ struct Bubble: View {
 }
 func seconds(_ ms: Int) -> String { String(format: "%.1f 秒", Double(ms) / 1000) }
 extension Receipt {
-  var badge: String { (mock && member.engine != .mock ? "模擬 · " : "") + member.engine.label }
+  var badge: String { (mock && member.engine != .mock && !member.engine.bridge ? "模擬 · " : "") + member.engine.label }
 }
 struct MessageBar: View {
   @ObservedObject var d: Desk
@@ -938,13 +938,18 @@ struct MessageBar: View {
     guard d.waking, !privateLink(d.input), let ids = try? d.team.addressed(d.input).ids else { return nil }
     let to = d.mentions + ids.filter { !d.mentions.contains($0) }
     let seats = try? d.team.recipients(to)
-    return d.codeReview != nil && (to.isEmpty || seats?.contains { $0.engine.gateway } == true) ? nil : seats
+    return d.codeReview != nil && (to.isEmpty || seats?.contains { $0.engine.gateway || $0.engine.separate } == true)
+      ? nil : seats
   }
   static func channel(_ seats: [Member]?) -> String {
     guard let seats, !seats.isEmpty else { return "對象與通道請在核對時確認" }
     if seats.allSatisfy({ $0.engine == .mock }) { return "本機模擬" }
     if seats.contains(where: { [.agy, .codex].contains($0.engine) }) { return "含停用工具，請先改選席位" }
-    let routes = Set(seats.map { $0.engine.gateway ? "API 閘道" : $0.engine.cli ? "CLI" : "模擬" })
+    if seats.contains(where: { $0.engine.bridge }) {
+      return seats.allSatisfy({ $0.engine.bridge }) ? "私人橋接 · 只送純文字到 Mac 模擬" : "橋接模擬席請另外點名"
+    }
+    let routes = Set(
+      seats.map { $0.engine.personal != nil ? "API 直連" : $0.engine.gateway ? "API 閘道" : $0.engine.cli ? "CLI" : "模擬" })
     return routes.sorted().joined(separator: "＋") + " · 外部通道"
   }
   var mode: String {
@@ -1255,7 +1260,7 @@ struct DirectLine: View {
       HStack {
         Text(receipt?.member.name ?? "我").font(TypeScale.small.weight(.semibold))
         if let receipt {
-          Text(receipt.mock ? "模擬" : receipt.member.engine.label).font(TypeScale.micro).foregroundStyle(t.quiet)
+          Text(receipt.badge).font(TypeScale.micro).foregroundStyle(t.quiet)
         }
         Spacer()
         if p.fromRoom {

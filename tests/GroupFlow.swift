@@ -796,6 +796,7 @@ extension Desk {
   @MainActor static func main() async throws {
     try await frames()
     try await smooth()
+    try await directKeys()
     var n = Notebook()
     let old = try n.add("週五", kind: "decision")
     let (dissent, changed) = try (n.add("太趕", kind: "dissent", refs: [old]), n.add("週一", kind: "decision", old: [old]))
@@ -847,5 +848,180 @@ extension Desk {
     try await r1()
     try await reflect()
     try await dotHandoff()
+  }
+}
+
+extension GroupFlow {
+  private actor VendorFixture {
+    var calls = [PersonalAPI]()
+    nonisolated static func sample(_ api: PersonalAPI) throws -> Data {
+      let text = "核對🥝"
+      let events: [Object]
+      if api == .openai {
+        let part: Object = ["type": "output_text", "text": text]
+        let item: Object = [
+          "type": "message", "role": "assistant", "id": "m", "status": "completed", "content": [part],
+        ]
+        let header: Object = ["model": api.model, "id": "reply"]
+        func point(_ type: String, _ fields: Object) -> Object {
+          ["output_index": 0, "content_index": 0, "item_id": "m", "type": "response." + type].merging(fields) { _, b in
+            b
+          }
+        }
+        let final = header.merging(["status": "completed", "output": [item]]) { _, b in b }
+        events = [
+          ["type": "response.created", "response": header],
+          ["type": "response.in_progress", "response": header],
+          point("output_item.added", ["item": ["type": "message", "role": "assistant", "id": "m"]]),
+          point("content_part.added", ["part": ["type": "output_text", "text": ""]]),
+          point("output_text.delta", ["delta": text]), point("output_text.done", ["text": text]),
+          point("content_part.done", ["part": part]), point("output_item.done", ["item": item]),
+          ["type": "response.completed", "response": final],
+        ]
+      } else {
+        let header: Object = ["model": api.model, "id": "reply", "role": "assistant", "content": [Object]()]
+        events = [
+          ["type": "message_start", "message": header], ["type": "ping"],
+          ["type": "content_block_start", "index": 0, "content_block": ["type": "text", "text": ""]],
+          ["type": "content_block_delta", "index": 0, "delta": ["type": "text_delta", "text": text]],
+          ["type": "content_block_stop", "index": 0], ["type": "message_delta", "delta": ["stop_reason": "end_turn"]],
+          ["type": "message_stop"],
+        ]
+      }
+      let lines = try events.map {
+        "event: " + $0.str("type") + "\ndata: " + String(decoding: try sortedData($0), as: UTF8.self) + "\n\n"
+      }
+      return Data(lines.joined().utf8)
+    }
+    func receive(_ request: URLRequest) throws -> Data {
+      let api = PersonalAPI.allCases.first { $0.address == request.url?.absoluteString }!
+      let bytes = request.httpBody!
+      let json = try JSONSerialization.jsonObject(with: bytes) as! Object
+      let body = String(decoding: bytes, as: UTF8.self)
+      let auth = request.value(forHTTPHeaderField: "Authorization")
+      let x = request.value(forHTTPHeaderField: "x-api-key")
+      precondition(request.httpMethod == "POST" && json.str("model") == api.model && json["stream"] as? Bool == true)
+      precondition(!body.contains("sk-") && body.contains("合成問題") && json["tools"] == nil)
+      if api == .openai {
+        precondition(auth?.hasPrefix("Bearer sk-proj-") == true && x == nil && json["store"] as? Bool == false)
+      } else {
+        precondition(
+          auth == nil && x?.hasPrefix("sk-ant-api") == true && json.obj("thinking").str("type") == "disabled"
+            && json.obj("output_config").str("effort") == "low"
+            && request.value(forHTTPHeaderField: "anthropic-version") == "2023-06-01")
+      }
+      calls.append(api)
+      return try Self.sample(api)
+    }
+  }
+  @MainActor static func directKeys() async throws {
+    let (root, d, ui) = fixture("personal")
+    let recorder = VendorFixture()
+    d.personalWire = PersonalWire(vault: .fixture(), fixture: { try await recorder.receive($0) })
+    let wire = d.personalWire
+    let key = "sk-proj-" + String(repeating: "T", count: 36)
+    let other = "sk-ant-api03-" + String(repeating: "V", count: 36)
+    precondition((try? wire.target(.openai)) == nil && (try? wire.install(.anthropic, key)) == nil)
+    precondition((try? wire.install(.openai, key + "\n")) == nil && (try? wire.install(.openai, other)) == nil)
+    try wire.install(.openai, key)
+    try wire.install(.anthropic, other)
+    let pin = try wire.target(.openai)
+    let pin2 = try wire.target(.anthropic)
+    precondition(!pin.contains(key) && !pin2.contains(other) && wire.vault.contains(PersonalAPI.openai.slot))
+    var team = Team(members: Array(Member.catalog.prefix(2)))
+    team.members[0].engine = .directOpenAI
+    team.members[1].engine = .directAnthropic
+    try d.replaceTeam(team)
+    d.address(nil)
+    d.input = "合成問題"
+    d.startChat(ui)
+    await d.job?.value
+    guard let preview = d.batch else { throw Trouble(code: "direct_test") }
+    precondition(
+      !d.permitted(preview) && preview.conversation == nil && preview.reserve == 0 && preview.lanes.count == 2)
+    try wire.install(.openai, key)
+    precondition((try? wire.target(.openai)) != pin)
+    d.startChat(ui, review: preview)
+    await d.job?.value
+    let none = await recorder.calls
+    precondition(none.isEmpty && d.rows.isEmpty && d.input == "合成問題")
+    d.message = nil
+    let canceled = try d.testCard()
+    canceled.cancel()
+    d.startChat(ui, review: canceled)
+    await d.job?.value
+    let afterCancel = await recorder.calls
+    precondition(afterCancel.isEmpty && d.rows.isEmpty)
+    d.message = nil
+    let second = try d.testCard()
+    d.startChat(ui, review: second, remember: true)
+    d.startChat(ui, review: second)
+    await d.job?.value
+    let calls = await recorder.calls
+    precondition(
+      calls.count == 2 && Set(calls) == Set(PersonalAPI.allCases) && d.register.reports.count == 2
+        && d.permissions.isEmpty)
+    let file = try Data(contentsOf: root.appending(path: "parley.json"))
+    precondition(file.range(of: Data(key.utf8)) == nil && file.range(of: Data(other.utf8)) == nil)
+    try wire.clear(.openai)
+    precondition((try? wire.target(.openai)) == nil && (try? wire.target(.anthropic)) == pin2)
+    var stale = wire
+    stale.fixture = { _ in
+      try wire.clear(.anthropic)
+      return try VendorFixture.sample(.anthropic)
+    }
+    let response = try? await stale.send(
+      .anthropic, pin2, second.lanes.first { $0.member.engine == .directAnthropic }!.payload
+    ) { _ in }
+    precondition(response == nil && (try? wire.target(.anthropic)) == nil)
+    for api in PersonalAPI.allCases {
+      let raw = String(decoding: try VendorFixture.sample(api), as: UTF8.self)
+      let wrong = raw.replacingOccurrences(of: api.model, with: "wrong")
+      let unsafe = raw.replacingOccurrences(of: "核對🥝", with: "sk-proj-INVALID")
+      let tools = raw.replacingOccurrences(of: api == .openai ? "output_text" : "text_delta", with: "tool_use")
+      let aborted = raw.replacingOccurrences(of: api == .openai ? "response.completed" : "end_turn", with: "error")
+      for bad in [raw + raw, String(raw.dropLast(2)), wrong, unsafe, tools, aborted] {
+        let bytes = AsyncStream<UInt8> { s in
+          for b in bad.utf8 { s.yield(b) }
+          s.finish()
+        }
+        let result = try? await Frames.read(bytes, sse: true, vendor: api) { _ in }
+        precondition(result == nil)
+      }
+    }
+    var gate = PlanTrialGate.synthetic
+    let run = PlanRun()
+    run.practice()
+    precondition(run.trial == nil)
+    run.checkTrial = true
+    run.practice()
+    let old = run.trial
+    run.endPractice()
+    await old?.value
+    precondition(run.exercise.isEmpty && run.trial == nil)
+    run.practice()
+    await run.trial?.value
+    precondition(run.exercise == "先找兩人試用，各記下一個卡住的地方。")
+    run.endPractice()
+    precondition(
+      gate.allows(optedIn: true) && !gate.allows(optedIn: false)
+        && !gate.allows(optedIn: true, now: .now.addingTimeInterval(20)))
+    for changed in ["credits", "unknown", "workspace", "identity", "scope", "limit"] {
+      var rejected = gate
+      switch changed {
+      case "credits": rejected.usesCredits = true
+      case "unknown": rejected.withinPlan = nil
+      case "workspace": rejected.currentWorkspace = "other"
+      case "identity": rejected.currentSubject = "someone-else"
+      case "scope": rejected.scope = "email"
+      default: rejected.withinPlan = false
+      }
+      run.practice(rejected)
+      precondition(!rejected.allows(optedIn: true) && run.trial == nil && run.exercise.isEmpty)
+    }
+    gate.usesCredits = nil
+    precondition(!gate.allows(optedIn: true) && !PlanTrialGate().allows(optedIn: true))
+    print(
+      "S2: synthetic vault + two sealed requests, vendor streams, 12 negative streams, plan restrictions; no network.")
   }
 }

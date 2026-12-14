@@ -384,7 +384,7 @@ struct Plate:View {
   }
   @MainActor static func main() async throws{
     if CommandLine.arguments.dropFirst().first == "--decision-before" { try await groupPlates(); return }
-    if ["--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -501,10 +501,56 @@ struct Plate:View {
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
   let largeReader = TypeScale.previewLarge && ["--batch-pair","--received","--blind"].contains(CommandLine.arguments[1])
-  if CommandLine.arguments.contains("--smooth") {
-    func images<V:View>(_ name:String,_ sheet:Bool=false,_ body:(Bool)->V) throws {
+  func images<V:View>(_ name:String,_ sheet:Bool=false,_ body:(Bool)->V) throws {
       for wide in [false,true] {for scheme in [ColorScheme.light,.dark] {try plate(body(wide),name,wide,scheme,sheet)}}
     }
+  if CommandLine.arguments.contains("--personal") {
+    d.personalWire = PersonalWire(vault:.fixture())
+    team.members = Array(team.members.prefix(2))
+    team.members[0].engine = .directOpenAI
+    team.members[1].engine = .directAnthropic
+    guard d.select(room,team:team) else {throw Trouble(code:"select")}
+    try images("personal-settings",true){wide in
+      VStack(spacing:0) {SheetTitle(name:"設定"){};Viewport {SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}}
+    }
+    func keys() -> some View { VStack(spacing:0){SheetTitle(name:"個人直連"){};PersonalKeys(d:d)} }
+    try images("personal-keys",true){_ in keys()}
+    try d.personalWire.install(.openai,"sk-proj-"+String(repeating:"T",count:36))
+    try images("personal-vault",true){_ in keys()}
+    try d.personalWire.install(.anthropic,"sk-ant-api03-"+String(repeating:"V",count:36))
+    d.input="合成試題：試用前要確認什麼？"
+    d.address(nil)
+    d.startChat(ui)
+    await d.job?.value
+    guard let direct=d.batch, direct.conversation==nil, direct.lanes.count==2, !d.permitted(direct) else {throw Trouble(code:"unconfigured")}
+    try images("personal-review",true){_ in BatchPane(d:d,batch:direct,ui:ui)}
+    direct.cancel()
+    d.batch=nil
+    try images("pair",true){wide in
+      VStack(spacing:0){SheetTitle(name:"Mac 私人橋接"){};BridgeSettings(previewMac:wide)}
+    }
+    team.members[0].engine = .bridgeA
+    team.members[1].engine = .bridgeB
+    try d.replaceTeam(team)
+    let p=MacPass(host:"mac.example.ts.net",id:UUID().uuidString,key:Data(repeating:4,count:32),until:Int(Date().timeIntervalSince1970)+120)
+    let mock=GroupDraft(team:d.team,to:d.team.members.map(\.id),text:"合成試題：測試私人網路",refs:[],ticket:d.ticket,access:nil,bindings:[.bridgeA:try p.target(.bridgeA),.bridgeB:try p.target(.bridgeB)],omitNotes:true)
+    let bridge=try Batch(mock,in:d.book,roster:d.register)
+    precondition(bridge.conversation==nil && bridge.reserve==0 && !d.permitted(bridge))
+    try images("pair-review",true){_ in BatchPane(d:d,batch:bridge,ui:ui)}
+    bridge.cancel()
+    for scheme in [ColorScheme.light,.dark] {
+      let plan=PlanRun()
+      plan.checkTrial=true
+      plan.practice()
+      await plan.trial?.value
+      guard plan.exercise.contains("各記下") else {throw Trouble(code:"approval_invalid")}
+      try plate(VStack(spacing:0){SheetTitle(name:"驗證登入"){};PlanLogin(model:plan)},"plan-exercise",true,scheme,true)
+      try plate(VStack(spacing:0){SheetTitle(name:"本機工具與雙分身"){};ProfileEditor(d:d)},"agy-check",true,scheme,true)
+    }
+    precondition(d.register.reports.isEmpty && d.rows.isEmpty)
+    return
+  }
+  if CommandLine.arguments.contains("--smooth") {
     team.members=Array(team.members.prefix(2))
     guard d.select(room,team:team) else {throw Trouble(code:"select")}
     var book=d.book

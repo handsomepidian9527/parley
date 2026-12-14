@@ -190,7 +190,7 @@ struct PlanNotes: View {
         Text("構想是把多間議室的決定整理成簡報，對照不同輪次的意見，並重用多輪審查流程。這些功能尚未提供。")
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
       Text("模型費用另計").font(TypeScale.body.bold()).accessibilityAddTraits(.isHeader)
-      Text("兩種方案都不含模型用量。連接個人閘道後，服務商可能另行收費。預覽的估算與預留額不是帳單上限。")
+      Text("兩種方案都不含模型用量。個人閘道或 API 直連可能另行收費。預覽的估算與預留額不是帳單上限。")
         .font(TypeScale.small).foregroundStyle(t.quiet)
     }.lineSpacing(3).padding(16)
   }
@@ -225,10 +225,105 @@ struct ChatPreferences: View {
         .onChange(of: d.reminder) { _, new in UserDefaults.standard.set(new, forKey: "chat.threshold") }
       Text(d.strict ? "每輪先核對提問、引文、各席口袋與費用。" : "模擬可直接聊。外送先核對，勾選後同一議室、席位和材料可直送。一般直送不帶口袋；需要筆記時改用嚴格模式。")
         .font(TypeScale.caption).foregroundStyle(t.quiet)
-      Text("提醒按閘道預留額，不是帳單上限。CLI 登入身分與費用未驗，每輪須核對。").font(TypeScale.caption).foregroundStyle(t.quiet)
+      Text("提醒按閘道預留額，不是帳單上限。直連、橋接與 CLI 仍逐輪核對。").font(TypeScale.caption).foregroundStyle(t.quiet)
     }
   }
 }
+struct PersonalKeys: View {
+  @ObservedObject var d: Desk
+  @Environment(\.tones) var t
+  @Environment(\.scenePhase) var phase
+  final class Entry: ObservableObject {
+    @Published var text = ""
+    @Published var selected: PersonalAPI?
+    @Published var ready = Set<PersonalAPI>()
+    @Published var note = ""
+    func reset() {
+      text = ""
+      selected = nil
+    }
+  }
+  @StateObject private var entry = Entry()
+  private func saved(_ api: PersonalAPI) -> Bool {
+    #if os(macOS) && !PARLEY_MAC
+      d.personalWire.vault.contains(api.slot)
+    #else
+      entry.ready.contains(api)
+    #endif
+  }
+  private func change(_ api: PersonalAPI, clear: Bool) {
+    guard !d.sending && !d.loading && d.job == nil else { return }
+    defer { entry.reset() }
+    do {
+      if clear {
+        try d.personalWire.clear(api)
+        entry.ready.remove(api)
+      } else {
+        try d.personalWire.install(api, entry.text)
+        entry.ready.insert(api)
+      }
+      d.permissions.removeAll()
+      d.batch?.cancel()
+      d.batch = nil
+      entry.note = clear ? "已移除裝置副本。要撤銷金鑰，請到官方專案設定。" : "已存在本機，未連線驗證。新增席位時選「" + api.name + " 直連」。"
+    } catch { entry.note = error.localizedDescription }
+  }
+  var body: some View {
+    Viewport {
+      VStack(alignment: .leading, spacing: 16) {
+        Text("本機 API 金鑰（直連）").font(TypeScale.key).accessibilityAddTraits(.isHeader)
+        Text("不經 Mac 或閘道。選直連席後，每輪核對才把內容送到官方 API，按專案用量另計，不抵訂閱。").font(TypeScale.body)
+        ForEach(PersonalAPI.allCases) { api in
+          VStack(alignment: .leading, spacing: 6) {
+            HStack {
+              Text(api.name).font(TypeScale.body.bold())
+              Spacer()
+              Text(saved(api) ? "已存 · 未連線驗證" : "未啟用").foregroundStyle(t.quiet)
+            }
+            Text(verbatim: api.model).font(TypeScale.small)
+            Text(verbatim: api.address).font(TypeScale.caption).foregroundStyle(t.quiet)
+            if entry.selected == api {
+              #if os(iOS) || PARLEY_MAC
+                SecureField("手動貼上自己的專案金鑰", text: $entry.text).privacySensitive().autocorrectionDisabled()
+                  .frame(minHeight: 44).accessibilityLabel(api.name + " 專案金鑰")
+              #endif
+              HStack {
+                Button("取消") { entry.reset() }
+                Spacer()
+                Button {
+                  change(api, clear: false)
+                } label: {
+                  Text("存入本機鑰匙圈").miniPrimary(t)
+                }.disabled(entry.text.isEmpty)
+              }
+            } else if saved(api) {
+              Button(role: .destructive) {
+                change(api, clear: true)
+              } label: {
+                Label("從此裝置移除", systemImage: "trash").rowHit()
+              }
+            } else {
+              Button {
+                entry.reset()
+                entry.note = ""
+                entry.selected = api
+              } label: {
+                Label("加入個人金鑰", systemImage: "key").rowHit()
+              }
+            }
+          }.padding(14).paper(t.card).buttonStyle(.plain).disabled(d.sending || d.loading)
+        }
+        if !entry.note.isEmpty { Text(entry.note).font(TypeScale.small.bold()) }
+        Text("限可信私人裝置測試。OpenAI 不建議在行動端部署金鑰，有疑慮請改用個人閘道。只接受個人專案金鑰，不要貼登入憑證。")
+        Text("兩家分開儲存，不同步、不回顯。移除並不會撤銷官網金鑰或取消已送出的請求。")
+      }.font(TypeScale.small).foregroundStyle(t.ink).padding(18)
+    }.background(t.canvas).navigationTitle("個人直連")
+      .onAppear { entry.ready = Set(PersonalAPI.allCases.filter { d.personalWire.vault.contains($0.slot) }) }
+      .onDisappear { entry.reset() }
+      .onChange(of: phase) { _, v in if v == .background { entry.reset() } }
+  }
+}
+
 struct SettingsIndex: View {
   @Environment(\.tones) var t
   let clear: () -> Void
@@ -289,8 +384,12 @@ struct SettingsIndex: View {
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "連接模型")
         Text("開新議室時只選「模擬」席位，就能離線試用，不必登入或付費。").font(TypeScale.small)
-        route("OpenAI 或 Anthropic · API 閘道", "network") { Credentials() }.paper(t.card)
-        Text("預設為模擬，核准後只送到你的閘道。正式 API 另計費。iPhone 需自備 HTTPS 入口。").font(TypeScale.caption).foregroundStyle(t.quiet)
+        if let desk, PersonalAPI.available {
+          route("本機 API 金鑰（直連）", "key") { PersonalKeys(d: desk) }.paper(t.card)
+        }
+        route("Mac 私人橋接 · 模擬", "desktopcomputer") { BridgeSettings(desk: desk) }.paper(t.card)
+        route("進階 · 個人 API 閘道", "network") { Credentials() }.paper(t.card)
+        Text("個人閘道預設以模擬測試，正式 API 另計費。Mac 休眠不會自動切換通道。").font(TypeScale.caption).foregroundStyle(t.quiet)
         #if os(macOS)
           if let desk, desktopPreview {
             route("ChatGPT 方案 · 僅驗證登入", "person.badge.key") { PlanLogin() }.paper(t.card)
@@ -555,8 +654,50 @@ struct SettingsIndex: View {
   }
 
   @MainActor final class PlanRun: ObservableObject {
-    @Published var status = "只有你按下按鈕，才會在預設瀏覽器開啟 auth.openai.com。"
+    @Published var status = "只有按下 Continue with ChatGPT 才會開啟 auth.openai.com。"
     @Published private(set) var active = false
+    @Published var checkTrial = false
+    @Published var exercise = ""
+    @Published var trial: Task<Void, Never>?
+    func endPractice() {
+      trial?.cancel()
+      trial = nil
+      exercise = ""
+    }
+    func practice(_ gate: PlanTrialGate = .synthetic) {
+      guard trial == nil, !active, gate.allows(optedIn: checkTrial) else { return }
+      exercise = "正在本機演練…"
+      trial = Task {
+        // Local deterministic exercise, not a model or a substitute for a rejected sign-in.
+        let (stream, pipe) = AsyncStream<UInt8>.makeStream()
+        let player = Task {
+          defer { pipe.finish() }
+          let parts = ["先找兩人試用，", "各記下一個卡住的地方。"]
+          for frame in parts.map({ "{\"delta\":\"\($0)\"}" }) + [
+            "{\"answer\":\"\(parts.joined())\",\"mock\":true,\"route\":\"exercise\",\"reservedMicros\":0}"
+          ] {
+            try await Task.sleep(for: .milliseconds(320))
+            for byte in "data: \(frame)\n\n".utf8 { pipe.yield(byte) }
+          }
+        }
+        defer { player.cancel() }
+        do {
+          let end = try await Frames.read(stream, sse: true) { [weak self] text in
+            guard !Task.isCancelled, let self, gate.allows(optedIn: self.checkTrial) else { return }
+            self.exercise = text
+          }
+          try Task.checkCancellation()
+          guard gate.allows(optedIn: checkTrial), end.str("route") == "exercise", end["mock"] as? Bool == true,
+            end["reservedMicros"] as? Int == 0
+          else { throw Trouble(code: "approval_invalid") }
+          exercise = end.str("answer")
+        } catch {
+          if Task.isCancelled { return }
+          exercise = "條件不符，已停止。"
+        }
+        trial = nil
+      }
+    }
     private var attempt: PlanAttempt?, listener: NWListener?, network: URLSession?
     private static let saved = "personal.registration", device = "personal.host"
     static func forget() {
@@ -565,6 +706,7 @@ struct SettingsIndex: View {
     private var timeout: Task<Void, Never>?, connection: NWConnection?
     private let failure = "授權未完成或驗證不符。已停止，未保留憑證。"
     func stop(_ message: String = "已取消。") {
+      endPractice()
       timeout?.cancel()
       listener?.cancel()
       connection?.cancel()
@@ -573,6 +715,8 @@ struct SettingsIndex: View {
     }
     func start() {
       guard !active else { return }
+      endPractice()
+      checkTrial = false
       let p = NWParameters.tcp
       p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
       guard let server = try? NWListener(using: p) else { return stop(failure) }
@@ -684,15 +828,52 @@ struct SettingsIndex: View {
       } catch { if attempt?.state == a.state { stop(failure) } }
     }
   }
+  // The ID check proves neither a workspace binding nor a pre-send credit decision.
+  struct PlanTrialGate {
+    static var synthetic: Self {
+      Self(
+        scope: PlanProof.scopes, subject: "local", currentSubject: "local", workspace: "local",
+        currentWorkspace: "local",
+        validUntil: .now.addingTimeInterval(10), withinPlan: true, usesCredits: false)
+    }
+    var scope = "", subject: String?, currentSubject: String?, workspace: String?, currentWorkspace: String?,
+      validUntil: Date?
+    var withinPlan: Bool?, usesCredits: Bool?
+    func allows(optedIn: Bool, now: Date = .now) -> Bool {
+      optedIn && Set(scope.split(separator: " ")) == Set(PlanProof.scopes.split(separator: " "))
+        && subject?.isEmpty == false && subject == currentSubject && workspace?.isEmpty == false
+        && workspace == currentWorkspace
+        && (validUntil ?? .distantPast) > now && withinPlan == true && usesCredits == false
+    }
+  }
   struct PlanLogin: View {
-    @StateObject private var run = PlanRun()
+    @StateObject private var run: PlanRun
+    init(model: PlanRun? = nil) { _run = StateObject(wrappedValue: model ?? PlanRun()) }
     @Environment(\.tones) var t
     var body: some View {
       Viewport {
         VStack(alignment: .leading, spacing: 16) {
           Text("ChatGPT 方案").font(TypeScale.key)
           Text("Mac 本機個人試驗。請只用同一帳號和工作區。首次會在 OpenAI 登記 Parley，要求基本身分、離線存取與方案使用權限。")
-          Text("工作區未驗證，派送鎖定。無法確認剩餘額度或是否需要點數，不會改走 API 計費。").bold()
+          Text("登入只核對身分，不會啟用 API 計費。").bold()
+          Text("工作區未驗證，派送鎖定。無法確認額度時，絕不改用金鑰。").font(TypeScale.small)
+          VStack(alignment: .leading, spacing: 6) {
+            Button {
+              run.endPractice()
+              run.checkTrial.toggle()
+            } label: {
+              Label("我想先在本機演練（模擬）", systemImage: run.checkTrial ? "checkmark.square.fill" : "square").rowHit()
+            }.buttonStyle(.plain).accessibilityValue(run.checkTrial ? "已開啟" : "未開啟")
+            if run.checkTrial {
+              Text("範例：試用前，先做什麼？").bold()
+              if !run.exercise.isEmpty { Text(run.exercise) }
+              Button(run.trial == nil ? "跑一次模擬回覆" : "停止演練") {
+                if run.trial == nil { run.practice() } else { run.endPractice() }
+              }.frame(minHeight: 44)
+            }
+            Text("固定範例，不登入、不連線、不扣額度。").font(TypeScale.caption).foregroundStyle(t.quiet)
+          }.disabled(run.active).padding(12).paper(t.wash)
+          Divider()
           Text(run.status).accessibilityLabel(run.status)
           if run.active { Button("取消驗證") { run.stop() } } else { MainAction("Continue with ChatGPT") { run.start() } }
           Text("僅留本機主機識別、登記編號和身分雜湊。取消或離開不會撤銷遠端授權；可到 ChatGPT 設定解除連結。").font(TypeScale.caption).foregroundStyle(t.quiet)

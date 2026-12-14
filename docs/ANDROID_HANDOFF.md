@@ -96,3 +96,10 @@ Android 如果另行開發連線版，沿用[閘道 v2](GATEWAY_HANDOFF.md)但�
 - 預設流暢，嚴格逐次可切。一般流暢提問不帶私有筆記。先產生並驗證新的逐席核准，不重用單次票；純模擬可直送，閘道要先明確勾選且完成整批，限前景記憶體綁房間、1:1／共用、席位與版本、目的地、帳號設定世代、模式、精確引文及預留上限。身分不明、擴大分享、達單輪提醒就核對；禁止項不能確認放行。
 - 同一請求加 `Accept: text/event-stream`，依 [閘道協定](GATEWAY_HANDOFF.md) 處理跨緩衝區 UTF-8、空行收尾及唯一終結。僅接受相同請求的舊 JSON 回應，不因錯誤重送。逐席依批次、席位與請求 ID 隔離暫存；不可把片段作為引用、筆記或檔案內容。有私密材料的回覆不可在共用區串出原文。
 - 停止、離房及退背景先使批次失效，再取消網路與讀取工作。只有完整、通道／模式／金額可信且仍同房同席的結果才入庫；保留其他已完成席位。用合成資料驗錯路、截流、重複終結、晚到舊片段、改綁及減少動態；切勿依靠手機執行 Mac CLI 或假設已能遠端橋接。
+
+## S2 移植規格（未建置 Android）
+- 設定分開列本機直連、私人 Mac 橋接（模擬）、進階個人閘道。每條路獨立選取、核對，Mac 失聯不自動切 API。整輪失敗時僅在同房、同專線、同輪未改稿時回填。停用、撤銷、切房後取消串流並捨棄遲到片段。不宣稱支援遠端訂閱或方案實際額度。
+- 直連限個人開發版、預設未啟用。使用者自行輸入；每廠商獨立 Android Keystore 不可匯出金鑰封裝，AES-GCM、唯一 nonce；密文不備份、不同步。換金鑰重建隨機世代，舊核准失效。不得把密鑰放入偏好、截圖、紀錄、匯出、共享或錯誤本文。清除須分開處理本機配對與 API 金鑰；不等於撤銷原廠金鑰。
+- 個人直連限固定官方 HTTPS POST：[OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses) 或 [Anthropic Messages](https://platform.claude.com/docs/en/build-with-claude/streaming)。綁定模型、每路授權、金鑰世代；不接受重新導向、共用 cookies、磁碟快取、自動重試或其他供應商替代。串流只收有界單一文字訊息；驗完整結尾與模型後才保存。錯誤、工具、未知事件、片段中止不作答覆。每輪另核對按量計費，不把預留寫成 0 元保證。
+- [私人橋接](GATEWAY_HANDOFF.md) 只連配對時固定的 https://<節點>.<tailnet>.ts.net，禁止 Funnel、公網、明文與憑證例外。配對碼 256 位元、120 秒一次；回傳獨立裝置金鑰以本機 Keystore 封裝，不備份，90 天到期。Mac 撤銷切斷請求；手機忘記只中止並清除本機。只重開本機頁面，不自動重送。
+- 固定 POST /parley/v1/pair 或 /parley/v1/review；application/octet-stream。依 GroupEditor.swift 的 PairWire / MacPass / BridgeEnvelope 訂相容向量：AES-256-GCM，逐筆新 nonce，完整 HTTPS 主機、路徑、裝置、Idempotency-Key、方向及每行序號都經驗證；每行解密後才交原串流檢查。只開 bridgeA/B 模擬，僅本輪 4096 UTF-8 位元組內的題目與必要核准資料／識別碼，禁混搭、轉述、私筆、Git 和工具。回傳完整文字須一致；記錄只留目標指紋，拒絕、斷線或替換裝置不切 BYOK。
