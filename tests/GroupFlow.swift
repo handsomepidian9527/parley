@@ -96,8 +96,7 @@ extension Desk {
     ui.filter = "無關"
     pane.show(reason)
     precondition(ui.speakerID == nil && ui.filter.isEmpty && d.focus == reason)
-    let saved = d.book
-    var chain = saved
+    var chain = d.book
     let peer = try chain.add("獨立提案", kind: "decision")
     guard let first = d.here.heads.first(where: { !$0.mask })?.eventID else { throw Trouble(code: "test_head") }
     let merged = try chain.add("兩案裁決", kind: "decision", old: [first, peer])
@@ -107,14 +106,26 @@ extension Desk {
     try d.commit(chain)
     precondition(pane.predecessors(d.rows.last!) == [[first, peer], [merged]])
     print("Native: 20 checks; isolated snapshots, decisions, mentions, portrait identity and filter reset.")
+    let replies = try [("L", old), ("R", old), ("X", current)].map { role, ref in
+      let ask = try chain.add("助手：\(role)\n請獨立審查這個問題：Q", kind: "ask", refs: [ref], local: true)
+      return try chain.add(role, kind: "answer", author: role, source: "model", parent: ask, local: true)
+    }
+    try d.commit(chain)
+    let pair = ReadingPair(room: chain.room.roomKey, source: replies[0], peer: replies[1], reverse: true)
+    precondition(
+      pair.resolve(d)?.replies.map(\.text) == ["R", "L"] && !pair.shown && d.comparison(d.rows.last!) == nil)
+    pair.shown = true
+    precondition(pair.resolve(d)?.replies.first?.by == "R · 助手：R" && d.batch == nil && !d.sending)
+    d.remove(replies[1])
+    precondition(pair.resolve(d) == nil)
+    print("Blind reading: exact pair, citation scope, stable reveal and deletion passed.")
   }
   @MainActor static func interaction() throws {
     let (_, d, ui) = fixture("scenario")
     try d.replaceTeam(Team(members: Array(Member.catalog.prefix(3))))
     var group = d.team
     group.leader = group.members.last?.id
-    let first = group.members[0]
-    let second = group.members[1]
+    let (first, second) = (group.members[0], group.members[1])
     try d.replaceTeam(group)
     d.typed("@前端設計師")
     d.submit()
@@ -183,8 +194,7 @@ extension Desk {
     d.input = "變更"
     await d.dispatch(first)
     precondition(d.rows.isEmpty && d.batch == nil)
-    let batch = try d.testCard()
-    await d.dispatch(batch)
+    await d.dispatch(try d.testCard())
     precondition(d.rows.map(\.status) == ["ask", "answer", "answer", "answer"] && d.rows.allSatisfy(\.mask))
     precondition(d.register.reports.count == 3 && d.register.reports.values.allSatisfy { $0.mock && $0.elapsed > 200 })
     let prior = Desk(folder: root)
@@ -192,8 +202,7 @@ extension Desk {
     var team = d.team
     d.profiles.helper = bin.appending(path: "fixture-group")
     d.profiles.folder = root.appending(path: "jobs")
-    for (i, item) in [(Engine.claudeA, "A"), (.claudeB, "B"), (.agy, "G")].enumerated() {
-      let (engine, short) = item
+    for (i, (engine, short)) in [(Engine.claudeA, "A"), (.claudeB, "B"), (.agy, "G")].enumerated() {
       let folder = root.appending(path: "home/\(short)")
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       d.profiles.home[engine] = folder.path
@@ -221,9 +230,7 @@ extension Desk {
     let receipts = restored.register.reports.values.filter { $0.member.engine.cli }
     precondition(receipts.count == 3 && receipts.allSatisfy { $0.target.hasPrefix("指紋 ") && $0.target.count == 19 })
     let saved = try String(contentsOf: root.appending(path: "parley.json"), encoding: .utf8)
-    precondition(
-      !saved.contains("binaryId") && !saved.contains("homeId") && !saved.contains("fake-claude")
-        && !saved.contains("fake-agy"))
+    precondition(["binaryId", "homeId", "fake-claude", "fake-agy"].allSatisfy { !saved.contains($0) })
     precondition((try? d.profiles.call(ready.lanes[0])) == nil)
     for (m, key) in zip(team.members, ["A", "B", "G"]) {
       ui.enter(d, .first, m.id)
@@ -235,8 +242,7 @@ extension Desk {
     d.address(nil)
     d.submit()
     precondition(d.batch?.draft.omitNotes == true && d.batch?.lanes.allSatisfy { $0.pocket.notes.isEmpty } == true)
-    let echo = try d.testRelay(nil, replacing: d.batch, omit: false)
-    await d.dispatch(echo)
+    await d.dispatch(try d.testRelay(nil, replacing: d.batch, omit: false))
     guard d.message == nil else { throw Trouble(code: "reconcile") }
     precondition(d.rows.count == 12 && d.previous.isEmpty && !d.handoff.contains("PRIVATE_FIXTURE"))
     for (m, key) in zip(team.members, ["A", "B", "G"]) {
@@ -265,8 +271,8 @@ extension Desk {
     precondition(Desk(folder: root).register.reports.isEmpty && d.register.teams.isEmpty)
     print("Group runtime: 16 checks: 3 simulations, 3 Rust routes to fake A/B/G, offline.")
   }
-  @MainActor static func render(_ spec: AvatarSpec) throws -> Data {
-    let image = ImageRenderer(content: Sculpture(spec: spec, size: 48))
+  @MainActor static func render(_ spec: AvatarSpec, pose: Glance? = nil) throws -> Data {
+    let image = ImageRenderer(content: Sculpture(spec: spec, size: pose == nil ? 48 : 158, pose: pose ?? Glance()))
     guard let raw = image.cgImage?.dataProvider?.data else { throw Trouble(code: "image") }
     return raw as Data
   }
@@ -282,7 +288,7 @@ extension Desk {
     var all = Set<AvatarSpec>()
     for s in 0...5 { for p in 0...5 { for e in 0...3 { all.insert(AvatarSpec(shape: s, palette: p, eyes: e)) } } }
     precondition(all.count == 144 && all.allSatisfy(\.valid))
-    let samples = try Set(all.map(render))
+    let samples = try Set(all.map { try render($0) })
     precondition(samples.count == 144)
     precondition(!AvatarSpec(shape: 6, palette: 0, eyes: 0).valid && !AvatarSpec(shape: 1, palette: 0, eyes: 4).valid)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -378,8 +384,7 @@ extension Desk {
     let b = d.rows.last!.eventID
     precondition(d.register.reports[b]?.forwarded == [a.eventID] && d.rows.last!.mask)
     let close = RelayChoice.respond(b, [ids[2]])
-    let final = try d.testRelay(close)
-    await d.dispatch(final)
+    await d.dispatch(try d.testRelay(close))
     let reopened = Desk(folder: root)
     precondition(
       reopened.register.reports.count == 5 && reopened.register.reports[reopened.rows.last!.eventID]?.forwarded == [b])
@@ -476,9 +481,7 @@ extension Desk {
       Glance(), Glance.at(Glance.blink(0, seed: seed) + 0.06, seed: seed, thinking: false),
       Glance.at(0.5, seed: seed, thinking: true),
     ] {
-      let image = ImageRenderer(content: Sculpture(spec: avatar, size: 158, pose: pose))
-      guard let raw = image.cgImage?.dataProvider?.data else { throw Trouble(code: "image") }
-      poses.insert(raw as Data)
+      poses.insert(try render(avatar, pose: pose))
     }
     precondition(poses.count == 3)
     print("N4: legacy avatar+picture, 576 distinct 48pt renders with round trips, 100 blink/tilt cycles, 3 poses.")
@@ -509,8 +512,7 @@ extension Desk {
     precondition(d.batch == nil && (try? old.consume(current: old.draft, in: d.book, roster: d.register)) == nil)
     let moved = try d.currentDraft()
     precondition(moved.omitNotes && moved.direct == a && moved.team.members[0].engine == .anthropic)
-    reopen.team.members[0].engine = .mock
-    reopen.team.members[1].engine = .mock
+    for i in 0...1 { reopen.team.members[i].engine = .mock }
     reopen.refreshNames()
     try d.replaceTeam(reopen.team)
     var data = d.book
@@ -544,12 +546,10 @@ extension Desk {
     let (root, d, ui) = fixture("r1")
     let form = SetupForm()
     form.name = "演算法分析"
-    form.add(Member(name: "試用", duty: "驗證", engine: .claudeA))
-    form.add(Member(name: "試用", duty: "驗證", engine: .claudeA))
+    for _ in 0..<2 { form.add(Member(name: "試用", duty: "驗證", engine: .claudeA)) }
     precondition(form.team.valid && form.team.members.map(\.name) == ["ClaudeCodeA.演算法分析", "ClaudeCodeA.演算法分析·2"])
     var names = d.team
-    let a = names.members[0].id
-    let b = names.members[1].id
+    let (a, b) = (names.members[0].id, names.members[1].id)
     precondition(names.members.allSatisfy { $0.name.hasPrefix("模擬.") && UUID(uuidString: $0.id) != nil })
     names.members[0].duty = String(repeating: "守", count: 200)
     try d.replaceTeam(names)
@@ -617,11 +617,11 @@ extension Desk {
     precondition((try? stale.consume(current: stale.draft, in: d.book, roster: tampered)) == nil)
     d.reset()
     for seat in names.members.prefix(2) { d.address(seat) }
-    let authorized = try d.testCard("同步確認")
-    await d.dispatch(authorized)
+    await d.dispatch(try d.testCard("同步確認"))
     precondition(
       d.rows.count == 9 && d.previous.isEmpty && d.register.reports.values.allSatisfy { $0.protected == true })
     let answerA = d.rows.first { d.register.reports[$0.eventID]?.member.id == a }!
+    precondition(d.comparison(answerA) == nil)
     precondition((try? d.statement(answerA.eventID)) == nil && d.proposed(answerA.eventID).isEmpty)
     ui.quote(d, answerA, decision: true)
     precondition(d.input.isEmpty && d.replyIDs.isEmpty)

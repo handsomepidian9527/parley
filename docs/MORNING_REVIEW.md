@@ -1,6 +1,20 @@
-# Parley｜手動加入 Dot 交接
+# Parley｜同題盲讀
 
-**議室 → 1:1 專線 → Dot 交接**。手動貼入短文或下面的 v1 JSON。先按「預覽交接」，核對議室、席位和將保存的完整正文，再按「確認加入本機」。返回修改、關閉、換席或過五分鐘都要重新預覽。[本人短驗收](USER_SMOKE_TEST.md)
+在舊版助手問答的「同題最近另一答」旁按 **隱去署名盲讀**，只看同一題的兩則原文。每次開啟隨機排成 A、B；按「揭曉兩位作者」才顯示署名，順序不變。盲讀只隱藏這個面板的作者標記，不改寫原文；答案本身或先前議室畫面仍可能透露作者。
+
+| 操作 | Mac | iPhone |
+|---|---|---|
+| 同題最近另一答 | [淺](previews/native/mac-compare-light.png)／[深](previews/native/mac-compare-dark.png) | [淺](previews/native/phone-compare-light.png)／[深](previews/native/phone-compare-dark.png) |
+| 只看 A、B 原文 | [淺](previews/native/mac-blind-read-light.png)／[深](previews/native/mac-blind-read-dark.png) | [淺](previews/native/phone-blind-read-light.png)／[深](previews/native/phone-blind-read-dark.png) |
+| 揭曉署名 | [淺](previews/native/mac-blind-reveal-light.png)／[深](previews/native/mac-blind-reveal-dark.png) | [淺](previews/native/phone-blind-reveal-light.png)／[深](previews/native/phone-blind-reveal-dark.png) |
+
+- 只在既有助手配對出現：同議室、相同問題、相同引文且原句仍在，角色或供應者不同。**不含新版 @ 多席批次、私有回覆或 1:1 專線**。若沒有這類舊資料，這個入口不會出現。
+- 只在本機重新查核這兩個回答；缺少任一回答、問題、引文或配對變動就停止，不替換成其他人。關閉後不留順序、偏好或投票；不派送、不寫入拍板，也不加入複製或匯出。
+- `bash tools/render_previews/render.sh --blind` 用兩則合成的舊格式回答，示範相同的 A/B 排列從盲讀到揭曉。圖中供應者是測試標籤，未連線。
+
+## 手動加入 Dot 交接
+
+**議室 → 1:1 專線 → Dot 交接**。直接貼入一句話即可。「進階：JSON 範例」可展開查看下面的 v1 格式。先按「預覽交接」，核對議室、席位和將保存的完整正文，再按「確認加入本機」。返回修改、關閉、換席或過五分鐘都要重新預覽。[本人短驗收](USER_SMOKE_TEST.md)
 
 ```json
 {"v":1,"kind":"handoff","note":"試走時，分開記錄轉彎次數與多走的距離。"}

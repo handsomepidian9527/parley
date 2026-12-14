@@ -47,6 +47,7 @@ import UniformTypeIdentifiers
     memory = false
     edit = UUID()
   }
+  @Published var reading: ReadingPair?
   @Published var report: String?
   @Published var removing: String?
   func quote(_ d: Desk, _ row: Object, decision: Bool = false, dissent: Bool = false) {
@@ -92,6 +93,7 @@ import UniformTypeIdentifiers
     creation = false
     editing = false
     memory = false
+    reading = nil
     report = nil
     removing = nil
     editingID = nil
@@ -222,6 +224,9 @@ extension View {
           split
         #endif
       }.typePage(t)
+        .accessibilityHidden(ui.reading != nil)
+        .overlay { if ui.reading != nil { t.canvas.ignoresSafeArea() } }
+        .sheet(item: $ui.reading) { pair in ReadingPanel(d: d, pair: pair).id(pair.id).typePage(t).fittedSheet(580) }
         .sheet(isPresented: $ui.pocketOpen) {
           if let pocket = d.compartment, let seat = d.member {
             PocketPanel(d: d, ui: ui, seat: seat, key: pocket.key).id(pocket.key).typePage(t).fittedSheet(500)

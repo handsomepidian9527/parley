@@ -851,8 +851,16 @@ struct Bubble: View {
             target: d.rows.first { $0.eventID == key }
           ) { d.jump(key) }
         }
-        if let comparison = Entry(d: d, ui: ui, row: row).comparison {
-          Quotation(title: "同題最近另一答 · \(comparison.0)", target: comparison.1) { d.jump(comparison.1.eventID) }
+        if let pair = d.comparison(row) {
+          Quotation(title: "同題最近另一答 · \(pair.role)", target: pair.peer) { d.jump(pair.peer.eventID) }
+          if report == nil && d.register.reports[pair.peer.eventID] == nil {
+            Button {
+              ui.reading = ReadingPair(
+                room: row.roomKey, source: row.eventID, peer: pair.peer.eventID)
+            } label: {
+              Label("隱去署名盲讀", systemImage: "eye.slash").minorAction(t)
+            }.buttonStyle(.plain).accessibilityHint("只在本機看兩則原文，不會送出或建立決定")
+          }
         }
         if let r = report { foot(r) }
       }
@@ -1480,21 +1488,24 @@ struct DotPanel: View {
         }
       } else {
         #if os(iOS) || PARLEY_MAC
-          TextField("手動輸入或貼上短文", text: $editor.text, axis: .vertical)
+          TextField("輸入或貼上一句話", text: $editor.text, axis: .vertical)
             .textFieldStyle(.plain).lineLimit(2...5).autocorrectionDisabled().onChange(of: editor.text) { _, _ in
               d.cancelDot()
             }
         #else
-          Text(verbatim: editor.text.isEmpty ? "手動輸入或貼上短文" : editor.text).foregroundStyle(t.quiet)
+          Text(verbatim: editor.text.isEmpty ? "輸入或貼上一句話" : editor.text).foregroundStyle(
+            editor.text.isEmpty ? t.quiet : t.ink)
         #endif
-        Text("單行最多 120 字，不含連結或點名。也可貼上 v1 JSON：").font(TypeScale.caption).foregroundStyle(t.quiet)
-        Text(verbatim: #"{"v":1,"kind":"handoff","note":"下一步"}"#).font(TypeScale.caption.monospaced())
+        Text("限一行、最多 120 字，不含連結或點名。").font(TypeScale.caption).foregroundStyle(t.quiet)
         Button {
           act { try d.previewDot(key, raw: editor.text) }
         } label: {
           Text("預覽交接").miniPrimary(t)
         }
         .disabled(editor.text.isEmpty)
+        DisclosureGroup("進階：JSON 範例") {
+          Text(verbatim: #"{"v":1,"kind":"handoff","note":"下一步"}"#).font(TypeScale.caption.monospaced())
+        }.font(TypeScale.small).foregroundStyle(t.quiet).tint(t.quiet)
       }
     }.padding(15).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
   }
@@ -1512,19 +1523,21 @@ struct DotPanel: View {
               }
             }
             Text("手動加入的 Dot 交接 · 未驗證來源").font(TypeScale.small.bold())
-            Text("沒有連接 Dot。只留在本機，不加入對話、筆記或模型請求。請勿貼入密碼或個資。")
+            Text("未連接 Dot。交接只存於本機，限此專線查看，不會加入對話、筆記或傳給模型。請勿貼上密碼或個資。")
               .font(TypeScale.small).foregroundStyle(t.quiet).lineSpacing(4)
             input
             if !editor.error.isEmpty { Text(editor.error).font(TypeScale.small) }
             if d.dotDraft == nil {
-              ForEach(d.dotNotes(key)) { item in
+              let notes = d.dotNotes(key)
+              if !notes.isEmpty { Text("已存於本機 · \(notes.count) 則").font(TypeScale.small.bold()) }
+              ForEach(Array(notes.enumerated()), id: \.element.id) { index, item in
                 VStack(alignment: .leading, spacing: 8) {
                   Text(verbatim: item.text).lineSpacing(5)
                   Button {
                     editor.removing = item.id.uuidString
                   } label: {
                     Text("刪除交接").minorAction(t)
-                  }
+                  }.accessibilityLabel("刪除第 \(index + 1) 則交接，共 \(notes.count) 則")
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
               }
             }

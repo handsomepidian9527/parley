@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines","--tools","--reflect","--dot-handoff"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -528,8 +528,9 @@ struct Plate:View {
     let content=ZStack{
       t.canvas
       if wide && sheet {
-        NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))
-        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:(["backlinks","history","readback"].contains(name) || name.hasPrefix("dot-") ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
+        if name.hasPrefix("blind-") {t.canvas.overlay(Color.black.opacity(0.16))}
+        else {NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))}
+        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:name.hasPrefix("blind-") ? 580:(["backlinks","history","readback"].contains(name) || name.hasPrefix("dot-") ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
       .environment(\.locale,Locale(identifier:"zh_Hant_TW"))
@@ -540,6 +541,38 @@ struct Plate:View {
     let url=out.appending(path:"\(wide ? "mac":"phone")-\(name)-\(scheme == .light ? "light":"dark").png")
     try data.write(to:url,options:.atomic)
     print(url.lastPathComponent,data.count)
+  }
+  if CommandLine.arguments.contains("--blind"){
+    let old=try Fixture(.helperResult), receipt=d.register.reports[report]!
+    d=old.d; ui=old.ui
+    d.input="";d.replyIDs=[]
+    let rows=d.rows, id=rows.last!.eventID
+    guard let pair=d.comparison(rows.last!), pair.topic=="有什麼盲點？" else {throw Trouble(code:"pair")}
+    let session=ReadingPair(room:d.book.room.roomKey,source:id,peer:pair.peer.eventID,reverse:true)
+    let titles=["OpenAI","Anthropic"]
+    for name in ["compare","blind-read","blind-reveal"]{
+      session.shown = name=="blind-reveal"
+      guard let read=session.resolve(d),zip(read.replies,titles).allSatisfy({$0.0.by.hasPrefix($0.1)}) else {throw Trouble(code:"reveal")}
+      for wide in [false,true]{for scheme in [ColorScheme.light,.dark]{
+        if name=="compare"{try plate(NativePlate(d:d,ui:ui,wide:wide),name,wide,scheme)}
+        else {try plate(ReadingPanel(d:d,pair:session),name,wide,scheme,true)}
+      }}
+    }
+    for row in rows where row.status != "review" {
+      d.rows=rows.filter{$0.eventID != row.eventID}
+      precondition(session.resolve(d)==nil)
+    }
+    d.rows=rows
+    d.rows[rows.count-2]["body"]="助手：甲\n請獨立審查這個問題：不同題"
+    precondition(session.resolve(d)==nil)
+    d.rows=rows
+    d.line=d.team.members.first!.id
+    precondition(session.resolve(d)==nil)
+    d.line=nil
+    d.register.reports[pair.peer.eventID]=receipt
+    precondition(session.resolve(d)==nil && d.batch==nil && !d.sending)
+    print("Blind fixture: 2 authors, fixed order, missing replies, parents, quote, topic mismatch, direct and receipt excluded.")
+    return
   }
   if CommandLine.arguments.contains("--tools"){
     let sample=try MacTools(URL.currentDirectory().appending(path:"target/debug/parley-group"))
@@ -598,7 +631,7 @@ struct Plate:View {
     ui.enter(d,space,a.id)
     if dot {
       let key=d.compartment!.key, editor=PocketEditor()
-      let raw = #"{"v":1,"kind":"handoff","note":"試走時，分開記錄轉彎次數與多走的距離。"}"#
+      let raw = "試走時，分開記錄轉彎次數與多走的距離。"
       for name in ["dot-line","dot-input","dot-preview","dot-saved"]{
         if name=="dot-input"{editor.text=raw}
         if name=="dot-saved"{try d.confirmDot(d.previewDot(key,raw:raw),raw:raw);editor.text=""}

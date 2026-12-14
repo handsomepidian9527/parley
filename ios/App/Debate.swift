@@ -106,38 +106,17 @@ struct Quotation: View {
   }
 }
 
-struct Entry: View {
-  @Environment(\.tones) var t
-  @ObservedObject var d: Desk
-  @ObservedObject var ui: HomeState
-  let row: Object
-  var marked = false
-  var own: Bool {
-    !row.helper && row.str("source") == "owner"
-      && !["current", "conflict", "history", "foreign", "dissent"].contains(row.status)
-  }
-  var links: [String] {
-    if row.status == "ask", !row.mask,
-      d.rows.contains(where: { $0.str("parent") == row.eventID && $0.status == "answer" })
-    {
-      return []
-    }
-    var ids = row.replaced + row.related
-    if row.status == "answer", !row.str("parent").isEmpty {
-      let ask = d.rows.first { $0.eventID == row.str("parent") }
-      ids += (ask?.mask == false && ask?.related.isEmpty == false ? ask?.related : nil) ?? [row.str("parent")]
-    }
-    return ids.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
-  }
+extension Desk {
   // A matching answer is another point of view, not a challenge or a vote.
-  var comparison: (String, Object)? {
-    guard row.status == "answer", row.mask, row.str("source") == "model" else { return nil }
-    let asks = d.rows.filter {
+  func comparison(_ row: Object) -> (role: String, peer: Object, mine: String, topic: String)? {
+    guard line == nil, book.room.roomKey == row.roomKey, row.status == "answer", row.mask, row.str("source") == "model"
+    else { return nil }
+    let asks = rows.filter {
       $0.roomKey == row.roomKey && $0.status == "ask" && $0.mask && $0.str("source") == "owner"
         && $0.text.hasPrefix("助手：")
     }
     guard let mine = asks.first(where: { $0.eventID == row.str("parent") }),
-      mine.related.allSatisfy({ id in d.rows.contains { $0.eventID == id && $0.roomKey == row.roomKey } })
+      mine.related.allSatisfy({ id in rows.contains { $0.eventID == id && $0.roomKey == row.roomKey } })
     else { return nil }
     let topic = mine.text.drop { !$0.isNewline }
     guard topic.hasPrefix("\n請獨立審查這個問題：") else { return nil }
@@ -145,51 +124,72 @@ struct Entry: View {
     for ask in asks where ask.related == mine.related && ask.text.drop(while: { !$0.isNewline }) == topic {
       titles[ask.eventID] = String(ask.text.prefix { !$0.isNewline })
     }
-    for answer in d.rows.reversed() where answer.roomKey == row.roomKey && answer.status == "answer" && answer.mask {
+    for answer in rows.reversed() where answer.roomKey == row.roomKey && answer.status == "answer" && answer.mask {
       guard let title = titles[answer.str("parent")], answer.str("source") == "model" else { continue }
-      if answer.author != row.author || title != titles[row.str("parent")] { return (title, answer) }
+      if let mine = titles[row.str("parent")], answer.author != row.author || title != mine {
+        return (title, answer, mine, String(topic.dropFirst("\n請獨立審查這個問題：".count)))
+      }
     }
     return nil
   }
-  var tag: String {
-    if row.status == "answer"
-      && links.contains(where: { id in d.rows.contains { $0.eventID == id && $0.status == "answer" } })
-    {
-      return "挑戰"
-    }
-    return row.helper ? "本議室角色" : labels[row.status] ?? "紀錄"
+}
+
+// Only the two local IDs and this opening's permutation live in presentation state.
+@MainActor final class ReadingPair: ObservableObject, Identifiable {
+  let room: String, source: String, peer: String, reverse: Bool
+  @Published var shown = false
+  init(room: String, source: String, peer: String, reverse: Bool = .random()) {
+    (self.room, self.source, self.peer, self.reverse) = (room, source, peer, reverse)
   }
-  @ViewBuilder var more: some View {
-    if !row.mask && !privateLink(row.text) { Button("引用這句提問") { ui.reply(d, row, "note") } }
-    if row.str("kind") == "decision" && row.status != "foreign" {
-      Button("提出異議") { ui.reply(d, row, "dissent") }
-    }
-    Button("刪除原文", role: .destructive) { ui.deleting = row.eventID }.disabled(d.sending)
+  func resolve(_ d: Desk) -> (question: String, replies: [(by: String, text: String)])? {
+    guard d.book.room.roomKey == room, d.register.reports[source] == nil, d.register.reports[peer] == nil,
+      let row = d.rows.first(where: { $0.eventID == source }),
+      let pair = d.comparison(row), pair.peer.eventID == peer
+    else { return nil }
+    let a = (row.author + " · " + pair.mine, row.text)
+    let b = (pair.peer.author + " · " + pair.role, pair.peer.text)
+    return (pair.topic, reverse ? [b, a] : [a, b])
   }
-  var header: some View {
-    let (symbol, color) = t.speaker(row)
-    return HStack(spacing: 7) {
-      if !own {
-        Image(systemName: symbol).font(TypeScale.small.bold()).foregroundStyle(color).accessibilityHidden(true)
-      }
-      Text(row.author).font(TypeScale.small.weight(.semibold)).foregroundStyle(color).layoutPriority(row.mask ? 1 : 0)
-      Text(tag).font(TypeScale.caption.bold())
-        .foregroundStyle(
-          ["dissent", "conflict", "current"].contains(row.status) ? t.ink : t.quiet)
-      Spacer(minLength: 0)
-      Text(row.clock).font(TypeScale.compact).foregroundStyle(t.quiet)
-      #if os(iOS)
-        Menu {
-          more
-        } label: {
-          dots
-        }.accessibilityLabel("\(row.author)這句的其他動作")
-      #else
-        dots
-      #endif
-    }
+}
+
+struct ReadingPanel: View {
+  @ObservedObject var d: Desk
+  @ObservedObject var pair: ReadingPair
+  @Environment(\.tones) var t
+  @Environment(\.dismiss) var dismiss
+  var body: some View {
+    VStack(spacing: 0) {
+      SheetTitle(name: "同題盲讀") { dismiss() }
+      Viewport {
+        if let reading = pair.resolve(d) {
+          VStack(alignment: .leading, spacing: 17) {
+            Text(verbatim: reading.question).font(TypeScale.key).accessibilityAddTraits(.isHeader)
+            Text(pair.shown ? "署名已揭曉。順序不變，不會自動拍板。" : "只隱去署名。原文可能自述身分；本次順序隨機，揭曉時不換位。")
+              .font(TypeScale.small).foregroundStyle(t.quiet).lineSpacing(3)
+            ForEach(0..<2, id: \.self) { i in
+              let item = reading.replies[i]
+              VStack(alignment: .leading, spacing: 9) {
+                Text(i == 0 ? "回答 A" : "回答 B").font(TypeScale.small.bold()).accessibilityAddTraits(.isHeader)
+                if pair.shown { Text(verbatim: item.by).font(TypeScale.caption).foregroundStyle(t.quiet) }
+                Text(verbatim: item.text).lineSpacing(5)
+              }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
+            }
+            if !pair.shown { MainAction("揭曉兩位作者") { pair.shown = true } }
+          }.padding(18)
+        } else {
+          Blank(symbol: "text.magnifyingglass", title: "這組回答已無法對讀", detail: "原句或配對已變更。請回議室重新查看。")
+        }
+      }.id(pair.shown)
+    }.background(t.canvas)
   }
-  var dots: some View { Image(systemName: "ellipsis").foregroundStyle(t.quiet).iconHit("更多動作") }
+}
+
+// Legacy preview plates reuse the same timeline bubble as the shipping app.
+struct Entry: View {
+  @Environment(\.tones) var t
+  @ObservedObject var d: Desk
+  @ObservedObject var ui: HomeState
+  let row: Object
   func action(_ title: String, _ tap: @escaping () -> Void) -> some View {
     Button(action: tap) { Text(title).iconHit(title) }.buttonStyle(.plain)
   }
@@ -224,32 +224,9 @@ struct Entry: View {
   }
   var body: some View {
     VStack(alignment: .leading, spacing: 5) {
-      header
-      ForEach(links, id: \.self) { id in
-        Quotation(
-          title: row.replaced.contains(id) ? "取代" : row.status == "dissent" ? "反駁" : "回應",
-          target: d.rows.first { $0.eventID == id }
-        ) {
-          d.jump(id)
-        }
-      }
-      Text(verbatim: row.text).font(["current", "conflict"].contains(row.status) ? TypeScale.key : TypeScale.body)
-        .foregroundStyle(row.status == "history" ? t.quiet : t.ink).lineSpacing(3).textSelection(.enabled)
-        .fixedSize(horizontal: false, vertical: true).padding(.bottom, 6)
-      if let (role, peer) = comparison {
-        let label = role.count > 22 ? String(role.prefix(22)) + "…" : role
-        Quotation(title: "同題最近另一答 · \(label) ·", target: peer) { d.jump(peer.eventID) }
-      }
-      if row.mask && !row.helper {
-        Label(["ask", "answer"].contains(row.status) ? "紀錄不再轉送" : "只留本機", systemImage: "lock.fill").font(
-          TypeScale.caption
-        ).foregroundStyle(t.quiet)
-      }
+      Bubble(d: d, ui: ui, row: row, wide: false, newest: false)
       actions
-    }.padding(.horizontal, 15).padding(.bottom, 6).paper(own ? t.wash : t.card)
-      .overlay(RoundedRectangle(cornerRadius: 18).stroke(marked ? t.action : Color.clear, lineWidth: 3))
-      .padding(.leading, own ? 40 : 0).padding(.trailing, own ? 0 : row.status == "note" ? 22 : 0)
-      .contextMenu { more }
+    }
   }
 }
 
