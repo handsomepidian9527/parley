@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -600,6 +600,54 @@ struct Plate:View {
     print("Same batch: cancelled 0; two fresh mock receipts; one last-reply entry; order/labels stable. Changed IDs, room, parent, source, quote, text, mock, private, stale, filter, three recipients, extra or missing answers all rejected. No writes or dispatch on read; deleted citation closes pair.")
     return
   }
+  if CommandLine.arguments.contains("--gemini") {
+    guard d.select(room,team:team) else {throw Trouble(code:"select")}
+    let key=d.geminiKey, first="先讓兩位新手試用，記錄第一次卡住的位置。"
+    let second="如果三人卡在同一步，暫停下一批。"
+    let editor=PocketEditor()
+    func capture(_ name:String,_ scope:String) throws {
+      for wide in [true,false] {for scheme in [ColorScheme.light,.dark] {
+        // A rendered sheet is torn down after each frame; onDisappear intentionally cancels its draft.
+        if name=="gemini-confirm" || name=="gemini-dot" {try d.previewDot(scope,raw:editor.text)}
+        try plate(DotPanel(d:d,key:scope,editor:editor),name,wide,scheme,true)
+      }}
+    }
+    d.input="共用草稿，不會被取代"
+    editor.text=first
+    try capture("gemini-input",key)
+    try capture("gemini-confirm",key)
+    try d.confirmDot(d.previewDot(key,raw:first),raw:first)
+    precondition(d.dotNotes(key).map(\.text)==[first] && d.batch==nil && d.rows.isEmpty)
+    try d.confirmDot(d.previewDot(key,raw:second),raw:second)
+    precondition(d.input=="共用草稿，不會被取代" && d.register.reports.isEmpty && d.register.pockets==nil)
+    editor.text=""
+    d=Desk(folder:folder)
+    ui.visit(d,room)
+    precondition(d.dotNotes(key).map(\.text)==[second,first] && d.inbox.isEmpty && d.previous.isEmpty)
+    try capture("gemini-history",key)
+    editor.text="https://example.invalid/share/test"
+    editor.apply{try d.previewDot(key,raw:editor.text)}
+    precondition(!editor.error.isEmpty && d.dotDraft==nil && d.dotNotes(key).count==2)
+    try capture("gemini-rejected",key)
+    ui.enter(d,room,team.members[0].id)
+    let direct=d.compartment!.key
+    precondition(d.dotNotes(key).isEmpty && d.dotNotes(direct).isEmpty)
+    editor.text="下次先確認試用人數。"
+    editor.apply{try d.previewDot(direct,raw:editor.text)}
+    precondition(d.dotDraft?.key==direct)
+    try capture("gemini-dot",direct)
+    try d.confirmDot(d.previewDot(direct,raw:editor.text),raw:editor.text)
+    ui.visit(d,room)
+    precondition(d.dotNotes(direct).isEmpty && d.dotNotes(key).map(\.text)==[second,first])
+    team.members.removeFirst()
+    try d.replaceTeam(team)
+    precondition(d.dotNotes(key).count==2 && d.batch==nil && d.rows.isEmpty && d.register.reports.isEmpty)
+    d.remove(nil,confirmedWipe:true)
+    let wiped=Desk(folder:folder)
+    precondition(wiped.register.gemini==nil && wiped.register.pockets==nil && wiped.rows.isEmpty)
+    print("Gemini: scoped re-open, original draft, rejected link, Dot isolation, seat removal, wipe passed. No calls.")
+    return
+  }
   if CommandLine.arguments.contains("--decision-check") {
     func capture(_ name: String, memory: Bool = false) throws {
       for wide in [true,false] { for scheme in [ColorScheme.light,.dark] {
@@ -784,7 +832,7 @@ struct Plate:View {
       if wide && sheet {
         if name.hasPrefix("blind-") {t.canvas.overlay(Color.black.opacity(0.16))}
         else {NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))}
-        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:name.hasPrefix("blind-") ? 580:(["backlinks","history","readback"].contains(name) || name.hasPrefix("dot-") ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
+        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:name.hasPrefix("blind-") ? 580:(["backlinks","history","readback"].contains(name) || name.hasPrefix("dot-") || name.hasPrefix("gemini-") ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
       .environment(\.locale,Locale(identifier:"zh_Hant_TW"))

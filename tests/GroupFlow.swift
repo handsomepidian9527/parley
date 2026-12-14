@@ -88,8 +88,7 @@ extension Desk {
     d.reset()
     d.typed("mail@example.org")
     precondition(!d.completing)
-    ui.speakerID = team.members.first?.id
-    ui.filter = "無關"
+    (ui.speakerID, ui.filter) = (team.members.first?.id, "無關")
     pane.show(reason)
     precondition(ui.speakerID == nil && ui.filter.isEmpty && d.focus == reason)
     var chain = d.book
@@ -150,8 +149,7 @@ extension Desk {
     precondition(d.batch == nil && d.rows.count == 1 && d.rows[0].mask)
     let form = SetupForm()
     form.team = Team(members: (1...4).map { Member(name: String(repeating: "A", count: 21) + String($0), duty: "核對") })
-    form.name = form.team.members.map(\.name).joined(separator: "、")
-    form.title = "合成測試"
+    (form.name, form.title) = (form.team.members.map(\.name).joined(separator: "、"), "合成測試")
     precondition(form.name.count > 80 && !form.canSave(editing: false) && form.canSave(editing: true))
     var n = d.book
     let old = try n.add("舊", kind: "decision")
@@ -215,8 +213,7 @@ extension Desk {
     precondition(d.rows.count == 4 && !FileManager.default.fileExists(atPath: d.profiles.folder.path))
     d.message = nil
     d.profiles.home[.claudeA] = good
-    d.submit()
-    let ready = try d.testRelay(nil, replacing: d.batch, omit: true)
+    let ready = try d.testRelay(nil, replacing: d.testCard(), omit: true)
     await d.dispatch(ready)
     guard d.message == nil else { throw Trouble(code: "reconcile") }
     precondition(
@@ -278,8 +275,7 @@ extension Desk {
     var all = Set<AvatarSpec>()
     for s in 0...5 { for p in 0...5 { for e in 0...3 { all.insert(AvatarSpec(shape: s, palette: p, eyes: e)) } } }
     precondition(all.count == 144 && all.allSatisfy(\.valid))
-    let samples = try Set(all.map { try render($0) })
-    precondition(samples.count == 144)
+    precondition((try? Set(all.map { try render($0) }).count) == 144)
     precondition(!AvatarSpec(shape: 6, palette: 0, eyes: 0).valid && !AvatarSpec(shape: 1, palette: 0, eyes: 4).valid)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let source = root.appending(path: "synthetic.jpg")
@@ -296,8 +292,7 @@ extension Desk {
     precondition((try? Data(contentsOf: source))?.range(of: Data(marker.utf8)) != nil)
     let compressed = try PortraitFile.load(source)
     precondition(PortraitFile.picture(compressed)?.width == 144 && compressed.range(of: Data(marker.utf8)) == nil)
-    let png = try PortraitFile.thumbnail(compressed)
-    precondition(PortraitFile.picture(png)?.height == 144)
+    precondition((try? PortraitFile.picture(PortraitFile.thumbnail(compressed))?.height) == 144)
     let src = CGImageSourceCreateWithData(compressed as CFData, nil)!
     let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil)! as! [CFString: Any]
     precondition(props[kCGImagePropertyExifDictionary] == nil && props[kCGImagePropertyGPSDictionary] == nil)
@@ -479,8 +474,7 @@ extension Desk {
   @MainActor static func r1Routes() async throws {
     let ((root, opened, ui), input) = (fixture("r1names"), SetupForm())
     input.name = "校園導航"
-    input.add(Member(name: "A", duty: "路徑比較"))
-    input.add(Member(name: "B", duty: "人因研究"))
+    for (name, duty) in [("A", "路徑比較"), ("B", "人因研究")] { input.add(Member(name: name, duty: duty)) }
     input.team.members[1].automaticTopic = nil
     input.team.members[1].name = "自訂姓名"
     let a = input.team.members[0].id
@@ -488,8 +482,7 @@ extension Desk {
     ui.enter(opened, .first, a)
     try opened.keepNote(opened.compartment!.key, text: "ONLY_OLD_ENGINE")
     let (d, reopen) = (Desk(folder: root), SetupForm())
-    reopen.name = input.name
-    reopen.team = d.team
+    (reopen.name, reopen.team) = (input.name, d.team)
     precondition(reopen.team.members[0].name == "模擬.校園導航")
     for i in reopen.team.members.indices { reopen.team.members[i].engine = .anthropic }
     reopen.refreshNames()
@@ -509,9 +502,8 @@ extension Desk {
     _ = try data.add("非共享", kind: "note", local: true)
     let (why, diff) = try (data.add("缺依據", kind: "dissent", refs: [note]), data.add("不足", kind: "dissent", refs: [pin]))
     try d.commit(data)
-    let direct = try d.testCard()
+    let (direct, expected) = try (d.testCard(), Set([note, pin, why, diff]))
     precondition(direct.draft.omitNotes && !direct.lanes[0].payload.str("question").contains("ONLY_OLD_ENGINE"))
-    let expected = Set([note, pin, why, diff])
     precondition(Set(direct.lanes[0].quotes.map(\.eventID)) == expected && direct.draft.refs.isEmpty)
     d.relay(nil, replacing: direct, omit: false)
     precondition(d.batch?.lanes[0].payload.str("question").contains("ONLY_OLD_ENGINE") == true)

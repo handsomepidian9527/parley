@@ -1,6 +1,6 @@
 # Parley v0.1
 
-**[盲讀與收件大字版 32 張、歷史 309 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
+**[Gemini 手動回覆 20 張、歷史 341 張](docs/MORNING_REVIEW.md)**　[產品差距與定價假設](docs/PRD_GAP.md) · [設計規格](docs/DESIGN_SYSTEM.md) · [研究來源](docs/UI_UX_RESEARCH.md) · [上架前檢核](docs/PRE_RELEASE.md) · [Android 交接](docs/ANDROID_HANDOFF.md) · [驗證紀錄](MAINTENANCE_LOG.md)
 
 這是原生 iPhone、iPad 與 macOS 共用 SwiftUI 的離線優先議室工作台。角色可以回覆，只有你能決定哪些人看到哪些原句。已實作的主持人只提議，不執行後續派工。這不是第三方帳號匯入、個人 Dot 連接或雲端同步。
 
@@ -11,6 +11,8 @@
 **點名時**先看輸入旁的通道提示；送出仍須核對。本次開啟期間，沒有私有脈絡的多席提問有回條時，最後一份回覆下方標示本批收到幾份。未收到不代表未計費。
 
 **兩席同題 → 最後一答 → 隱去署名盲讀**：在本機隨機排列兩答，按「揭曉兩位作者」後，席名和通道會出現在原本的 A、B 標題上。限本次開啟期間可核實的同批兩席、相同可分享引文，無私筆、轉述或 Git 摘錄。原文仍可能透露身分。舊助手的「同題最近另一答」入口保留。
+
+**共用議室 → 輸入區左下選單 → Gemini App／網頁（手動）**：從你自己的 Gemini 對話複製一句非敏感文字，貼入、逐字核對、確認才存。再從同一選單看或刪。這個本機回覆串不會被點名，不接 Google 或 AGY、不認證來源，不交給其他席位或匯出。
 
 **1:1 專線 → Dot 交接**：直接手動貼入一句話（進階可用 v1 JSON），預覽後只存本席本機，不進模型請求。「Dot」是未驗證的來源說明，不代表已連線。[本人短驗收與範例](docs/USER_SMOKE_TEST.md)
 

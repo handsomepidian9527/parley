@@ -1041,6 +1041,7 @@ struct MessageBar: View {
                   }
                 }
               }
+              Button("Gemini App／網頁（手動）", systemImage: "quote.bubble") { ui.manual = d.geminiKey }
               ForEach(["note", "decision", "dissent", "wake", "pin", "work", "bookmark"], id: \.self) { k in
                 Button(
                   ["note": "僅記錄背景", "decision": "拍板為決定", "dissent": "標記為異議", "wake": "點名席位"][k] ?? labels[k] ?? ""
@@ -1062,7 +1063,9 @@ struct MessageBar: View {
               Button("清空草稿", role: .destructive) { d.reset() }
             } label: {
               selector
-            }.fixedSize(horizontal: false, vertical: true)
+            }.fixedSize(horizontal: false, vertical: true).sheet(isPresented: present($ui.manual)) {
+              if let manual = ui.manual { DotPanel(d: d, key: manual).id(manual).typePage(t).fittedSheet(500) }
+            }
           #else
             selector
           #endif
@@ -1140,9 +1143,10 @@ struct DirectLinks: View {
   @Published var removing: String?
   @Published var text = ""
   @Published var error = ""
-  func apply(_ operation: () throws -> Void) {
+  func apply(clear: Bool = false, _ operation: () throws -> Void) {
     do {
       try operation()
+      if clear { text = "" }
       error = ""
     } catch { self.error = error.localizedDescription }
   }
@@ -1274,11 +1278,7 @@ struct DirectLine: View {
         .font(TypeScale.caption).foregroundStyle(t.quiet)
       compose
     }.frame(maxWidth: 740).frame(maxWidth: .infinity).background(t.canvas).buttonStyle(.plain)
-      .alert(
-        "刪除此句和由它摘出的筆記？",
-        isPresented: Binding(get: { editor.removing != nil }, set: { if !$0 { editor.removing = nil } }),
-        presenting: editor.removing
-      ) { id in
+      .alert("刪除此句和由它摘出的筆記？", isPresented: present($editor.removing), presenting: editor.removing) { id in
         Button("取消", role: .cancel) {}
         Button("刪除", role: .destructive) {
           d.attempt {
@@ -1323,12 +1323,8 @@ struct PocketPanel: View {
       let label = Text("曾附於 \(items.count) 次核對")
       VStack(alignment: .leading, spacing: 6) {
         #if os(iOS) || PARLEY_MAC
-          DisclosureGroup(
-            isExpanded: Binding(
-              get: { editor.opened == note.id },
-              set: { editor.opened = $0 ? note.id : nil }
-            )
-          ) {
+          let expanded = Binding(get: { editor.opened == note.id }, set: { editor.opened = $0 ? note.id : nil })
+          DisclosureGroup(isExpanded: expanded) {
             links(items)
           } label: {
             label.frame(minHeight: 44)
@@ -1353,15 +1349,10 @@ struct PocketPanel: View {
       }
       Text(verbatim: note.text).font(TypeScale.body).lineSpacing(5)
       references(note)
+      let revise = { (keep: Bool) in editor.apply { try d.reviseNote(key, id: note.id, keep: keep) } }
       HStack(spacing: 10) {
-        if !note.kept {
-          Button(
-            action: { editor.apply { try d.reviseNote(key, id: note.id, keep: true) } },
-            label: { Text("保留為長期筆記").miniPrimary(t) })
-        }
-        Button(
-          action: { editor.apply { try d.reviseNote(key, id: note.id, keep: false) } },
-          label: { Text(note.kept ? "移除筆記" : "捨棄").minorAction(t) })
+        if !note.kept { Button(action: { revise(true) }) { Text("保留為長期筆記").miniPrimary(t) } }
+        Button(action: { revise(false) }) { Text(note.kept ? "移除筆記" : "捨棄").minorAction(t) }
       }
     }.padding(14).paper(t.card)
   }
@@ -1420,12 +1411,7 @@ struct PocketPanel: View {
                 Text("手動新增私有筆記").foregroundStyle(t.quiet)
               #endif
               Spacer(minLength: 1)
-              Button {
-                editor.apply {
-                  try d.keepNote(key, text: editor.text)
-                  editor.text = ""
-                }
-              } label: {
+              Button(action: { editor.apply(clear: true) { try d.keepNote(key, text: editor.text) } }) {
                 Text("新增").minorAction(t)
               }
             }.padding(10).paper(t.card)
@@ -1445,29 +1431,26 @@ struct DotPanel: View {
   @StateObject var editor = PocketEditor()
   @Environment(\.tones) var t
   @Environment(\.dismiss) var dismiss
-  @ViewBuilder var input: some View {
+  var gemini: Bool { key == d.geminiKey }
+  var noun: String { gemini ? "回覆" : "交接" }
+  var input: some View {
     VStack(alignment: .leading, spacing: 10) {
       if let draft = d.dotDraft, draft.key == key {
-        Text("核對後只加入這條專線").font(TypeScale.small.bold())
+        Text(gemini ? "只加入本議室的本機回覆串" : "核對後只加入這條專線").font(TypeScale.small.bold())
         Text(verbatim: draft.text).font(TypeScale.body).lineSpacing(5)
         Text("有效至 " + draft.until.formatted(date: .omitted, time: .standard)).font(TypeScale.caption).foregroundStyle(
           t.quiet)
         HStack {
           Button(action: d.cancelDot) { Text("返回修改").minorAction(t) }
           Spacer()
-          Button {
-            editor.apply {
-              try d.confirmDot(draft, raw: editor.text)
-              editor.text = ""
-            }
-          } label: {
+          Button(action: { editor.apply(clear: true) { try d.confirmDot(draft, raw: editor.text) } }) {
             Text("確認加入本機").miniPrimary(t)
           }
         }
       } else {
         #if os(iOS) || PARLEY_MAC
           TextField("輸入或貼上一句話", text: $editor.text, axis: .vertical)
-            .textFieldStyle(.plain).lineLimit(2...5).autocorrectionDisabled().onChange(of: editor.text) { _, _ in
+            .textFieldStyle(.plain).lineLimit(2...5).autocorrectionDisabled().onChange(of: editor.text) {
               d.cancelDot()
             }
         #else
@@ -1475,32 +1458,37 @@ struct DotPanel: View {
             editor.text.isEmpty ? t.quiet : t.ink)
         #endif
         Text("限一行、最多 120 字，不含連結或點名。").font(TypeScale.caption).foregroundStyle(t.quiet)
-        Button(
-          action: { editor.apply { try d.previewDot(key, raw: editor.text) } }, label: { Text("預覽交接").miniPrimary(t) }
-        )
-        .disabled(editor.text.isEmpty)
-        DisclosureGroup("進階：JSON 範例") {
-          Text(verbatim: #"{"v":1,"kind":"handoff","note":"下一步"}"#).font(TypeScale.caption.monospaced())
-        }.font(TypeScale.small).foregroundStyle(t.quiet).tint(t.quiet)
+        Button(action: { editor.apply { try d.previewDot(key, raw: editor.text) } }) {
+          Text("預覽" + noun).miniPrimary(t)
+        }.disabled(editor.text.isEmpty)
+        if !gemini {
+          DisclosureGroup("進階：JSON 範例") {
+            Text(verbatim: #"{"v":1,"kind":"handoff","note":"下一步"}"#).font(TypeScale.caption.monospaced())
+          }.font(TypeScale.small).foregroundStyle(t.quiet).tint(t.quiet)
+        }
       }
     }.padding(15).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
   }
   var body: some View {
     VStack(spacing: 0) {
-      SheetTitle(name: "本機交接") { dismiss() }
+      SheetTitle(name: gemini ? "Gemini App／網頁（手動）" : "本機交接") { dismiss() }
       Viewport {
-        if let p = d.compartment, p.key == key, let seat = d.member {
+        if d.manualScope(key) {
           VStack(alignment: .leading, spacing: 16) {
-            HStack {
-              Face(member: seat, size: 44)
-              VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: d.book.room.label).font(TypeScale.caption).foregroundStyle(t.quiet)
+            Text(verbatim: d.book.room.label).font(TypeScale.caption).foregroundStyle(t.quiet)
+            if let seat = d.member {
+              HStack {
+                Face(member: seat, size: 44)
                 Text(verbatim: seat.name).font(TypeScale.key)
               }
             }
-            Text("手動加入的 Dot 交接 · 未驗證來源").font(TypeScale.small.bold())
-            Text("未連接 Dot。交接只存於本機，限此專線查看，不會加入對話、筆記或傳給模型。請勿貼上密碼或個資。")
-              .font(TypeScale.small).foregroundStyle(t.quiet).lineSpacing(4)
+            Text(gemini ? "手動回覆 · 未驗證來源" : "手動加入的 Dot 交接 · 未驗證來源").font(TypeScale.small.bold())
+            Text(
+              gemini
+                ? "從 Gemini 複製一句回覆，不貼分享連結或個資。只存於本機這間議室，不可點名、不匯出、不傳給模型。未連接 Google 帳號或 AGY。"
+                : "未連接 Dot。交接只存於本機，限此專線查看，不會加入對話、筆記或傳給模型。請勿貼上密碼或個資。"
+            )
+            .font(TypeScale.small).foregroundStyle(t.quiet).lineSpacing(4)
             input
             if !editor.error.isEmpty { Text(editor.error).font(TypeScale.small) }
             if d.dotDraft == nil {
@@ -1508,9 +1496,10 @@ struct DotPanel: View {
               if !notes.isEmpty { Text("已存於本機 · \(notes.count) 則").font(TypeScale.small.bold()) }
               ForEach(Array(notes.enumerated()), id: \.element.id) { index, item in
                 VStack(alignment: .leading, spacing: 8) {
+                  if gemini { Text("Gemini（手動）· 未驗證").font(TypeScale.caption.bold()).foregroundStyle(t.quiet) }
                   Text(verbatim: item.text).lineSpacing(5)
-                  Button(action: { editor.removing = item.id.uuidString }, label: { Text("刪除交接").minorAction(t) })
-                    .accessibilityLabel("刪除第 \(index + 1) 則交接，共 \(notes.count) 則")
+                  Button(action: { editor.removing = item.id.uuidString }) { Text("刪除" + noun).minorAction(t) }
+                    .accessibilityLabel("刪除第 \(index + 1) 則\(noun)，共 \(notes.count) 則")
                 }.padding(14).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
               }
             }
@@ -1518,11 +1507,7 @@ struct DotPanel: View {
         }
       }
     }.background(t.canvas).buttonStyle(.plain).onDisappear { if d.dotDraft?.key == key { d.cancelDot() } }
-      .alert(
-        "刪除此專線的這則本機交接？",
-        isPresented: Binding(get: { editor.removing != nil }, set: { if !$0 { editor.removing = nil } }),
-        presenting: editor.removing
-      ) { value in
+      .alert("刪除這則本機\(noun)？", isPresented: present($editor.removing), presenting: editor.removing) { value in
         Button("取消", role: .cancel) {}
         Button("刪除", role: .destructive) {
           if let id = UUID(uuidString: value) { editor.apply { try d.deleteDot(key, id: id, confirmed: true) } }

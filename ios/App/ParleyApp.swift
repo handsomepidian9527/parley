@@ -29,6 +29,7 @@ extension Desk {
 @MainActor final class HomeState: ObservableObject {
   @Published var openPatch = false
   @Published var pocketOpen = false
+  @Published var manual: String?
   func enter(_ d: Desk, _ room: Room, _ id: String) {
     guard !d.sending, d.roster(room).members.contains(where: { $0.id == id }) else { return }
     visit(d, room)
@@ -48,6 +49,7 @@ extension Desk {
   @Published var seats = false
   @Published var speakerID: String?
   func resetFilter() {
+    manual = nil
     speakerID = nil
     filter = ""
     seats = false
@@ -229,7 +231,6 @@ extension Desk {
     attaching = false
     resetFilter()
     search = ""
-    filter = ""
     expanded = false
 
     targets = [:]
@@ -440,7 +441,7 @@ extension View {
         }.environment(\.portraits, d.register.portraits ?? [:])
     }
   }
-  func present<T>(_ value: Binding<T?>) -> Binding<Bool> {
-    Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
-  }
 #endif
+func present<T>(_ value: Binding<T?>) -> Binding<Bool> {
+  Binding(get: { value.wrappedValue != nil }, set: { if !$0 { value.wrappedValue = nil } })
+}

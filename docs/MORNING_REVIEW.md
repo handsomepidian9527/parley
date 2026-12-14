@@ -1,4 +1,20 @@
-# Parley｜盲讀時用標題找回同一個回答
+# Parley｜把自選的 Gemini 回覆留在這間議室
+
+1. 在共用議室打開輸入區左下的模式選單（通常顯示「記錄觀點」），選「Gemini App／網頁（手動）」。先用範例「如果三人卡在同一步，暫停下一批。」試一次。不要建立分享連結。
+2. 看清楚專案、議室與完整原文。按「返回修改」或關閉，不會加入。按「確認加入本機」才儲存。限單行 1–120 字、512 UTF-8 位元組；前後不加空白，不接受網址、點名、指令格式或 Dot 交接 JSON。
+3. 再從同一選單查看或逐筆刪除。本機回覆串與席位、Dot 專線分開；不會成為共享紀錄、席位筆記、提問、交接摘要或匯出。系統備份仍可能另有副本。來源未驗證，無法從 Parley 登入、詢問 Gemini、讀額度或切換帳號；AGY 正式派送仍停用。
+
+| 合成內容 | Mac | iPhone |
+|---|---|---|
+| 僅一段自選文字 | [淺](previews/native/mac-gemini-input-light.png)／[深](previews/native/mac-gemini-input-dark.png) | [淺](previews/native/phone-gemini-input-light.png)／[深](previews/native/phone-gemini-input-dark.png) |
+| 核對本機目的與原文 | [淺](previews/native/mac-gemini-confirm-light.png)／[深](previews/native/mac-gemini-confirm-dark.png) | [淺](previews/native/phone-gemini-confirm-light.png)／[深](previews/native/phone-gemini-confirm-dark.png) |
+| 重開後的兩筆回覆 | [淺](previews/native/mac-gemini-history-light.png)／[深](previews/native/mac-gemini-history-dark.png) | [淺](previews/native/phone-gemini-history-light.png)／[深](previews/native/phone-gemini-history-dark.png) |
+| 擋下分享連結 | [淺](previews/native/mac-gemini-rejected-light.png)／[深](previews/native/mac-gemini-rejected-dark.png) | [淺](previews/native/phone-gemini-rejected-light.png)／[深](previews/native/phone-gemini-rejected-dark.png) |
+| 對照：同室的 Dot 專線仍獨立 | [淺](previews/native/mac-gemini-dot-light.png)／[深](previews/native/mac-gemini-dot-dark.png) | [淺](previews/native/phone-gemini-dot-light.png)／[深](previews/native/phone-gemini-dot-dark.png) |
+
+執行 `bash tools/render_previews/render.sh --gemini`。以上為共用 SwiftUI 視圖的靜態圖，輸入框以同一文字靜態呈現，非模擬器或實機截圖。沒有操作系統選單、鍵盤、剪貼簿、Google 帳號或線上模型。[本人短驗收](USER_SMOKE_TEST.md)
+
+## 盲讀時用標題找回同一個回答
 
 1. 離線點名兩席模擬，核對、確認，再從最後一答開「隱去署名盲讀」。先用 VoiceOver 的標題導覽找「回答 A」「回答 B」。只有回答標題隱去作者，原文仍可能自述身分。
 2. 按「揭曉兩位作者」。App 會請求把 VoiceOver 焦點移到「署名已揭曉」；再跳到 A、B 標題，應能連著聽到席名和通道。核對回答順序未變。來源已被刪除則應提示無法對讀。

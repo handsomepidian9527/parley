@@ -718,7 +718,7 @@ struct DotNote: Codable, Identifiable {
 }
 struct DotDraft: Identifiable {
   let id = UUID(), until = Date().addingTimeInterval(300)
-  let key: String, raw: String, text: String, ticket: Desk.PasteTicket, seat: Member, revision: UUID
+  let key: String, raw: String, text: String, ticket: Desk.PasteTicket, seat: Member?, revision: UUID
   private struct Envelope: Decodable { let v: Int, kind: String, note: String }
   static func parse(_ raw: String) throws -> String {
     let bad = Trouble(code: "bad_dot")
@@ -741,19 +741,35 @@ struct DotDraft: Identifiable {
   }
 }
 extension Desk {
+  // Empty IDs cannot be a seat. Gemini lives in its own room-keyed store, never in a routed pocket.
+  var geminiKey: String { book.room.roomKey + "/" }
+  func manualScope(_ key: String) -> Bool {
+    if line == nil { return key == geminiKey }
+    guard let p = compartment else { return false }
+    return p.key == key && p.archiveName == nil
+  }
   func dotNotes(_ key: String) -> [DotNote] {
-    guard let p = compartment, p.key == key, p.archiveName == nil else { return [] }
-    return p.dot ?? []
+    guard manualScope(key) else { return [] }
+    return (line == nil ? register.gemini?[key] : compartment?.dot) ?? []
+  }
+  private func saveManual(_ key: String, _ list: [DotNote]) throws {
+    guard !sending, manualScope(key) else { throw Trouble(code: "approval_invalid") }
+    let notes = list.isEmpty ? nil : list
+    if line != nil { return try changePocket(key) { $0.dot = notes } }
+    var next = register
+    if next.gemini == nil { next.gemini = [:] }
+    next.gemini?[key] = notes
+    try commit(book, roster: next)
   }
   func cancelDot() { dotDraft = nil }
   @discardableResult func previewDot(_ key: String, raw: String) throws -> DotDraft {
     cancelDot()
-    guard let seat = member, let p = compartment, p.key == key, p.archiveName == nil,
-      !loading, !sending, batch == nil
+    guard manualScope(key), !loading, !sending, batch == nil
     else { throw Trouble(code: "approval_invalid") }
     let text = try DotDraft.parse(raw)
+    guard line != nil || text.utf8.elementsEqual(raw.utf8) else { throw Trouble(code: "bad_dot") }
     guard !dotNotes(key).contains(where: { $0.text == text }) else { throw Trouble(code: "dot_repeat") }
-    let draft = DotDraft(key: key, raw: raw, text: text, ticket: ticket, seat: seat, revision: team.revision)
+    let draft = DotDraft(key: key, raw: raw, text: text, ticket: ticket, seat: member, revision: team.revision)
     dotDraft = draft
     return draft
   }
@@ -762,18 +778,12 @@ extension Desk {
     guard let held = dotDraft, held.id == draft.id, held.raw.utf8.elementsEqual(raw.utf8), now < held.until,
       held.ticket == ticket, held.seat == member, held.revision == team.revision, batch == nil, !loading
     else { throw Trouble(code: "approval_invalid") }
-    try changePocket(held.key) { p in
-      guard p.archiveName == nil, p.dot?.contains(where: { $0.text == held.text }) != true else {
-        throw Trouble(code: "dot_repeat")
-      }
-      p.dot = [DotNote(id: held.id, text: held.text)] + (p.dot ?? [])
-    }
+    let saved = dotNotes(held.key)
+    guard !saved.contains(where: { $0.text == held.text }) else { throw Trouble(code: "dot_repeat") }
+    try saveManual(held.key, [DotNote(id: held.id, text: held.text)] + saved)
   }
   func deleteDot(_ key: String, id: UUID, confirmed: Bool) throws {
     guard confirmed, dotNotes(key).contains(where: { $0.id == id }) else { throw Trouble(code: "approval_invalid") }
-    try changePocket(key) { p in
-      p.dot?.removeAll { $0.id == id }
-      if p.dot?.isEmpty == true { p.dot = nil }
-    }
+    try saveManual(key, dotNotes(key).filter { $0.id != id })
   }
 }

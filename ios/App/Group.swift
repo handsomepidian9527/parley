@@ -209,6 +209,7 @@ struct PocketSlice {
 }
 
 struct Register: Codable {
+  var gemini: [String: [DotNote]]?
   var pockets: [String: Pocket]?
   func pocket(_ room: String, _ member: String) throws -> Pocket {
     let empty = Pocket(room: room, member: member)

@@ -10,8 +10,7 @@ import Foundation
     let rows = try book.apply("view")
     precondition(Set(rows.map { $0.str("status") }) == Set(["current", "history", "dissent", "bookmark"]))
     var q = book.query
-    q["question"] = "為什麼改？"
-    q["destination"] = "openai"
+    q.merge(["question": "為什麼改？", "destination": "openai"]) { _, new in new }
     let p = try book.call("preview", ["query": q]).obj("preview")
     let quotes = p.obj("payload").list("quotes")
     precondition(quotes.count == 3 && quotes.contains { $0.str("id") == against && $0.str("author") == "B" })
@@ -27,11 +26,9 @@ import Foundation
     let foreign = try copy.apply("import", ["packet": md])
     precondition(foreign.count == 3 && foreign.allSatisfy { $0.str("status") == "foreign" })
     _ = try copy.apply("delete", ["id": against])
-    let after = try copy.apply("import", ["packet": md])
-    precondition(after.count == 2)
+    precondition((try? copy.apply("import", ["packet": md]).count) == 2)
     _ = try copy.apply("clear", ["confirmed": true])
-    let replay = try copy.apply("import", ["packet": md])
-    precondition(replay.isEmpty)
+    precondition((try? copy.apply("import", ["packet": md]).isEmpty) == true)
     precondition(
       web("https://example.test") != nil
         && ["javascript:x", "data:x", "http://test", "https://a@b"].allSatisfy { web($0) == nil })
@@ -48,11 +45,9 @@ import Foundation
     precondition(
       share.decisions(in: both) == [share.eventID]
         && both.first { $0.eventID == hidden }?.decisions(in: both) == [hidden])
-    let privateCases = [
-      "example.org/private", "//example.org/private", "請看 example.org/private", " 想法：https://example.org",
-      "www.example.org",
-    ]
-    precondition(privateCases.allSatisfy(privateLink))
+    let host = "example.org/private"
+    let hosts = [host, "//" + host, "請看 " + host, " 想法：https://example.org", "www.example.org"]
+    precondition(hosts.allSatisfy(privateLink))
     precondition(!["B:反對", "A: yes", "Q1:why?", "TODO: 改週一", "版本 1.2", "hotel:好"].contains(where: privateLink))
     let technical = [
       "Desk.swift", "main.rs", "Node.js", "app.json", "Cargo.toml", "README.md", "// comment", "//comment",

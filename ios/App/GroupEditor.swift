@@ -346,9 +346,7 @@ struct GroupEditor: View {
           ArchivedLine(p: p, draft: d.lineDrafts[p.key]) { form.clearingArchive = p.key }
         }
       }.alert(
-        "清除這條封存專線、筆記、本機交接與含私有內容的回覆？",
-        isPresented: Binding(get: { form.clearingArchive != nil }, set: { if !$0 { form.clearingArchive = nil } }),
-        presenting: form.clearingArchive
+        "清除這條封存專線、筆記、本機交接與含私有內容的回覆？", isPresented: present($form.clearingArchive), presenting: form.clearingArchive
       ) { key in
         Button("取消", role: .cancel) {}
         Button("只清除此封存", role: .destructive) {
