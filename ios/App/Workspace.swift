@@ -929,28 +929,30 @@ struct MessageBar: View {
       || (d.kind == "dissent" && d.replyIDs.isEmpty)
   }
   func clearQuote(_ label: String) -> some View {
-    Button(
-      action: {
-        d.old = []
-        d.replyIDs = []
-      }, label: { Image(systemName: "xmark").iconHit(label) })
+    Button(action: { (d.old, d.replyIDs) = ([], []) }, label: { Image(systemName: "xmark").iconHit(label) })
+  }
+  var revising: Object? {
+    let heads = d.here.heads
+    guard d.kind == "decision", d.line == nil, !d.local, !d.waking, d.replyIDs.isEmpty, let old = heads.first,
+      old.status == "current", heads.count == 1, !old.eventID.isEmpty, d.old == [old.eventID],
+      d.rows.filter({ $0.eventID == old.eventID }).count == 1,
+      old.roomKey == d.book.room.roomKey, old.str("visibility") == "share", old.str("kind") == "decision",
+      old.str("source") == "owner", !old.text.isEmpty, !privateLink(old.text), !privateLink(d.input)
+    else { return nil }
+    return old
+  }
+  func choose(_ seat: Member?) {
+    d.address(seat)
+    typing = true
   }
   var suggestions: some View {
     Viewport {
       VStack(alignment: .leading, spacing: 0) {
         if d.input.hasSuffix("@") && !d.team.members.isEmpty {
-          Button {
-            d.address(nil)
-            typing = true
-          } label: {
-            Label("全員 \(d.team.members.count) 席", systemImage: "person.3").rowHit()
-          }
+          Button(action: { choose(nil) }) { Label("全員 \(d.team.members.count) 席", systemImage: "person.3").rowHit() }
         }
         ForEach(d.candidates) { m in
-          Button {
-            d.address(m)
-            typing = true
-          } label: {
+          Button(action: { choose(m) }) {
             HStack {
               Face(member: m, size: 29)
               Text(m.name).bold()
@@ -977,11 +979,9 @@ struct MessageBar: View {
             VStack(alignment: .leading, spacing: 4) {
               Text(verbatim: "依據反對理由 · " + reason.text).font(TypeScale.caption.bold()).lineLimit(2)
               if let head = d.here.heads.first(where: { $0.status == "current" && $0.mask == d.local }) {
-                Toggle(
-                  "取代「" + head.text + "」",
-                  isOn: Binding(get: { d.old == [head.eventID] }, set: { d.old = $0 ? [head.eventID] : [] })
-                )
-                .font(TypeScale.caption).toggleStyle(.switch)
+                let ids = [head.eventID]
+                Toggle("取代「" + head.text + "」", isOn: Binding(get: { d.old == ids }, set: { d.old = $0 ? ids : [] }))
+                  .font(TypeScale.caption).toggleStyle(.switch)
               }
               if d.old.isEmpty { Text("另立新案，不取代原有決定").font(TypeScale.caption) }
             }
@@ -994,12 +994,18 @@ struct MessageBar: View {
             Button(action: { d.old = [] }, label: { Image(systemName: "xmark").iconHit("取消裁決") })
           }.buttonStyle(.plain).font(TypeScale.caption.bold()).foregroundStyle(t.action)
         } else if let id = d.old.first ?? d.replyIDs.first {
+          let old = revising
           HStack {
-            Text((d.old.isEmpty ? "引用 · " : "取代 · ") + (d.rows.first { $0.eventID == id }?.text ?? "原句已移除")).lineLimit(
-              2)
-            Spacer()
-            clearQuote("取消引用")
-          }.font(TypeScale.caption.bold()).foregroundStyle(t.action)
+            if let old {
+              Quotation(title: "現行決定 ·", target: old) { d.jump(id) }
+            } else {
+              let quote = d.rows.first { $0.eventID == id }?.text ?? "原句已移除"
+              Text(verbatim: d.old.isEmpty ? "引用 · " + quote : "更新決定 · 請先核對原句").lineLimit(2)
+              Spacer()
+            }
+            clearQuote(d.old.isEmpty ? "取消引用" : "取消取代，保留草稿")
+          }.buttonStyle(.plain).font(TypeScale.caption.bold()).foregroundStyle(t.action)
+          if old != nil { Text("新決定草稿 · 按 ↑ 收錄後才生效").font(TypeScale.caption.bold()).foregroundStyle(t.quiet) }
         }
         #if os(macOS)
           if wideReview, let code = d.codeReview {
@@ -1015,7 +1021,7 @@ struct MessageBar: View {
           }
         #endif
         if d.waking { Text(Self.channel(addressed)).font(TypeScale.caption).foregroundStyle(t.quiet) }
-        let hint = "寫下觀點，或輸入 @ 點名席位…"
+        let hint = d.old.isEmpty ? "寫下觀點，或輸入 @ 點名席位…" : "寫下新的決定…"
         #if os(iOS) || PARLEY_MAC
           TextField(
             hint, text: Binding(get: { d.input }, set: { d.typed($0) }), prompt: Text(hint).foregroundColor(t.quiet),

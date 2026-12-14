@@ -387,6 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
+    if CommandLine.arguments.dropFirst().first == "--decision-before" { try await groupPlates(); return }
     if ["--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
@@ -504,6 +505,31 @@ struct Plate:View {
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
   let largeReader = TypeScale.previewLarge && ["--batch-pair","--received","--blind"].contains(CommandLine.arguments[1])
+  if CommandLine.arguments.contains("--decision-before") {
+    guard d.select(room,team:team) else { throw Trouble(code:"select") }
+    let current="週五讓所有人一起試用。", next="週一先邀 12 人試用，週三再開放給所有人。"
+    ui.firstDecision(d)
+    d.typed(current)
+    d.submit()
+    guard let prior=d.rows.first, prior.status=="current" else { throw Trouble(code:"seed") }
+    let old=prior.eventID
+    var discussion=d.book
+    _=try discussion.add("週末沒有人值班。如果登入出問題，大家得等到週一才有人處理。",kind:"dissent",refs:[old])
+    _=try discussion.add("試用名單有 12 位志願者，週一可以先邀他們。",kind:"note")
+    try d.commit(discussion)
+    let file=folder.appending(path:"parley.json"), baseline=try Data(contentsOf:file)
+    let bar=MessageBar(d:d,ui:ui)
+    ui.reply(d,prior,"decision")
+    d.typed("週一分批試用。")
+    precondition(bar.revising?.eventID==old && d.input=="週一分批試用。")
+    d.typed(next)
+    precondition(bar.revising?.text==current && d.input==next && d.old==[old])
+    for wide in [true,false] { for scheme in [ColorScheme.light,.dark] {
+      try plate(NativePlate(d:d,ui:ui,wide:wide),"revision-preview",wide,scheme)
+    }}
+    precondition((try? Data(contentsOf:file))==baseline && d.batch==nil && d.register.reports.isEmpty)
+    return
+  }
   if CommandLine.arguments.contains("--batch-pair"){
     func capture(_ name:String,_ pair:ReadingPair?=nil) throws {
       for wide in [true,false]{for scheme in [ColorScheme.light,.dark]{

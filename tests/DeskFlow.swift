@@ -21,18 +21,16 @@ import Foundation
     _ = try n.add("改成週一上線", kind: "decision", old: [d.rows[0].eventID])
     try d.commit(n)
     precondition(d.rows.map(\.status) == ["history", "dissent", "current"])
-    let (first, dissent, current) = (d.rows[0], d.rows[1], d.rows[2])
+    let (first, dissent, current, bar) = (d.rows[0], d.rows[1], d.rows[2], MessageBar(d: d, ui: ui))
     precondition(dissent.related == [first.eventID] && current.replaced == [first.eventID])
-    d.input = "本機草稿"
-    d.local = true
+    (d.input, d.local) = ("本機草稿", true)
     ui.reply(d, current, "decision")
-    precondition(d.local && d.old.isEmpty && d.message != nil)
+    precondition(d.local && d.old.isEmpty && d.message != nil && bar.revising == nil)
     d.message = nil
-    let other = Room(project: "second", title: "另一個專案", id: Room.first.id, name: "第二間")
-    let pending = d.ticket
+    let (other, pending) = (Room(project: "second", title: "另一個專案", id: Room.first.id, name: "第二間"), d.ticket)
     ui.visit(d, other)
     d.receive("前房", with: pending)
-    precondition(d.input.isEmpty && d.rows.isEmpty && d.rooms.count == 2)
+    precondition(d.input.isEmpty && d.rows.isEmpty && d.rooms.count == 2 && bar.revising == nil)
     d.stage("example.org/private")
     guard let item = d.inbox.first else { throw Trouble(code: "stage") }
     d.accept(item, in: other)
@@ -44,7 +42,13 @@ import Foundation
     precondition(key != d.jumpID)
     d.reset()
     ui.reply(d, current, "decision")
-    d.input = "改成週二"
+    d.typed("https://example.test")
+    precondition(bar.revising == nil)
+    d.typed("改成週二")
+    precondition(bar.revising?.eventID == current.eventID && d.input == "改成週二" && d.batch == nil)
+    d.old = []
+    precondition(bar.revising == nil && d.input == "改成週二" && d.rows.count == 3)
+    ui.reply(d, current, "decision")
     d.save()
     precondition(d.here.heads.count == 1 && d.here.heads.first?.replaced == [current.eventID])
     d.input = "本輪交接"
@@ -62,8 +66,7 @@ import Foundation
     d.prepare("local")
     d.kind = "bookmark"
     try await Task.sleep(for: .milliseconds(120))
-    precondition(!d.loading && d.preview == nil)
-    precondition(d.local && !privateLink(d.input))
+    precondition(!d.loading && d.preview == nil && d.local && !privateLink(d.input))
     d.kind = "note"
     precondition(d.local)
     d.kind = "bookmark"
@@ -74,18 +77,16 @@ import Foundation
     precondition(restored.rooms.count == 2 && restored.inbox.count == 1 && restored.rows.count == 4)
     restored.remove(nil)
     precondition(restored.rows.count == 4 && restored.inbox.count == 1)
-    restored.input = "保留草稿"
-    restored.local = true
+    (restored.input, restored.local) = ("保留草稿", true)
     restored.remove(dissent.eventID)
     precondition(restored.input == "保留草稿" && restored.local && restored.rows.count == 3)
     let stale = restored.ticket
     restored.remove(nil, confirmedWipe: true)
-    restored.receive("過期貼上", with: stale, inbox: true)
-    restored.receive("過期貼上", with: stale)
+    for inbox in [true, false] { restored.receive("過期貼上", with: stale, inbox: inbox) }
     precondition(restored.input.isEmpty && restored.inbox.isEmpty)
     let cleared = Desk(folder: folder)
     precondition(
       cleared.library.isEmpty && cleared.rooms == [.first] && cleared.inbox.isEmpty && restored.message == nil)
-    print("Desk: 24 checks (isolated fixture; no Keychain, App Group, provider or simulator)")
+    print("Desk: preflight, cancel, private link, storage; no Keychain, App Group, provider or simulator")
   }
 }

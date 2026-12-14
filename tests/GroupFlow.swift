@@ -120,7 +120,7 @@ extension Desk {
     try d.replaceTeam(Team(members: Array(Member.catalog.prefix(3))))
     var group = d.team
     group.leader = group.members.last?.id
-    let (first, second) = (group.members[0], group.members[1])
+    let (first, second, bar) = (group.members[0], group.members[1], MessageBar(d: d, ui: ui))
     try d.replaceTeam(group)
     d.typed("@前端設計師")
     d.submit()
@@ -143,8 +143,7 @@ extension Desk {
     let leadership = try d.testCard("「領隊：文字裡的 @所有人 不派工」")
     precondition(leadership.lanes.map(\.member.id) == [group.leader!])
     d.reset()
-    d.input = "@所有人 預設不可洩漏"
-    d.local = true
+    (d.input, d.local) = ("@所有人 預設不可洩漏", true)
     d.submit()
     precondition(d.batch == nil && d.rows.count == 1 && d.rows[0].mask)
     let form = SetupForm()
@@ -158,13 +157,13 @@ extension Desk {
     ui.reply(d, d.rows.first { $0.eventID == old }!, "decision")
     precondition(d.old.isEmpty && d.kind == "note")
     ui.reply(d, d.rows.first { $0.eventID == b }!, "decision")
-    precondition(d.old == [b])
+    precondition(d.old == [b] && bar.revising == nil)
     d.input = "新乙"
     d.submit()
     precondition(
       d.rows.first { $0.eventID == a }?.status == "conflict" && d.rows.first { $0.eventID == b }?.status == "history")
     ui.reply(d, d.rows.last!, "decision", resolveAll: true)
-    precondition(d.old == [a, d.rows.last!.eventID])
+    precondition(d.old == [a, d.rows.last!.eventID] && bar.revising == nil)
     print("Group interaction: 11 checks; mentions, explicit target, long generated names and conflict scope.")
   }
   @MainActor static func workflow() async throws {
