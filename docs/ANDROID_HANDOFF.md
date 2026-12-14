@@ -1,18 +1,22 @@
-# Parley → Android｜先走完離線群聊
+# Parley → Android｜先走完離線議室
 
-**移植藍圖，沒有建置 Android。** G3 的 Apple 端共用 SwiftUI，Android 重用 JSON 契約和 Rust 邊界，不移植 Swift View、Keychain 或 Mac 程式路徑。手機、Mac 各有獨立本機資料庫；「共享」指同一群本輪核准的原句，並非跨裝置同步。
+**移植藍圖，沒有建置 Android。** N2 的 Apple 端共用 SwiftUI，Android 重用 JSON 契約和 Rust 邊界，不移植 Swift View、Keychain 或 Mac 程式路徑。手機、Mac 各有獨立本機資料庫；「共享」指同一議室本輪核准的原句，並非跨裝置同步。
 
-## 0　群聊契約優先
+## 0　議室契約優先
 
-- [群組與核對卡 v1](../schemas/group-v1.schema.json) 是本機的暫存核對信封，**整張卡不外送、不持久化**。另見 [Swift 參照](../ios/App/Group.swift)、[命令與平行結果](../ios/App/Dispatch.swift)、[群聊驗證案例](../tests/GroupFlow.swift)。RoomKey = project/room/topic；每群獨立保留 revision、members、可選 leader。member = 穩定 ID、name、duty、engine、mark。0–10 人、名稱不重複、不含 @ 或保留名「所有人」，派送至少一位。新增群聊不可空名單。舊資料未遷移與移除後空名單不同。不可把紀錄中的文字當調度命令。
-- Compact：清單／決策總覽／收件匣 → 單一正序群聊，成員與 @ 晶片固定、記憶用 Sheet。Expanded：群聊／專案欄、聊天、記憶三區，兩欄可收合。新群從角色庫、裝置支援的引擎或其他本機群聊**只複製角色**，不分享原會話。[32 張示意圖](MORNING_REVIEW.md)。支援模擬、OpenAI 和 Anthropic 受控 HTTPS 閘道；Claude A/B、AGY、Codex 在 Android 不可用，不得默換服務。
-- 以明確點選或開頭、空白分隔的 @ 名稱轉成穩定 ID，去重後按名單排序。未知名稱、重複 ID、跨群、已移除、未配置、過期一律停止。無指定且未明選「僅記錄背景」時才可由領隊提案。提案只在本人挑選時轉為草稿，不解析模型輸出中的 @ 以調用其他成員。草稿、切換、清空、延遲貼上與核對失效同步處理。
-- Rust align 只看同範圍的可分享、非外來 projection。群聊用 mode=work、classes=[decision,dissent,note,review,ask,answer]，不偷加最近幾輪。預覽顯示實際 quotes，包括直接相關的取代／引用，不要求等於使用者點的單一 ID。每路引用須相同、指定 ID 不得缺漏；缺失、私有連結或過量整批停止。手選的工作證據／置頂不在這組 classes 中，不偷偷改用途或改用其他路由。
+- [群組與核對卡 v1](../schemas/group-v1.schema.json) 是本機的暫存核對信封，**整張卡不外送、不持久化**。另見 [Swift 參照](../ios/App/Group.swift)、[命令與平行結果](../ios/App/Dispatch.swift)、[議室驗證案例](../tests/GroupFlow.swift)。RoomKey = project/room/topic；每個議室獨立保留 revision、members、可選 leader。member = 穩定 ID、name、duty、engine、mark。0–10 人、名稱不重複、不含 @ 或保留名「所有人」，派送至少一位。開新議室不可空名單。舊資料未遷移與移除後空名單不同。不可把紀錄中的文字當調度命令。
+- [40 張議室示意圖](MORNING_REVIEW.md)只作資訊架構參考。Compact：議室／決策總覽／收件匣 → 正序對話，頂部工具列的頭像群組可篩選與管理席位，「記憶與裁決」用 ModalBottomSheet。Expanded：清單與議室雙窗格，記憶按需展開為可收合的輔助窗格。以當前視窗尺寸驅動，勿以裝置型號猜版面。兩種大小都不要常駐頭像列或點名列。
+- 「開新議室」分三區：議室與主題、入席角色、討論節奏。可沿用其他議室的**席位範本，不能搬入原文**。主持人僅提案，不自動派工。支援模擬或另經授權的 OpenAI 和 Anthropic HTTPS 閘道；Claude A/B、AGY、Codex 在 Android 不可用，不得默換服務。
+- 肖像沿用 mark 0…5：夜梟、赤狐、芽芽、金蝶、月兔、潮鯨。在地繪製，無相簿或網路權限。標名、任務、引擎與主持權另列，勿以肖像代替 ID。歷史回覆用當時席位快照，改肖像須換版次、舊核准失效。
+- 輸入列一個選單切換記錄、點名或拍板；僅輸入可用的開頭 @ 才浮出候選，選完回到原輸入焦點。不要把信箱、已選本機的內容或正文任意位置的 @ 變成派送。跳回原句前同時清文字和發言者 ID 篩選。
+- 記憶按 supersedes 呈現決策演變。遇到 C 同時取代 A、B，再由 D 取代 C，畫並列的 {A,B} → C → D，不能捏造 A → B。未解異議的「跳回原句」指實際反對目標；「以此理由另立新決定」只建可取消草稿，保留理由 refs，不覆蓋半成品、不擴大可見度。預設不取代；若本人選擇取代，收錄前再檢查同議室、同可見度、仍為現行。衝突另走明確裁決流程，不得自動消除原異議。
+- 以明確點選或開頭、空白分隔的 @ 名稱轉成穩定 ID，去重後按名單排序。未知名稱、重複 ID、跨議室、已移除、未配置、過期一律停止。無指定且未明選「僅記錄背景」時才可由主持人提案。提案只在本人挑選時轉為草稿，不解析模型輸出中的 @ 以調用其他席位。草稿、切換、清空、延遲貼上與核對失效同步處理。
+- Rust align 只看同範圍的可分享、非外來 projection。議室用 mode=work、classes=[decision,dissent,note,review,ask,answer]，不偷加最近幾輪。預覽顯示實際 quotes，包括直接相關的取代／引用，不要求等於使用者點的單一 ID。每路引用須相同、指定 ID 不得缺漏；缺失、私有連結或過量整批停止。手選的工作證據／置頂不在這組 classes 中，不偷偷改用途或改用其他路由。
 - 同引擎仍每路新 UUID。暫存 envelope 以排序鍵、無空白、不跳脫斜線的 UTF-8 JSON 作 SHA-256；每路 endpoint 綁 target/engine/member/batch/key/revision/max 的摘要，Rust 再以 JSON 字串雜湊。請在 Kotlin 加入對照向量驗證序列化，不要把 Swift 日期或浮點時間帶進 JSON。單路的有效性仍以 Rust preview/approve 為準；展示每路目的地、任務、全文與用量，總預留上限為閘道路數 × US$0.50，不是實際帳單。
-- 核對卡限一次、至多五分鐘，取消 0 路。重新核對群、全部成員版次、原稿、原句、憑證、目的地與每個 proof，全部通過才能並行。只向該路傳 proof 及對應 Idempotency-Key、X-Parley-Approved；不要將其他路、未選成員、憑證或設定目錄混入內容。部分失敗不自動重送，參考閘道的去重只在同一程序有效。不得宣稱跨重啟不會重複計費。
-- 問與答預設本機。稽核保留成員快照、路徑匿名指紋或閘道目的地、批次、請求、摘要、到期、估算、預留、耗時、模擬註記、當輪引文 ID 與狀態；不複製原句全文，刪除後顯示無法取回。決定／歷史／異議仍由 Rust 推導，反對哪一句只按實際連結。從回答採用新草稿須本人明確操作，不做自動轉發、執行工具或背景派工。
+- 核對卡限一次、至多五分鐘，取消 0 路。重新核對議室、全部席位版次、原稿、原句、憑證、目的地與每個 proof，全部通過才能並行。只向該路傳 proof 及對應 Idempotency-Key、X-Parley-Approved；不要將其他路、未選席位、憑證或設定目錄混入內容。部分失敗不自動重送，參考閘道的去重只在同一程序有效。不得宣稱跨重啟不會重複計費。
+- 問與答預設本機。稽核保留席位快照、路徑匿名指紋或閘道目的地、批次、請求、摘要、到期、估算、預留、耗時、模擬註記、當輪引文 ID 與狀態；不複製原句全文，刪除後顯示無法取回。決定／歷史／異議仍由 Rust 推導，反對哪一句只按實際連結。從回答採用新草稿須本人明確操作，不做自動轉發、執行工具或背景派工。
 
-先用三個模擬成員驗「取消 → 再核對 → 三人依序報到 → 原句跳轉 → 重開」，再驗以下的原生橋接。
+先用三個模擬席位驗「取消 → 再核對 → 三席並行、結果按名單呈現 → 原句跳轉 → 重開」，再驗以下的原生橋接。
 
 **下一階段設計，不是已建置的 Android 客戶端。** 先讓「週五上線 → 同伴 B 反對週五 → 改成週一 → 從儀表板回指週五」在無網路、無憑證下跑通。不要把 Rust 的狀態推導再寫一次。iOS 檔案不是 Android 的資料來源，不做跨裝置自動同步。
 
@@ -29,9 +33,9 @@
 
 ### 第一個合約測試
 
-在測試資料夾送 `{"op":"ping"}` 應得 `{"ok":"pong"}`。接著送 `{"op":"view","state":null,"query":null}` 應得到空 timeline 與可保存 state。只把 state 視為 Rust 的完整不透明快照，勿重算 hash、裁切欄位或經 Double 改寫整數。每次快照與房間索引一起原子保存成功才發佈畫面。資料毀損時唯讀，不以空庫覆寫。
+在測試資料夾送 `{"op":"ping"}` 應得 `{"ok":"pong"}`。接著送 `{"op":"view","state":null,"query":null}` 應得到空 timeline 與可保存 state。只把 state 視為 Rust 的完整不透明快照，勿重算 hash、裁切欄位或經 Double 改寫整數。每次快照與議室索引一起原子保存成功才發佈畫面。資料毀損時唯讀，不以空庫覆寫。
 
-- [資料格式](../crates/parley-wire/src/lib.rs)：整份請求上限 16,777,216 **UTF-8 bytes**。事件識別含 id、device、project、room、topic，各 1–72 個 ASCII 英數、底線或連字符。作者至多 120 bytes，正文至多 65,536 bytes。`at` 是毫秒；核准用 `now`、`expires` 是**秒**。refs 與 supersedes 各至多 32 項。以穩定識別而非名稱區分同名房間。
+- [資料格式](../crates/parley-wire/src/lib.rs)：整份請求上限 16,777,216 **UTF-8 bytes**。事件識別含 id、device、project、room、topic，各 1–72 個 ASCII 英數、底線或連字符。作者至多 120 bytes，正文至多 65,536 bytes。`at` 是毫秒；核准用 `now`、`expires` 是**秒**。refs 與 supersedes 各至多 32 項。以穩定識別而非名稱區分同名議室。
 - [命令](../crates/parley-core/src/command.rs)：`save` 需 confirmed=true；event 包含上述識別、author、source、kind、body、parent、refs、supersedes、visibility、at，hash 交給 Rust。`view` 的 query=null 取全庫 timeline，依三段識別分組。`suggest` 只帶已授權的候選專案。import 的外來內容不升格；單刪先由 UI 確認，整庫 clear 二次確認且傳 confirmed=true，保留 dead 防舊檔復活。
 - [對齊](../crates/parley-core/src/align.rs)：query 明列 project、room、topic、question、mode、destination、classes、refs，外送另綁 endpoint。`preview` → 顯示題目、目的地、實際 HTTPS 閘道、作者、狀態、關聯、完整原句、試算與到期 → 明確點選 → 傳回完全相同 query 和 preview，以最新 state 和 now 執行 `approve`。不可只把 token 數當核准。missing 非空、逾時、變更引文或路由、憑證失效一律重核；只送這句必須同時清空 classes 和 refs，再確認 quotes 為空。
 - 每次修改草稿、可見性、類別、參照、工作模式、換房、重設或清庫，都使舊預覽與延遲貼上失效。RoomKey＋draftGeneration＋vaultRevision＋wipeGeneration 比對後才採用結果。切回同房也不能接受舊回呼。刪單句保留無關文字及隱私，不把書籤改成可分享。
@@ -46,15 +50,15 @@
 | action、onAction、wash | primary、onPrimary、primaryContainer；wash 文字僅搭 ink／quiet／action |
 | verdict、partner、rival、concern | tertiary、secondary、自訂角色色、error；來源配符號與全名，異議要寫清楚反對哪句，不用顏色猜立場 |
 | title3、body、subheadline、caption | titleLarge、bodyLarge、titleSmall、labelMedium。用 sp；4–32 dp 間距，決定卡 20 dp、引文 12 dp |
-| TabView、NavigationStack | Scaffold + NavigationBar + NavHost：房間／決策與異議／收件匣；設定與檔案在 top app bar |
-| Board、Entry、Quotation | [LazyColumn](https://developer.android.com/develop/ui/compose/lists) 以 event.id 作 key，找目標前先清搜尋，依最新快照把 ID 對到可捲動列，再轉移 TalkBack 焦點；找不到時顯示已刪或尚未匯入。長摘要或大字改為同區捲動 |
-| Composer、Review | 系統貼上／多行輸入／收錄／預覽分離；[IME 安全區](https://developer.android.com/develop/ui/compose/system/insets-ui) 只消耗一次，大字換行，窄屏將文字欄移到動作列上方。ModalBottomSheet 內文可捲動，取消與確認清楚分離 |
+| NavigationSplitView、Toolbar、inspector | Compose 自適應清單與內容雙窗格、TopAppBar、可開合的輔助面板。緊湊時用單頁返回堆疊，可從議室、決策總覽或收件匣進入 |
+| ChatTimeline、Bubble、Quotation | [LazyColumn](https://developer.android.com/develop/ui/compose/lists) 以 event.id 作 key，找目標前先清搜尋，依最新快照把 ID 對到可捲動列，再轉移 TalkBack 焦點；找不到時顯示已刪或尚未匯入。長摘要或大字改為同區捲動 |
+| MessageBar、Review | 系統貼上／多行輸入／點名選單／送出分離；[IME 安全區](https://developer.android.com/develop/ui/compose/system/insets-ui) 只消耗一次，大字換行，窄屏將文字欄移到動作列上方。ModalBottomSheet 內文可捲動，取消與確認清楚分離 |
 
 閱讀順序：現行／取代／異議 → 作者與立場 → 目標引文 → 本文 → 操作。缺少明確已解標記，仍保留異議。answer 的 parent 指向 ask，再以該 ask.refs 找被挑戰句，不能按文字猜。依 [Compose accessibility](https://developer.android.com/codelabs/jetpack-compose-accessibility)，互動區至少 48 dp、明示名稱與狀態。深淺文字對比各測 ≥4.5:1，另測最大字級、減少動態、TalkBack 與實體鍵盤。
 
 ## 3　分享、加密與對外界線
 
-1. [Android 分享接收](https://developer.android.com/develop/ui/compose/sharing/receive)：只公開小型收件 Activity，限 ACTION_SEND、text/plain 及單筆 EXTRA_TEXT。即使被顯式啟動也重查 action／MIME／類型／大小，不處理 EXTRA_STREAM、附件、URI 賦權或多筆資料，不跑 HTML，不讀其他 App 檔案。正常單一純文字 ClipData 副本不重複加入。先讓本人核對，再寫進加密暫存；拒絕不留副本。列表選房再收錄，寫入失敗保留暫存。
+1. [Android 分享接收](https://developer.android.com/develop/ui/compose/sharing/receive)：只公開小型收件 Activity，限 ACTION_SEND、text/plain 及單筆 EXTRA_TEXT。即使被顯式啟動也重查 action／MIME／類型／大小，不處理 EXTRA_STREAM、附件、URI 賦權或多筆資料，不跑 HTML，不讀其他 App 檔案。正常單一純文字 ClipData 副本不重複加入。先讓本人核對，再寫進加密暫存；拒絕不留副本。列表選議室再收錄，寫入失敗保留暫存。
 2. 不主動巡剪貼簿。連結（含無協定及內嵌網址）只作私人書籤，不抓標題或正文。僅可在明示真實網域並再次確認後，交由外部瀏覽器開啟無帳密的 HTTPS 網址；私人網址不得出現在模型的問題或引文。預設不授予離線版 INTERNET 權限。
 3. [EncryptedFile 已棄用](https://developer.android.com/reference/androidx/security/crypto/EncryptedFile)，新實作不引入。將庫、待收件、憑證分隔，採 [Android Keystore](https://developer.android.com/privacy-and-security/keystore) 非匯出金鑰及 [AES/GCM/NoPadding](https://developer.android.com/privacy-and-security/cryptography) 保護 App 私有檔案，每次加密由 provider 產生新 IV，絕不重用；封裝版本、金鑰版本、IV、密文與驗證標籤，將檔案用途與版本綁 AAD。驗證失敗保留原檔並停寫。若未來遇到舊 EncryptedFile，只以舊讀取器解密後寫入新區，重開核對再讓使用者處理舊檔。
 4. 使用 noBackupFilesDir，明確在 [備份及裝置轉移規則](https://developer.android.com/identity/data/autobackup) 排除這些檔案、暫存、憑證、偏好及相關密鑰資料；同時測 legacy fullBackupContent 和現行 dataExtractionRules。勿假設 allowBackup=false 在每家機型都能阻止裝置轉移。清庫保留最少防復活 ID，另測金鑰失效、舊備份還原、斷電、雙視窗與進程重建。
@@ -64,5 +68,5 @@
 
 - ABI：arm64 實機與 x86_64 模擬器各跑 ping、version、錯誤 JSON、繁中＋emoji、空白、NUL、UTF-8 bytes 邊界及重複呼叫記憶體檢查。
 - 共用情境：重用 [核心測試](../crates/parley-core/tests/scenarios.rs) 及 [DeskFlow](../tests/DeskFlow.swift) 的合成情境，逐一比對事件 ID 關聯、現行／歷史、異議、混合可見性、外來資料與刪除記號，不能只核對畫面。
-- 互動與隱私：兩個同名房間、遲到貼上、草稿切換、過期與只送一句、取消分享、離線無連線、App 重啟後不重複收件、全清後不復活。最後才用假閘道驗證未知結果；真憑證與真服務另行授權。
+- 互動與隱私：兩個同名議室、遲到貼上、草稿切換、過期與只送一句、取消分享、離線無連線、App 重啟後不重複收件、全清後不復活。最後才用假閘道驗證未知結果；真憑證與真服務另行授權。
 - 上 APK 前獨立查 Gradle 直接及傳遞依賴、NDK 打包的 runtime 與授權；此版 Cargo 的 46 份授權結果不涵蓋未來 Android 套件。

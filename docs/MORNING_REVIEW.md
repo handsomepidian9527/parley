@@ -1,14 +1,36 @@
-# Parley｜先試一次群聊
+# Parley｜先從一個議室開始
 
-**不用帳號的第一輪**　開 iPhone 的 `ios/Parley.xcodeproj` → Parley，或 Mac 的 `mac/ParleyMac.xcodeproj` → ParleyMac。這台 Mac 的開發版建置方式見 [README](../README.md)。兩個 App 各自存檔，沒有自動同步。下列是待人工操作的劇本，不是已完成的裝置測試。
+**這一版不需要帳號。** 在這台 Mac 開 `mac/ParleyMac.xcodeproj` 或 `ios/Parley.xcodeproj`。兩個 App 各有本機資料，沒有跨裝置同步。先用「想法」的三個模擬席位，或在「開新議室」依序挑主題、入席角色和討論節奏。下列劇本可用來試操作，[建置與限制](../README.md) 和 [實測紀錄](../MAINTENANCE_LOG.md) 分開列出。
 
-1. **點名。** 進「想法」，下方點「@ 所有人」→ ↑。三個預設角色都標「模擬」時，應只看到一張核對卡，總預留 US$0.00。先按取消，應無新訊息。再核對並確認，應依序看到三個角色依職責報到；不是三個模型的推論。
-2. **挑人。** 用「新建群聊」選兩位以上、指定領隊、修改職責，保持模擬。輸入 `@前端設計師 看一下`，確認只有指定的人；可在開頭以空白分隔多位。無點名時由領隊回覆，改「僅記錄背景」則只存文字。領隊回覆的「⋯」可把提案帶回草稿，改選對象後仍須重新核對，沒有代理人自動轉發。
-3. **追原句。** 在無領隊或明確選模式的空群，用「拍板為決定」存「週五一次開放」，從該句標記異議「週五驗收只剩半天」，再從原決定更新為「改週一分批上線」。打開 ✨ 共享記憶，異議應指週五，點一下回原句。若兩個決定衝突，氣泡的更新只改一項；在記憶欄選裁決才能一次取代同範圍多項，先點草稿上方查看完整清單。
-4. **核對。** 再次點所有人，查核現行、歷史、異議與作者。只有卡上列出的內容會交給各自的引擎。看完一則回覆的「查看過程 ↗」，核對當輪引文、估計 tokens、上限與請求識別碼。這是操作紀錄，不是模型內部思考。舊引文若刪除，不從稽核紀錄偷偷還原。
-5. **窄版與輔助。** 人工檢查軟鍵盤、主動貼上、VoiceOver 焦點、超大字級、深淺切換、iPad 分割視窗與 Mac 兩側欄收合。測試取消、錯誤收件人、已變更草稿與未配置引擎都不能外送。匯入／匯出和清除請另用可拋棄的合成資料。
+1. **先認人。** 「3 席」→「增減席位」→ 點角色，從夜梟、赤狐、芽芽、金蝶、月兔、潮鯨選肖像。每個席位有自己的身份、任務與引擎，換肖像不會改寫舊回覆。可在「沿用席位範本」只複製其他議室的角色，不搬它的記錄。點「3 席」清單中的名字只看這席，點「顯示全部」復原。
+2. **點名，先取消一次。** 輸入 `@` 或點輸入框左下選單 → 全員 → ↑。應只出一張核對卡，三個席位標「模擬」時總預留 US$0.00。取消後沒有新訊息，再次送出前重新核對。再次核對並確認後查看各席的「引文與核准」，看當時實際帶入的原文、摘要、估算與請求 ID。「帶入」只代表這次提供的上下文，不代表模型採納或引用該證據；模擬是本機職責報到，不是真實 AI 推論。
+3. **試一位主持人。** 「3 席」→「⋯」→「設為主持人」。沒有點名、未另選背景模式時，預設先核對主持人。輸入 `@前端設計師 看一下` 應只點名那一席。主持人能提議分工，不會自動派送，必須本人再核對。未配置的服務不應切到其他路徑。
+4. **跟著異議找決定。** 用「拍板為決定」存「週五一次開放」，從該句標記異議「週五驗收只剩半天」，再更新原決定為「改週一分批上線」。右上方側欄圖示（Mac 及外接鍵盤 ⌥⌘I）開「記憶與裁決」；緊湊寬度為系統 Sheet。週一沿用週五的脈絡，反對的是週五；點「跳回原句」確認。多項同時被裁決時是並列關係，不是一條先後取代鏈。
+5. **以理由另立決定。** 點「以此理由另立新決定」，先檢閱依據，再自行寫新主張。預設不取代舊決定；只可明選相同可見範圍的現行決定。只有明確按 ↑ 收錄才寫入，不自動採納、解決異議或送給模型。只留本機的反對理由不可當作可外送草稿。
+6. **裝置驗收留給本人。** 實際檢查視窗收合、快捷鍵、iPad 旋轉、軟鍵盤、選單、VoiceOver、超大字級、主動貼上、原生分享與 Markdown 往返。用可拋棄的測試資料試取消和清除，不涉及真實帳號或付款。
 
-### 現版 32 張｜直接開原圖
+## 原生版 40 張｜先看淺色，再切深色
+
+| 畫面 | iPhone 393×852 | Mac 1280×800 |
+|---|---|---|
+| 主議室 | [淺](previews/native/phone-room-light.png)／[深](previews/native/phone-room-dark.png) | [淺](previews/native/mac-room-light.png)／[深](previews/native/mac-room-dark.png) |
+| 席位與篩選 | [淺](previews/native/phone-seats-light.png)／[深](previews/native/phone-seats-dark.png) | [淺](previews/native/mac-seats-light.png)／[深](previews/native/mac-seats-dark.png) |
+| @ 自動補全 | [淺](previews/native/phone-mention-light.png)／[深](previews/native/phone-mention-dark.png) | [淺](previews/native/mac-mention-light.png)／[深](previews/native/mac-mention-dark.png) |
+| 開新議室 | [淺](previews/native/phone-create-light.png)／[深](previews/native/phone-create-dark.png) | [淺](previews/native/mac-create-light.png)／[深](previews/native/mac-create-dark.png) |
+| 更換肖像 | [淺](previews/native/phone-avatars-light.png)／[深](previews/native/phone-avatars-dark.png) | [淺](previews/native/mac-avatars-light.png)／[深](previews/native/mac-avatars-dark.png) |
+| 記憶與裁決 | [淺](previews/native/phone-memory-light.png)／[深](previews/native/phone-memory-dark.png) | [淺](previews/native/mac-memory-light.png)／[深](previews/native/mac-memory-dark.png) |
+| 合併核對 | [淺](previews/native/phone-review-light.png)／[深](previews/native/phone-review-dark.png) | [淺](previews/native/mac-review-light.png)／[深](previews/native/mac-review-dark.png) |
+| 引文與核准 | [淺](previews/native/phone-audit-light.png)／[深](previews/native/phone-audit-dark.png) | [淺](previews/native/mac-audit-light.png)／[深](previews/native/mac-audit-dark.png) |
+| 設定 | [淺](previews/native/phone-settings-light.png)／[深](previews/native/phone-settings-dark.png) | [淺](previews/native/mac-settings-light.png)／[深](previews/native/mac-settings-dark.png) |
+| 隱私權政策 | [淺](previews/native/phone-privacy-light.png)／[深](previews/native/phone-privacy-dark.png) | [淺](previews/native/mac-privacy-light.png)／[深](previews/native/mac-privacy-dark.png) |
+
+圖由 Mac 上的 SwiftUI ImageRenderer 在隔離資料夾重跑模擬報到，再渲染共用畫面。這是**靜態近似，不是執行中 App 的截圖**。系統分欄、工具列、Popover、檢查器、選單、表單外框和文字輸入等原生控制無法直接由 ImageRenderer 取像，圖中使用靜態佈局呈現對應內容，捲動位置固定。合併卡可展開查看的逐路原始核准內容也不在靜態首屏。模型名稱不代表已實際連線。法務原圖選隱私頁，完整七頁仍在設定內。
+
+---
+
+## 歷史對照 G3｜以下舊名稱與操作不再適用現版
+
+### G3 的 32 張歷史原圖
 
 | 場景 | iPhone 393×852 | Mac 1280×800 |
 |---|---|---|
@@ -27,7 +49,7 @@
 
 ## 歷史對照｜M1–N5 的圖示、版型與 61 張原圖
 
-以下是群聊改版前的設計紀錄，保留供回顧。舊的卡片式房間與「＋助手」操作不再是現版入口。請以本頁頂部的群聊劇本和 32 張圖為準。
+以下是群聊改版前的設計紀錄，保留供回顧。舊的卡片式房間與「＋助手」操作不再是現版入口。請以本頁頂部的議室劇本和 40 張圖為準。
 
 **建議：A 對位圖示＋A 日常版。** 先看 [對質畫面](previews/main/debate-light.png)，不往下捲，試著說出哪一天上線、B 反對哪一天、兩個模型各擔心什麼。若你更想立刻比較兩家的取捨，才把 C 帶進下一輪。這是試看題，不是已做過的使用者測試。
 
