@@ -494,7 +494,8 @@ struct Plate:View {
   team.members[0].look=AvatarSpec(shape:0,palette:1,eyes:1,accessory:1)
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
-  let largeReader = TypeScale.previewLarge && ["--batch-pair","--received","--blind"].contains(CommandLine.arguments[1])
+  let simple = CommandLine.arguments.contains("--simple")
+  let largeReader = TypeScale.previewLarge && (simple || ["--batch-pair","--received","--blind"].contains(CommandLine.arguments[1]))
   func images<V:View>(_ name:String,_ sheet:Bool=false,_ body:(Bool)->V) throws {
       for wide in [false,true] {for scheme in [ColorScheme.light,.dark] {try plate(body(wide),name,wide,scheme,sheet)}}
     }
@@ -506,11 +507,15 @@ struct Plate:View {
     team.members[1].name="小葵"
     if !pro {
       try images("first"){NativePlate(d:d,ui:ui,wide:$0)}
-      let demo=try Walkthrough()
+      d.sample()
+      guard let demo = d.demo, d.rows.isEmpty else {throw Trouble(code:"trial")}
       try images("sample",true){ _ in VStack(spacing:0){ SheetTitle(name:"30 秒範例",caption:"完成"){}; Viewport { DemoTimeline(example:demo,found:false){} } } }
+      d.demo=nil
     }
-    guard d.select(room,team:team) else {throw Trouble(code:"topic")}
-    try d.jot("週五開放給全班",room:room.roomKey,decision:true)
+    guard d.select(room,team:team),ui.beginFirst(d) else {throw Trouble(code:"topic")}
+    ui.jots[room.roomKey]="週五開放給全班"
+    try ui.saveJot(d,"週五開放給全班",in:room.roomKey)
+    guard d.here.heads.first?.text=="週五開放給全班",d.batch==nil,d.register.reports.isEmpty else {throw Trouble(code:"trial")}
     var n=d.book
     let friday=d.here.heads[0]
     _=try n.add("週五只剩半天驗收，來不及測試。",kind:"dissent",author:"小葵（範例）",source:"model",refs:[friday.eventID])
@@ -519,12 +524,15 @@ struct Plate:View {
     if !pro {
       try d.jot("試用時，問問大家第一個注意到什麼。",room:room.roomKey)
       try images("points"){NativePlate(d:d,ui:ui,wide:$0)}
+      guard RoomIndex(d:d,ui:ui).banner==nil else{throw Trouble(code:"trial")}
+      d.inbox=[Incoming(id:folder.appending(path:"demo-share"),text:"試用後再討論")]
       try images("topics"){wide in
         Group { if wide {NativePlate(d:d,ui:ui,wide:true)} else {
           VStack{SheetTitle(name:"話題",caption:"新話題"){}; Label("找話題或決定",systemImage:"magnifyingglass").font(TypeScale.small).foregroundStyle(Tones().quiet);Viewport{RoomIndex(d:d,ui:ui)}}
         } }
       }
     }
+    d.inbox=[]
     ui.discussion=true
     d.input="上線前該先檢查什麼？"
     d.address(team.members[0])
@@ -541,7 +549,8 @@ struct Plate:View {
     } else {
       ui.enter(d,room,team.members[0].id)
       try images("private"){NativePlate(d:d,ui:ui,wide:$0)}
-      ui.visit(d,room)
+      ui.visit(d,room,chat:true)
+      guard ui.discussion,d.line==nil else {throw Trouble(code:"trial")}
       try images("connect",true){wide in VStack(spacing:0){SheetTitle(name:"連接 AI"){};PersonalKeys(d:d,desktopPreview:wide)}}
     }
     try images(pro ? "developer-settings":"settings",true){wide in VStack(spacing:0) {SheetTitle(name:"設定"){};Viewport {SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}}}
@@ -557,7 +566,19 @@ struct Plate:View {
       try images("confirm",true){_ in BatchPane(d:d,batch:card,ui:ui)}
       card.cancel()
       d.batch=nil
+      d.reset()
     }
+    // Simulate the result of earlier owner approval with local data only. No grant or service is created.
+    guard let head=d.here.heads.first else {throw Trouble(code:"trial")}
+    let previous=d.brief
+    _=try d.mcp("fixture",room:room.roomKey,tool:"propose_memory",args:["text":"別忘了詢問哪個步驟最費時。",
+      "event_id":head.eventID,"revision":head.receiptVersion,"idempotency_key":"previous"])
+    guard let pending = d.offers.first else {throw Trouble(code:"trial")}
+    try d.review(pending,accept:true)
+    guard let note=d.rows.last,note.mask,note.uiAuthor(developer:pro).contains("MCP")==pro,d.brief==previous else {throw Trouble(code:"trial")}
+    ui.sharing=false
+    ui.discussion=true
+    try images(pro ? "developer-source":"source"){NativePlate(d:d,ui:ui,wide:$0)}
     return
   }
   UserDefaults.standard.register(defaults:["developerMode":true]); ui.discussion=true
@@ -1058,7 +1079,12 @@ struct Plate:View {
   form.ready=true
   let create=GroupEditor(d:d,ui:ui,form:form)
   func plate<V:View>(_ view: V,_ name:String,_ wide:Bool,_ scheme:ColorScheme,_ sheet:Bool=false) throws {
-    let w:CGFloat=wide ? 1280:393, h:CGFloat=wide ? 800:852
+    let narrow=simple && largeReader && !wide
+    if simple && largeReader {
+      if wide && !["first","points","discussion","developer-discussion","developer-settings"].contains(name){return}
+      if !wide && !["first","sample","points","discussion","private","settings","confirm","developer-settings","developer-discussion","source"].contains(name){return}
+    }
+    let w:CGFloat=wide ? 1280:narrow ? 320:393, h:CGFloat=wide ? 800:narrow ? 694:852
     let t=Tones(scheme)
     let content=ZStack{
       t.canvas
@@ -1073,8 +1099,8 @@ struct Plate:View {
     renderer.scale=1
     guard let image=renderer.cgImage,image.width==Int(w),image.height==Int(h),
           let data=NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else{throw Trouble(code:"shape")}
-    let suffix=largeReader ? "-larger":""
-    let url=out.appending(path:"\(wide ? "mac":"phone")-\(name)\(suffix)-\(scheme == .light ? "light":"dark").png")
+    let suffix=largeReader ? (narrow ? "-320-larger":"-larger"):""
+    let url=out.appending(path:"\(simple ? "u2-" : "")\(wide ? "mac":"phone")-\(name)\(suffix)-\(scheme == .light ? "light":"dark").png")
     try data.write(to:url,options:.atomic)
     print(url.lastPathComponent,data.count)
   }

@@ -389,7 +389,7 @@ struct Studio: View {
                     }.frame(minHeight: 44)
                   }.accessibilityLabel("跟" + m.name + "私聊，查看他的筆記")
                 }
-                if !developerMode { Button("加入夥伴") { ui.settings = true } }
+                if !developerMode { Button("加入夥伴") { ui.manage() } }
               }.buttonStyle(.plain).padding(.horizontal, 16)
             }.frame(height: 50).disabled(d.sending)
             if ui.speakerID != nil || !ui.filter.isEmpty {
@@ -607,8 +607,8 @@ struct SeatPicker: View {
         }.padding(.horizontal, 16)
       }
       Button(action: { ui.manage() }) {
-        Label(developerMode ? "增減席位" : "管理夥伴", systemImage: "person.badge.plus").foregroundStyle(t.action).rowHit()
-      }.disabled(d.sending).padding(.horizontal)
+        Label(developerMode ? "增減席位" : "管理夥伴", systemImage: "person.badge.plus").rowHit()
+      }.foregroundStyle(t.action).disabled(d.sending).padding(.horizontal)
     }.buttonStyle(.plain).font(TypeScale.small).padding(.bottom, 10)
   }
 }
@@ -625,7 +625,8 @@ struct ChatTimeline: View {
     let rows = d.rows.filter {
       (ui.speakerID == nil || d.register.reports[$0.eventID]?.member.id == ui.speakerID)
         && (!$0.helper || (!migrated.contains($0.eventID) && !ui.filter.isEmpty))
-        && (ui.filter.isEmpty || ($0.text + $0.author).localizedCaseInsensitiveContains(ui.filter))
+        && (ui.filter.isEmpty
+          || ($0.text + $0.uiAuthor(developer: developerMode)).localizedCaseInsensitiveContains(ui.filter))
     }
     #if os(iOS) || PARLEY_MAC
       ScrollViewReader { proxy in
@@ -794,8 +795,8 @@ struct Bubble: View {
         HStack(spacing: 10) {
           Capsule().fill(t.marker).frame(width: 1.5)
           VStack(alignment: .leading, spacing: 3) {
-            Label("回應 " + (original?.author ?? "已移除的發言"), systemImage: "arrowshape.turn.up.left")
-              .font(TypeScale.compact.weight(.medium))
+            let name = original?.uiAuthor(developer: developerMode) ?? "已移除的發言"
+            Label("回應 " + name, systemImage: "arrowshape.turn.up.left").font(TypeScale.compact.weight(.medium))
             if let original { Text(verbatim: original.text).font(TypeScale.caption).lineLimit(2) }
           }.foregroundStyle(t.quiet)
           Spacer(minLength: 0)
@@ -850,7 +851,7 @@ struct Bubble: View {
     let suffix = row.mask && own && row.status != "ask" ? " · 本機" : ""
     return HStack(spacing: 7) {
       if ["dissent", "conflict", "current"].contains(row.status) { StatusPoint(status: row.status) }
-      Text(verbatim: row.author + suffix).font(TypeScale.small.weight(.semibold)).fixedSize(
+      Text(verbatim: row.uiAuthor(developer: developerMode) + suffix).font(TypeScale.small.weight(.semibold)).fixedSize(
         horizontal: false, vertical: true)
     }
   }
@@ -929,7 +930,8 @@ struct Bubble: View {
       if !own {
         let age = Date().timeIntervalSince1970 - row.stamp / 1000
         let portrait = Face(
-          member: report?.member ?? Member(name: row.author, duty: "", mark: 5), size: wide ? 44 : 36,
+          member: report?.member ?? Member(name: row.uiAuthor(developer: developerMode), duty: "", mark: 5),
+          size: wide ? 44 : 36,
           arrived: newest && report != nil && (0..<1.5).contains(age)
         )
         .padding(.top, wide ? -7 : -4)
@@ -1189,7 +1191,10 @@ struct MessageBar: View {
             Menu {
               if !developerMode {
                 ForEach(ordinary) { m in Button(m.name + " · " + (m.engine.basicLabel ?? "")) { choose(m) } }
-                Button("連接 AI") { ui.settings = true }
+                Button("連接 AI") {
+                  ui.connect = true
+                  ui.settings = true
+                }
               } else {
                 if !d.team.members.isEmpty && !d.local && !d.work && d.old.isEmpty && d.kind == "note" {
                   Section("點名") {
@@ -1298,20 +1303,16 @@ struct DirectLine: View {
         Face(member: seat, size: 48, waiting: d.sending, idle: !ui.pocketOpen && d.batch == nil && !d.sending)
         VStack(alignment: .leading, spacing: 4) {
           Text(verbatim: seat.name).font(TypeScale.key)
-          Text(developerMode ? "1:1 專線 · " + seat.engine.routeLabel : "私聊 · " + (seat.engine.basicLabel ?? "")).font(
-            TypeScale.caption
-          ).foregroundStyle(t.quiet)
+          let subtitle = developerMode ? "1:1 專線 · " + seat.engine.routeLabel : "私聊 · " + (seat.engine.basicLabel ?? "")
+          Text(subtitle).font(TypeScale.caption).foregroundStyle(t.quiet)
         }.frame(maxWidth: .infinity, alignment: .leading)
-        Button(
-          action: { ui.pocketOpen = true },
-          label: { Label("他的筆記 \(pocket.notes.count)", systemImage: "tray").miniPrimary(t) })
+        Button(action: { ui.pocketOpen = true }) {
+          Label("他的筆記 \(pocket.notes.count)", systemImage: "tray").miniPrimary(t)
+        }
       }
       HStack {
         Button(
-          action: {
-            ui.visit(d, d.book.room)
-            ui.discussion = true
-          },
+          action: { ui.visit(d, d.book.room, chat: true) },
           label: { Label("回到討論", systemImage: "arrow.turn.up.left").frame(minHeight: 44) })
         Spacer()
         if developerMode {

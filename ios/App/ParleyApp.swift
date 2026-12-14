@@ -30,6 +30,17 @@ extension Desk {
   @Published var discussion = false
   @Published var jots = [String: String]()
   @Published var first: String?
+  func beginFirst(_ d: Desk) -> Bool {
+    guard d.line == nil, d.rows.allSatisfy(\.helper), !d.loading, !d.sending else { return false }
+    first = d.book.room.roomKey
+    return true
+  }
+  func saveJot(_ d: Desk, _ text: String, in room: String) throws {
+    guard jots[room] == text else { throw Trouble(code: "occupied") }
+    try d.jot(text, room: room, decision: first == room && d.here.heads.isEmpty)
+    jots[room] = nil
+    first = nil
+  }
   func locate(_ d: Desk, _ key: String) {
     guard d.rows.contains(where: { $0.eventID == key && $0.roomKey == d.book.room.roomKey }) else { return }
     discussion = true
@@ -41,16 +52,16 @@ extension Desk {
   @Published var manual: String?
   func enter(_ d: Desk, _ room: Room, _ id: String) {
     guard !d.sending, d.roster(room).members.contains(where: { $0.id == id }) else { return }
-    visit(d, room)
+    visit(d, room, chat: true)
     guard d.book.room.roomKey == room.roomKey else { return }
-    discussion = true
     d.line = id
     pocketOpen = false
     memory = false
   }
   @Published var tab = 0
   @Published var path = [Room]()
-  @Published var settings = false
+  var connect = false
+  @Published var settings = false { didSet { if !settings { connect = false } } }
   @Published var importing = false
   @Published var creation = false
   @Published var editing = false
@@ -84,8 +95,7 @@ extension Desk {
     d.replyIDs = [live.eventID]
     d.mentions = []
     memory = false
-    discussion = true
-    edit = UUID()
+    editDiscussion()
   }
   // This session retains only IDs, approved lane counts and an optional fingerprint of public rows.
   @Published private(set) var totals = [
@@ -204,8 +214,7 @@ extension Desk {
     d.kind = decision ? "decision" : dissent ? "dissent" : "note"
     attaching = dissent
     if !dissent && !decision { d.wake = true }
-    discussion = true
-    edit = UUID()
+    editDiscussion()
   }
   @Published var attaching = false
   func startRoom(_ d: Desk) {
@@ -219,13 +228,17 @@ extension Desk {
   @Published var link: URL?
   @Published var targets = [URL: Room]()
   @Published var edit = UUID()
+  func editDiscussion() {
+    discussion = true
+    edit = UUID()
+  }
   @Published var discard: Incoming?
-  func visit(_ d: Desk, _ room: Room, at target: String? = nil) {
+  func visit(_ d: Desk, _ room: Room, at target: String? = nil, chat: Bool = false) {
     guard d.select(room) else { return }
     resetFilter()
     tab = 0
     path = [room]
-    discussion = target != nil
+    discussion = chat || target != nil
     if let target { d.jump(target) }
   }
   func clear() {
@@ -275,8 +288,7 @@ extension Desk {
       d.wake = false
       d.mentions = []
     }
-    discussion = true
-    edit = UUID()
+    editDiscussion()
   }
   func reply(_ d: Desk, _ row: Object, _ kind: String, resolveAll: Bool = false) {
     guard kind != "decision" || ["current", "conflict"].contains(row.status) else { return }
@@ -290,8 +302,7 @@ extension Desk {
     d.old = kind == "decision" ? (resolveAll ? row.decisions(in: d.rows) : [row.eventID]) : []
     d.kind = kind
     d.local = row.mask || d.local && kind != "decision"
-    discussion = true
-    edit = UUID()
+    editDiscussion()
   }
 }
 extension View {
@@ -450,7 +461,7 @@ extension View {
           }
         }
         .onChange(of: d.wipeID) { _, _ in ui.clear() }
-        .sheet(isPresented: $ui.settings) { Settings(d: d).typePage(t).fittedSheet() }
+        .sheet(isPresented: $ui.settings) { Settings(d: d, connect: ui.connect).typePage(t).fittedSheet() }
         .sheet(item: $d.demo) { example in DemoPanel(example: example).typePage(t).fittedSheet() }
         .sheet(item: $d.preview) { p in Review(d: d, p: p).typePage(t).fittedSheet() }
         .fileImporter(isPresented: $ui.importing, allowedContentTypes: [Pack.markdown, .plainText]) { result in

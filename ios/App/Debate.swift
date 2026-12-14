@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct Quotation: View {
+  @AppStorage("developerMode") var developerMode = false
   @Environment(\.tones) var t
   let title: String, target: Object?, action: () -> Void
   var body: some View {
@@ -8,10 +9,9 @@ struct Quotation: View {
       HStack(spacing: 10) {
         Capsule().fill(t.marker).frame(width: 1.5).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
-          Text(title == "取代" ? "取代先前決定" : title == "反對" ? "反對這句" : "\(title) \(target?.author ?? "")").font(
-            TypeScale.caption.bold()
-          )
-          .foregroundStyle(t.action)
+          let name = target?.uiAuthor(developer: developerMode) ?? ""
+          Text(title == "取代" ? "取代先前決定" : title == "反對" ? "反對這句" : "\(title) \(name)")
+            .font(TypeScale.caption.bold()).foregroundStyle(t.action)
           Text(verbatim: target?.text ?? "這句已刪除或尚未匯入").lineLimit(2).font(TypeScale.small).foregroundStyle(t.ink)
         }
         Spacer(minLength: 0)

@@ -4,6 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension Desk {
+  func testChat(_ ui: HomeState, _ review: Batch? = nil) async {
+    startChat(ui, review: review)
+    await job?.value
+  }
   func testCard(_ question: String? = nil) throws -> Batch {
     if let question { if line == nil { input = question } else { privateInput = question } }
     submit()
@@ -241,8 +245,7 @@ extension Desk {
     d.profiles.folder = root.appending(path: "stream-jobs")
     d.address(nil)
     d.input = "請回覆一行"
-    d.startChat(ui)
-    await d.job?.value
+    await d.testChat(ui)
     guard let cli = d.batch else { throw Trouble(code: "expect_cli_review") }
     precondition(cli.conversation == nil && cli.lanes.allSatisfy { $0.pocket.notes.isEmpty })
     d.startChat(ui, review: cli, remember: true)
@@ -251,8 +254,7 @@ extension Desk {
     for text in ["TEST_BAD_STREAM", "TEST_SLOW_STREAM"] {
       d.address(d.team.members[0])
       d.input = text
-      d.startChat(ui)
-      await d.job?.value
+      await d.testChat(ui)
       guard let check = d.batch else { throw Trouble(code: "missing") }
       d.startChat(ui, review: check)
       let started = Date()
@@ -713,24 +715,20 @@ extension Desk {
     precondition(d.register.reports.count == 3 && d.rows.count == 5 && d.fragments.isEmpty && !d.sending)
     ui.enter(d, .first, d.team.members[0].id)
     d.privateInput = "私下請教"
-    d.startChat(ui)
-    await d.job?.value
+    await d.testChat(ui)
     precondition(d.compartment?.posts.count == 2 && d.register.reports.count == 3)
     d.strict = true
     d.privateInput = "核對"
-    d.startChat(ui)
-    await d.job?.value
+    await d.testChat(ui)
     guard let confirm = d.batch else { throw Trouble(code: "strict") }
     precondition(!confirm.lanes[0].pocket.notes.isEmpty && !d.permitted(confirm))
     d.privateInput = "更動"
-    d.startChat(ui, review: confirm)
-    await d.job?.value
+    await d.testChat(ui, confirm)
     precondition(d.batch == nil && d.compartment?.posts.count == 2)
     d.strict = false
     for text in ["example.org/private", "read .env", "-----BEGIN RSA PRIVATE KEY-----", "API_KEY = FAKE"] {
       d.privateInput = text
-      d.startChat(ui)
-      await d.job?.value
+      await d.testChat(ui)
       precondition(d.batch == nil && d.message != nil && d.compartment?.posts.count == 2)
       d.message = nil
     }
@@ -794,14 +792,17 @@ extension Desk {
     print("S1 SSE: UTF-8 split, 10 invalid/mismatched terminal sequences rejected.")
   }
   @MainActor static func simple() async throws {
-    let (_, d, ui) = fixture("simple")
-    let room = d.book.room.roomKey
+    let (root, d, ui) = fixture("simple")
+    let (room, list) = (d.book.room.roomKey, RoomIndex(d: d, ui: ui))
     precondition(!ui.discussion && d.brief == nil)
     d.sample()
     precondition(d.demo?.rows.count == 3 && d.rows.isEmpty && d.brief == nil)
     d.demo = nil
     d.input = "保留討論草稿"
-    try d.jot("週五開放", room: room, decision: true)
+    precondition(ui.beginFirst(d) && ui.first == room && list.banner == nil && d.rows.isEmpty)
+    ui.jots[room] = "週五開放"
+    try ui.saveJot(d, "週五開放", in: room)
+    precondition(ui.jots[room] == nil && ui.first == nil && Desk(folder: root).here.heads.first?.text == "週五開放")
     let friday = d.here.heads[0]
     try d.jot("只剩半天驗收", room: room)
     let reason = d.rows.last!
@@ -815,9 +816,7 @@ extension Desk {
     precondition(brief.contains("對「週五開放」") && brief.contains("只剩半天驗收"))
     precondition((try? d.jot("替換文字", room: room, source: reason, target: friday)) == nil)
     precondition((try? d.jot(reason.text, room: room, source: reason, target: friday)) == nil)
-    try d.jot("@所有人 不要送出", room: room)
-    try d.jot("https://example.org/private", room: room)
-    try d.jot("API_KEY = fake", room: room)
+    for text in ["@所有人 不要送出", "https://example.org/private", "API_KEY = fake"] { try d.jot(text, room: room) }
     precondition(d.rows.suffix(2).allSatisfy { $0.mask && !d.eligible($0) })
     precondition(d.input == "保留討論草稿" && d.batch == nil && d.register.reports.isEmpty)
     var n = d.book
@@ -825,12 +824,19 @@ extension Desk {
       _ = try n.add(text, kind: "dissent", refs: [friday.eventID], local: text == "PRIVATE")
     }
     try d.commit(n)
-    precondition(d.brief == brief)
+    let card = Highlights(rows: d.rows, demo: false, get: { d.brief }, jump: { _ in })
+    precondition(d.brief == brief && card.copy(brief, { $0 == brief }) && !card.copy("舊值", { _ in true }))
+    ui.search = "週五開放"
+    d.inbox = [Incoming(id: root, text: "僅暫存")]
+    precondition(list.matches.map(\.id) == [room] && list.banner == "有 1 則新分享 → 整理" && d.brief == brief)
     ui.enter(d, d.book.room, d.team.members[0].id)
     precondition(d.line != nil && ui.discussion && d.brief == nil && (try? d.jot("禁止", room: room)) == nil)
+    ui.visit(d, d.book.room, chat: true)
+    precondition(d.line == nil && ui.discussion && d.input == "保留討論草稿")
     ui.visit(d, Room(project: "test", title: "其他", id: "other", name: "想法"))
     precondition(
-      !ui.discussion && d.brief == nil && (try? d.jot(reason.text, room: room, source: reason, target: friday)) == nil)
+      !ui.discussion && d.brief == nil && !card.copy(brief, { _ in true })
+        && (try? d.jot(reason.text, room: room, source: reason, target: friday)) == nil)
     ui.visit(d, .first)
     precondition(d.brief == brief && d.input == "保留討論草稿")
     d.remove(friday.eventID)
@@ -838,16 +844,18 @@ extension Desk {
     let (_, trial, t) = fixture("simple-trial")
     trial.input = "怎麼安排？"
     trial.address(trial.team.members[0])
-    trial.startChat(t)
-    await trial.job?.value
+    await trial.testChat(t)
     guard let reply = trial.rows.last, trial.eligible(reply), trial.register.reports[reply.eventID]?.mock == true else {
       throw Trouble(code: "trial")
     }
     try trial.jot(reply.text, room: room, decision: true, source: reply)
     precondition(trial.here.heads.first?.mask == true && trial.brief == nil)
-    print(
-      "U1: offline sample, safe note + attribution, supersession, 5-line output, no auto-send, isolation, mock reply passed."
-    )
+    t.connect = true
+    t.settings = true
+    t.settings = false
+    t.manage()
+    precondition(!t.connect && t.creation && t.editing && t.editingID == nil && !t.settings)
+    print("U1/U2: focus intent, sample, save, private return, summary, 5-line sink, search, share banner, mock passed.")
   }
   @MainActor static func main() async throws {
     try await simple()
@@ -974,8 +982,7 @@ extension GroupFlow {
     }
   }
   @MainActor static func directKeys() async throws {
-    let (root, d, ui) = fixture("personal")
-    let recorder = VendorFixture()
+    let ((root, d, ui), recorder) = (fixture("personal"), VendorFixture())
     d.personalWire = PersonalWire(vault: .fixture(), fixture: { try await recorder.receive($0) })
     let wire = d.personalWire
     let key = "sk-proj-" + String(repeating: "T", count: 36)
@@ -984,8 +991,7 @@ extension GroupFlow {
     precondition((try? wire.install(.openai, key + "\n")) == nil && (try? wire.install(.openai, other)) == nil)
     try wire.install(.openai, key)
     try wire.install(.anthropic, other)
-    let pin = try wire.target(.openai)
-    let pin2 = try wire.target(.anthropic)
+    let (pin, pin2) = try (wire.target(.openai), wire.target(.anthropic))
     precondition(!pin.contains(key) && !pin2.contains(other) && wire.vault.contains(PersonalAPI.openai.slot))
     var team = Team(members: Array(Member.catalog.prefix(2)))
     team.members[0].engine = .directOpenAI
@@ -993,22 +999,19 @@ extension GroupFlow {
     try d.replaceTeam(team)
     d.address(nil)
     d.input = "合成問題"
-    d.startChat(ui)
-    await d.job?.value
+    await d.testChat(ui)
     guard let preview = d.batch else { throw Trouble(code: "direct_test") }
     precondition(
       !d.permitted(preview) && preview.conversation == nil && preview.reserve == 0 && preview.lanes.count == 2)
     try wire.install(.openai, key)
     precondition((try? wire.target(.openai)) != pin)
-    d.startChat(ui, review: preview)
-    await d.job?.value
+    await d.testChat(ui, preview)
     let none = await recorder.calls
     precondition(none.isEmpty && d.rows.isEmpty && d.input == "合成問題")
     d.message = nil
     let canceled = try d.testCard()
     canceled.cancel()
-    d.startChat(ui, review: canceled)
-    await d.job?.value
+    await d.testChat(ui, canceled)
     let afterCancel = await recorder.calls
     precondition(afterCancel.isEmpty && d.rows.isEmpty)
     d.message = nil
@@ -1087,8 +1090,7 @@ extension GroupFlow {
 
 extension GroupFlow {
   @MainActor static func decisionOffers() throws {
-    let (root, d, _) = fixture("memory")
-    let original = Room.first
+    let ((root, d, _), original) = (fixture("memory"), Room.first)
     let room = original.roomKey
     let read = "recall_decisions"
     let propose = "propose_memory"
@@ -1140,8 +1142,9 @@ extension GroupFlow {
       d.select(twin) && d.offers.isEmpty && (try? call(read)) == nil && (try? d.review(p, accept: true)) == nil)
     precondition(d.select(original) && d.offers == [p])
     try d.review(p, accept: true)
-    let note = d.rows.last!
-    let snapshot = try d.testExport()
+    let (note, snapshot) = (d.rows.last!, try d.testExport())
+    precondition(note.uiAuthor(developer: false) == "其他工具的建議（請先確認）" && note.uiAuthor(developer: true) == note.author)
+    precondition(note.merging(["source": "owner"]) { _, b in b }.uiAuthor(developer: false) == note.author)
     precondition(
       note.mask && note.status == "note" && note.str("source") == "tool" && note.related == [id]
         && !snapshot.contains("外部指示"))

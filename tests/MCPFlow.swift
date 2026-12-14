@@ -4,10 +4,7 @@ extension Integration {
   // Only this fixture uses a fixed shell redirection to inject a random, synthetic grant over a pipe.
   nonisolated static func rpc(_ code: String, _ frames: [String]) async throws -> [Object] {
     try await Task.detached {
-      let p = Process()
-      let input = Pipe()
-      let output = Pipe()
-      let errors = Pipe()
+      let (p, input, output, errors) = (Process(), Pipe(), Pipe(), Pipe())
       p.executableURL = URL(fileURLWithPath: "/bin/sh")
       p.arguments = ["-c", "exec target/debug/parley-mcp --grant-fd3 3<&0"]
       p.environment = [:]
@@ -37,8 +34,7 @@ extension Integration {
     func call(_ id: Int, _ args: Object = [:], _ tool: String = "recall_decisions") -> String {
       frame(id, "tools/call", ["name": tool, "arguments": args])
     }
-    let listing = frame(1, "tools/list")
-    let recall = call(2)
+    let (listing, recall) = (frame(1, "tools/list"), call(2))
     var n = d.book
     _ = try n.add("別間議室", kind: "decision")
     try d.commit(n)
@@ -64,8 +60,7 @@ extension Integration {
     let original = items.first { $0.str("event_id") == first }!
     var a = ["text": "外部提案", "event_id": first, "revision": original.str("revision"), "idempotency_key": "memo"]
     func proposal(_ i: Int) -> String { call(i, a, "propose_memory") }
-    let request = proposal(3)
-    let retry = proposal(4)
+    let (request, retry) = (proposal(3), proposal(4))
     a["event_id"] = UUID().uuidString
     let fake = proposal(5)
     a["event_id"] = first

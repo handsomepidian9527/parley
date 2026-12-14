@@ -179,6 +179,10 @@ func speaker(_ raw: String) -> String {
 extension Dictionary where Key == String, Value == Any {
   var status: String { str("status") }
   var author: String { status == "foreign" ? "外來 · " + str("author") : speaker(str("author")) }
+  func uiAuthor(developer: Bool) -> String {
+    !developer && status == "note" && mask && str("source") == "tool" && author == "MCP（來源未驗證）"
+      ? "其他工具的建議（請先確認）" : author
+  }
   var text: String { str("body") }
   var stamp: Double { (self["at"] as? NSNumber)?.doubleValue ?? 0 }
   var helper: Bool {
@@ -202,8 +206,8 @@ struct Overview: Identifiable {
   var heads: [Object] { events.filter { ["current", "conflict"].contains($0.status) } }
   var dissent: [Object] { events.filter { $0.status == "dissent" } }
   var summary: String {
-    if heads.count > 1 { return "\(heads.count) 項決定待裁決" }
-    return heads.first?.text ?? events.last?.text ?? "還沒有討論"
+    if heads.count > 1 { return "\(heads.count) 個決定還要選" }
+    return heads.first?.text ?? events.last?.text ?? "還沒有重點"
   }
   var date: String {
     guard let latest = events.max(by: { $0.stamp < $1.stamp }) else { return "" }

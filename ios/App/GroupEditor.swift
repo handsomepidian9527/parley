@@ -259,9 +259,7 @@ struct GroupEditor: View {
         if developerMode || m.engine.basicLabel != nil {
           VStack(alignment: .leading, spacing: 10) {
             HStack {
-              Button {
-                form.edit = form.edit == m.id ? nil : m.id
-              } label: {
+              Button(action: { form.edit = form.edit == m.id ? nil : m.id }) {
                 HStack(spacing: 11) {
                   Face(member: m, size: 38)
                   VStack(alignment: .leading, spacing: 4) {
@@ -329,9 +327,7 @@ struct GroupEditor: View {
       #else
         Label("從範本加入", systemImage: "chevron.right").font(TypeScale.small)
       #endif
-      Button {
-        form.add(Member(name: "", duty: "", mark: 5))
-      } label: {
+      Button(action: { form.add(Member(name: "", duty: "", mark: 5)) }) {
         Label("自訂夥伴", systemImage: "plus").foregroundStyle(t.action).rowHit()
       }.disabled(form.team.members.count >= 10)
       if ui.editing {
@@ -497,7 +493,7 @@ struct GroupEditor: View {
             Text("核對綁定").miniPrimary(t)
           }
         }.padding(.horizontal, 16).padding(.vertical, 8).buttonStyle(.plain).frost(t.canvas)
-      }.disabled(d.sending || d.loading).navigationTitle("連接模型 · 本機工具與雙分身")
+      }.disabled(d.sending || d.loading).navigationTitle("連接 AI · 本機工具與雙分身")
         .alert("清除本機綁定？不會刪除工具、設定目錄或登出。", isPresented: $form.clearing) {
           Button("取消", role: .cancel) {}
           Button("清除綁定", role: .destructive) {
@@ -546,9 +542,7 @@ struct GroupEditor: View {
                 Text(verbatim: URL(fileURLWithPath: form.path).lastPathComponent).font(TypeScale.small)
               }
               Spacer()
-              Button {
-                Task { await read() }
-              } label: {
+              Button(action: { Task { await read() } }) {
                 Text(form.reading ? "讀取中…" : "預覽本機安全變更").minorAction(t)
               }.disabled(form.path.isEmpty || form.reading)
             }.buttonStyle(.plain)
@@ -623,9 +617,7 @@ struct AvatarWorkshop: View {
       {
         ForEach(names.indices, id: \.self) { i in
           let selected = i == current && member.look.picture == nil
-          Button {
-            set(select(key, i))
-          } label: {
+          Button(action: { set(select(key, i)) }) {
             ZStack {
               if color {
                 ClayLight(palette: i).frame(width: 32, height: 32).clipShape(Circle()).overlay(
@@ -692,9 +684,7 @@ struct AvatarWorkshop: View {
                 set(spec)
               }.rowHit()
             } else {
-              Button {
-                form.importing = true
-              } label: {
+              Button(action: { form.importing = true }) {
                 Label("本機圖片", systemImage: "photo").rowHit()
               }
             }
@@ -709,9 +699,7 @@ struct AvatarWorkshop: View {
         .navigationTitle("立體夥伴工坊").inlineBar()
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
-            Button {
-              dismiss()
-            } label: {
+            Button(action: { dismiss() }) {
               Text("完成").miniPrimary(t)
             }.buttonStyle(.plain)
           }

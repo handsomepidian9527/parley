@@ -27,19 +27,22 @@ struct RoomIndex: View {
   @Environment(\.tones) var t
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
-  var body: some View {
-    let matches = d.overview.reversed().filter { item in
+  var banner: String? { d.inbox.isEmpty ? nil : "有 \(d.inbox.count) 則新分享 → 整理" }
+  var matches: [Overview] {
+    d.overview.reversed().filter { item in
       ui.search.isEmpty || (item.room.label + " " + item.summary).localizedCaseInsensitiveContains(ui.search)
         || item.events.contains(where: {
           $0.str("kind") == "decision" && $0.text.localizedCaseInsensitiveContains(ui.search)
         })
     }
+  }
+  var body: some View {
+    let matches = self.matches
     VStack(alignment: .leading, spacing: 12) {
-      if !d.inbox.isEmpty {
+      if let banner {
         Button(action: { ui.tab = 2 }) {
-          Label("有 \(d.inbox.count) 則新分享 → 整理", systemImage: "tray").font(TypeScale.small.bold()).rowHit().padding(
-            .horizontal, 10
-          ).paper(t.wash)
+          Label(banner, systemImage: "tray").font(TypeScale.small.bold()).rowHit().padding(.horizontal, 10).paper(
+            t.wash)
         }
       }
       ForEach(matches) { item in
@@ -198,6 +201,7 @@ struct MarkIdea: View {
   }
   var body: some View {
     let old = d.here.heads.first
+    if row.mask { Text("這句只留在這台裝置。設為決定後，也不會一起複製。").font(TypeScale.caption).foregroundStyle(t.quiet) }
     ViewThatFits(in: .horizontal) {
       HStack(spacing: 12) { actions(old).fixedSize() }
       VStack(alignment: .leading, spacing: 0) { actions(old) }
@@ -208,15 +212,11 @@ struct MarkIdea: View {
     let reason = Label("記成不同意見", systemImage: "exclamationmark").frame(minHeight: 44)
     if let old, d.here.heads.count == 1, old.mask == row.mask {
       Menu(content: { Button("取代「" + old.text + "」") { mark(true, old) } }, label: { decision })
+    } else if old == nil {
+      Button(action: { mark(true) }, label: { decision })
     } else {
-      Button(
-        action: {
-          if old == nil {
-            mark(true)
-          } else {
-            d.message = d.here.heads.count > 1 ? "有不同版本，請先在開發者模式選定一項。" : "有一句只留在這台裝置，不能取代另一句。"
-          }
-        }, label: { decision })
+      let why = d.here.heads.count > 1 ? "有不同版本，請先在開發者模式選定一項。" : "有一句只留在這台裝置，不能取代另一句。"
+      Button(action: { d.message = why }, label: { decision })
     }
     if d.here.heads.count > 1 {
       Menu {
@@ -247,6 +247,10 @@ struct Highlights: View {
   let rows: [Object], demo: Bool
   let get: () -> String?, jump: (String) -> Void
   @StateObject private var flags = PocketEditor()
+  func copy(_ expected: String, _ write: (String) -> Bool) -> Bool {
+    guard let now = get(), expected.utf8.elementsEqual(now.utf8) else { return false }
+    return write(now)
+  }
   var body: some View {
     let heads = rows.filter { ["current", "conflict"].contains($0.status) }
     let issues = rows.filter { $0.status == "dissent" }
@@ -257,7 +261,7 @@ struct Highlights: View {
           HStack {
             StatusPoint(status: row.status)
             Text(row.status == "current" ? "現在的決定" : "還沒選定").font(TypeScale.small.bold())
-            if row.mask && !demo { Image(systemName: "lock").accessibilityLabel("只留在這台裝置") }
+            if row.mask && !demo { Label("只在這裡", systemImage: "lock").font(TypeScale.caption) }
           }.accessibilityAddTraits(.isHeader)
           Button(action: { jump(row.eventID) }) {
             Text(verbatim: row.text).font(TypeScale.title).rowHit()
@@ -265,9 +269,8 @@ struct Highlights: View {
           ForEach(row.replaced, id: \.self) { id in
             if let old = rows.first(where: { $0.eventID == id }) {
               Button(action: { jump(id) }) {
-                Label("原本是：" + old.text, systemImage: "clock.arrow.circlepath").font(TypeScale.small).foregroundStyle(
-                  t.quiet
-                ).lineLimit(1).rowHit()
+                Label("原本是：" + old.text, systemImage: "clock.arrow.circlepath").lineLimit(2).rowHit()
+                  .font(TypeScale.small).foregroundStyle(t.quiet)
               }.accessibilityHint("看原話")
             }
           }
@@ -288,13 +291,13 @@ struct Highlights: View {
           }.accessibilityHint("看原話")
         }
       }
-      if text != nil {
+      if let text {
         MainAction(flags.copied ? "已複製 5 行 · 可以貼上了" : "複製重點帶去別的 AI") {
-          if let text, let now = get(), text.utf8.elementsEqual(now.utf8) { flags.copied = copyHere(now) }
+          flags.copied = copy(text, copyHere)
         }.onChange(of: text) { _, _ in flags.copied = false }
         Text(demo ? "只複製這個範例，不會送出。" : "只複製能分享的決定和不同意見，不會自動送出。").font(TypeScale.caption).foregroundStyle(t.quiet)
       } else if !heads.isEmpty {
-        Text("選定一個可分享的決定，就能複製重點。").font(TypeScale.caption).foregroundStyle(t.quiet)
+        Text(heads.count > 1 ? "先選定一個決定，就能複製重點。" : "這項決定不能分享，不會放進剪貼簿。").font(TypeScale.caption).foregroundStyle(t.quiet)
       }
     }.buttonStyle(.plain)
   }
@@ -308,17 +311,13 @@ struct KeyPage: View {
     let room = d.book.room.roomKey
     let wipe = d.wipeID
     let valid = { room == d.book.room.roomKey && wipe == d.wipeID && d.line == nil }
-    let decision = ui.first == room && d.here.heads.isEmpty
-    let hint = decision ? "寫下第一個決定…" : "記下想法、貼上剛聊到的重點…"
+    let hint = ui.first == room && d.here.heads.isEmpty ? "寫下第一個決定…" : "記下想法、貼上剛聊到的重點…"
     let input = ui.jots[room] ?? ""
     VStack(spacing: 0) {
       if d.rows.allSatisfy(\.helper) {
         Spacer()
         VStack(spacing: 12) {
-          MainAction("記下第一個決定") {
-            ui.first = room
-            focused = true
-          }
+          MainAction("記下第一個決定") { focused = ui.beginFirst(d) }
           Button("看看怎麼運作（30 秒範例）", action: d.sample).frame(minHeight: 44).buttonStyle(.plain)
         }.frame(maxWidth: 334).padding()
         Spacer()
@@ -331,11 +330,12 @@ struct KeyPage: View {
               d.rows.reversed().filter { ["note", "pin", "bookmark"].contains($0.status) && !$0.helper }, id: \.eventID
             ) { row in
               VStack(alignment: .leading, spacing: 2) {
-                Button(action: { ui.locate(d, row.eventID) }) {
-                  Text(verbatim: row.text).rowHit()
-                }.buttonStyle(.plain)
-                if d.eligible(row) { MarkIdea(d: d, row: row) }
-                if row.mask { Text("只留在這台裝置").font(TypeScale.caption).foregroundStyle(t.quiet) }
+                Button(action: { ui.locate(d, row.eventID) }) { Text(verbatim: row.text).rowHit() }.buttonStyle(.plain)
+                if d.eligible(row) {
+                  MarkIdea(d: d, row: row)
+                } else if row.mask {
+                  Text("只留在這台裝置").font(TypeScale.caption).foregroundStyle(t.quiet)
+                }
               }.padding(14).paper(t.card)
             }
           }.padding(18)
@@ -354,10 +354,8 @@ struct KeyPage: View {
         Spacer(minLength: 0)
         Button {
           d.attempt {
-            guard valid(), ui.jots[room] == input else { return }
-            try d.jot(input, room: room, decision: decision)
-            ui.jots[room] = nil
-            ui.first = nil
+            guard valid() else { return }
+            try ui.saveJot(d, input, in: room)
             focused = false
           }
         } label: {

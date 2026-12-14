@@ -166,8 +166,7 @@ struct MemoryPane: View {
               d.wake = false
               d.mentions = []
             }
-            ui.discussion = true
-            ui.edit = UUID()
+            ui.editDiscussion()
           } label: {
             Label("記錄議室記憶", systemImage: "square.and.pencil").rowHit()
           }
@@ -411,7 +410,7 @@ struct BatchPane: View {
                   VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                       StatusPoint(status: q.status)
-                      Text((labels[q.status] ?? q.status) + " · " + q.author)
+                      Text((labels[q.status] ?? q.status) + " · " + q.uiAuthor(developer: developerMode))
                         .font(TypeScale.caption.weight(.medium)).foregroundStyle(t.quiet)
                     }
                     Text(verbatim: q.text).font(TypeScale.small)

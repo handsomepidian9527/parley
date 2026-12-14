@@ -151,9 +151,7 @@ struct ReviewControls: View {
           .font(TypeScale.caption).foregroundStyle(t.quiet)
         MainAction(p.file ? "確認後選擇檔案位置" : "確認送出", disabled: blocked) { Task { await d.confirm(p) } }
         if p.canRemoveContext {
-          Button {
-            d.prepare(p.destination, question: p.question, only: true)
-          } label: {
+          Button(action: { d.prepare(p.destination, question: p.question, only: true) }) {
             Text("只送這句 · 重新預覽").font(TypeScale.small.bold()).foregroundStyle(t.action).frame(minHeight: 44)
           }.buttonStyle(.plain).accessibilityHint("不附其他記憶，再次確認才會送出")
         }
@@ -298,7 +296,7 @@ struct PersonalKeys: View {
         Text("不連 AI 也能用！").font(TypeScale.key).accessibilityAddTraits(.isHeader)
         Text("先記重點，隨時複製帶去任何 AI。").font(TypeScale.body)
         if PersonalAPI.available {
-          Text("想在這裡聊？用自己的金鑰連接，費用另計，不抵訂閱。每次送出前會先讓你確認內容。")
+          Text("想在這裡聊？用自己的金鑰連接，費用另計，不抵訂閱。每次送出前都會先讓你確認。")
           ForEach(PersonalAPI.allCases) { api in
             VStack(alignment: .leading, spacing: 6) {
               HStack {
@@ -319,11 +317,8 @@ struct PersonalKeys: View {
                 HStack {
                   Button("取消", action: entry.reset)
                   Spacer()
-                  Button {
-                    change(api, clear: false)
-                  } label: {
-                    Text("儲存").miniPrimary(t)
-                  }.disabled(entry.key.isEmpty)
+                  Button(action: { change(api, clear: false) }) { Text("儲存").miniPrimary(t) }
+                    .disabled(entry.key.isEmpty)
                 }
               } else if saved(api) {
                 if d.team.members.contains(where: { $0.engine.personal == api }) {
@@ -341,9 +336,7 @@ struct PersonalKeys: View {
                 } else {
                   Text("請先回到共同討論，並確認還有空位。")
                 }
-                Button(role: .destructive) {
-                  change(api, clear: true)
-                } label: {
+                Button(role: .destructive, action: { change(api, clear: true) }) {
                   Label("從此裝置移除金鑰", systemImage: "trash").rowHit()
                 }
               } else {
@@ -354,8 +347,8 @@ struct PersonalKeys: View {
             }.padding(14).paper(t.card).buttonStyle(.plain).disabled(d.sending || d.loading || d.job != nil)
           }
           if !entry.note.isEmpty { Text(entry.note).font(TypeScale.small.bold()) }
-          Text("限可信任的私人裝置測試。金鑰分別存入本機鑰匙圈，不同步、不回顯。移除不會撤銷官網金鑰或取消已送出的請求。")
-          Text("OpenAI 不建議在手機儲存金鑰。不要在這裡貼密碼或登入資料。").foregroundStyle(t.quiet)
+          Text("金鑰只存於這台裝置的鑰匙圈，不會同步或再次顯示。移除後，原金鑰仍有效，也不會取消已送出的提問。")
+          Text("只在自己的裝置測試。OpenAI 不建議在手機存金鑰。請勿貼密碼或登入資料。").foregroundStyle(t.quiet)
         }
         #if os(macOS)
           if desktopPreview && !developerMode {
@@ -554,37 +547,41 @@ struct SettingsIndex: View {
             Text("存入鑰匙圈").miniPrimary(t)
           }.buttonStyle(.plain)
         }
-      }.scrollContentBackground(.hidden).background(t.canvas).navigationTitle("連接模型").onAppear {
-        ui.access = Access.stored()
-      }.onDisappear {
-        ui.token = ""
-        ui.access = nil
-      }
-      .alert("移除裝置端憑證？", isPresented: $ui.clear) {
-        Button("取消", role: .cancel) {}
-        Button("移除", role: .destructive) {
-          do {
-            try Access.clear()
-            ui.access = nil
-            dismiss()
-          } catch { ui.error = error.localizedDescription }
+      }.scrollContentBackground(.hidden).background(t.canvas).navigationTitle("連接模型")
+        .onAppear { ui.access = Access.stored() }
+        .onDisappear { (ui.token, ui.access) = ("", nil) }
+        .alert("移除裝置端憑證？", isPresented: $ui.clear) {
+          Button("取消", role: .cancel) {}
+          Button("移除", role: .destructive) {
+            do {
+              try Access.clear()
+              ui.access = nil
+              dismiss()
+            } catch { ui.error = error.localizedDescription }
+          }
+        }.alert("設定未完成", isPresented: present($ui.error), presenting: ui.error) { _ in
+          Button("好") {}
+        } message: { error in
+          Text(error)
         }
-      }.alert("設定未完成", isPresented: present($ui.error), presenting: ui.error) { _ in
-        Button("好") {}
-      } message: { error in
-        Text(error)
-      }
     }
   }
   struct Settings: View {
     @Environment(\.tones) var t
     @Environment(\.dismiss) var dismiss
     @ObservedObject var d: Desk
+    var connect = false
     @StateObject private var ui = SettingsState()
     var body: some View {
       NavigationStack {
-        ScrollView { SettingsIndex(clear: { ui.clear = true }, sending: d.sending, desk: d) }.background(t.canvas)
-          .navigationTitle("設定").inlineBar()
+        Group {
+          if connect {
+            PersonalKeys(d: d)
+          } else {
+            ScrollView { SettingsIndex(clear: { ui.clear = true }, sending: d.sending, desk: d) }
+              .background(t.canvas).navigationTitle("設定")
+          }
+        }.inlineBar()
           .toolbar { Button("完成") { dismiss() } }
           .alert("永久清除本機內容？", isPresented: $ui.clear) {
             Button("取消", role: .cancel) {}
@@ -757,7 +754,7 @@ struct SettingsIndex: View {
       for key in [saved, device] { UserDefaults.standard.removeObject(forKey: key) }
     }
     private var timeout: Task<Void, Never>?, connection: NWConnection?
-    private let failure = "授權未完成或驗證不符。已停止，未保留憑證。"
+    private let failure = "這次沒有完成登入。已停止，也沒有留下登入憑證。"
     func stop(_ message: String = "已取消。") {
       endPractice()
       timeout?.cancel()
@@ -877,7 +874,7 @@ struct SettingsIndex: View {
           defaults.string(forKey: Self.device) == a.host
         else { throw CancellationError() }
         defaults.set(binding, forKey: Self.saved)
-        stop("身分與權限已核對，憑證已捨棄。工作區未驗證，派送鎖定。")
+        stop("已確認你的身分，但還不能用這個帳號發問。這次的登入憑證已丟棄。")
       } catch { if attempt?.state == a.state { stop(failure) } }
     }
   }
@@ -907,7 +904,7 @@ struct SettingsIndex: View {
       Viewport {
         VStack(alignment: .leading, spacing: 16) {
           Text("ChatGPT 方案").font(TypeScale.key)
-          Text("Mac 本機個人試驗。請只用同一帳號和工作區。首次會在 OpenAI 登記 Parley，要求基本身分、離線存取與方案使用權限。")
+          Text("僅供個人測試。請使用同一帳號和工作區。首次會在 OpenAI 登記 Parley，向你要求基本身分、離線存取及使用方案的權限。")
           Text("登入只核對身分，不會啟用 API 計費。").bold()
           Text("這裡還不能發問，也不會改用你的金鑰。").font(TypeScale.small)
           VStack(alignment: .leading, spacing: 6) {
@@ -929,7 +926,7 @@ struct SettingsIndex: View {
           Divider()
           Text(run.status).accessibilityLabel(run.status)
           if run.active { Button("取消驗證") { run.stop() } } else { MainAction("Continue with ChatGPT") { run.start() } }
-          Text("僅留本機主機識別、登記編號和身分雜湊。取消或離開不會撤銷遠端授權；可到 ChatGPT 設定解除連結。").font(TypeScale.caption).foregroundStyle(t.quiet)
+          Text("這台 Mac 只留裝置、登記及帳號比對碼。離開不會解除授權；請到 ChatGPT 設定解除連結。").font(TypeScale.caption).foregroundStyle(t.quiet)
         }.padding(20).paper(t.card).padding(20)
       }.background(t.canvas).navigationTitle("驗證登入").onDisappear { run.stop() }
     }
