@@ -219,7 +219,12 @@ struct PocketSlice {
   }
 }
 
+struct MemoryOffer: Codable, Identifiable, Equatable {
+  let id: String, room: String, event: String, revision: String, text: String
+  @MainActor var digest: String { Batch.hash(Data((event + "/" + revision + "/" + text).utf8)) }
+}
 struct Register: Codable {
+  var offers: [MemoryOffer]?
   var gemini: [String: [DotNote]]?
   var pockets: [String: Pocket]?
   func pocket(_ room: String, _ member: String) throws -> Pocket {
@@ -370,7 +375,7 @@ struct GroupDraft: Equatable {
     if let direct = engine.personal { return direct.address + " · " + direct.model }
     return engine.cli || engine.bridge ? "指紋 " + hash(Data(target.utf8)).prefix(16) : target
   }
-  private static func hash(_ bytes: Data) -> String {
+  static func hash(_ bytes: Data) -> String {
     SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
   }
   // Local adapter routes must be aligned to exactly the same public projection as remote ones.

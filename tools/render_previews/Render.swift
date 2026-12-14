@@ -384,7 +384,7 @@ struct Plate:View {
   }
   @MainActor static func main() async throws{
     if CommandLine.arguments.dropFirst().first == "--decision-before" { try await groupPlates(); return }
-    if ["--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--mcp","--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -504,6 +504,33 @@ struct Plate:View {
   func images<V:View>(_ name:String,_ sheet:Bool=false,_ body:(Bool)->V) throws {
       for wide in [false,true] {for scheme in [ColorScheme.light,.dark] {try plate(body(wide),name,wide,scheme,sheet)}}
     }
+  if CommandLine.arguments.contains("--mcp") {
+    guard d.select(room, team:team) else { throw Trouble(code:"select") }
+    var n=d.book
+    let old=try n.add("週五一次開放",kind:"decision")
+    _=try n.add("週五只剩半天驗收。",kind:"dissent",refs:[old])
+    let now=try n.add("週一分批上線",kind:"decision",old:[old])
+    try d.commit(n)
+    func inspector(_ name:String) throws {
+      for scheme in [ColorScheme.light,.dark] {
+        try plate(NativePlate(d:d,ui:ui,wide:true,memory:true),name,true,scheme)
+      }
+    }
+    ui.sharing=true
+    try inspector("mcp-access")
+    guard let r=d.sharedMemory.first(where:{$0.eventID==now}) else {throw Trouble(code:"hidden")}
+    let args:Object=["idempotency_key":"demo","text":"先請兩位同學試用，週一再開放給全班。","event_id":now,"revision":r.receiptVersion]
+    _=try d.mcp("fixture",room:room.roomKey,tool:"propose_memory",args:args)
+    try inspector("mcp-inbox")
+    try d.review(d.offers[0],accept:true)
+    ui.sharing=false
+    try inspector("mcp-local")
+    _=try d.mcp("fixture-2",room:room.roomKey,tool:"propose_memory",args:args)
+    d.remove(now)
+    ui.sharing=true
+    try inspector("mcp-withdrawn")
+    return
+  }
   if CommandLine.arguments.contains("--personal") {
     d.personalWire = PersonalWire(vault:.fixture())
     team.members = Array(team.members.prefix(2))

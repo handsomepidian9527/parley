@@ -63,6 +63,9 @@ final class Walkthrough: ObservableObject, Identifiable {
   @Published var line: String? {
     didSet {
       if line != oldValue {
+        #if os(macOS)
+          stopMCP()
+        #endif
         halt()
         invalidateDraft()
       }
@@ -172,6 +175,10 @@ final class Walkthrough: ObservableObject, Identifiable {
   #endif
   @Published private(set) var dotDraft: DotDraft?
   @Published var register = Register()
+  #if os(macOS)
+    @Published private(set) var mcpGrant: MCPGrant?
+    private var acknowledged = [String: String]()
+  #endif
   @Published var batch: Batch?
   @Published var mentions = [String]() { didSet { if mentions != oldValue { invalidateDraft() } } }
   @Published var background = false { didSet { if background != oldValue { invalidateDraft() } } }
@@ -358,6 +365,9 @@ final class Walkthrough: ObservableObject, Identifiable {
         if !locked { UserDefaults.standard.set(room.roomKey, forKey: "recentRoom") }
       #endif
       if previous != room.roomKey {
+        #if os(macOS)
+          stopMCP()
+        #endif
         draftStack[previous] = draft
         work = false
         reset()
@@ -503,6 +513,7 @@ final class Walkthrough: ObservableObject, Identifiable {
         line = nil
         lineDrafts.removeAll()
         #if os(macOS)
+          stopMCP()
           profiles = Profiles()
         #endif
         demo = nil
@@ -806,3 +817,116 @@ extension Desk {
     try saveManual(key, dotNotes(key).filter { $0.id != id })
   }
 }
+
+#if os(macOS)
+  extension Desk {
+    func stopMCP() {
+      mcpGrant?.revoke()
+      mcpGrant = nil
+      acknowledged.removeAll()
+    }
+    func authorizeMCP(propose: Bool, in expected: Room? = nil) throws {
+      guard !locked, line == nil, mcpGrant == nil, expected == nil || expected == book.room else {
+        throw Trouble(code: "hidden")
+      }
+      mcpGrant = try MCPGrant(room: book.room.roomKey, recall: true, propose: propose) {
+        [weak self] client, room, tool, args in
+        guard let self, let grant = self.mcpGrant, grant.until > .now, grant.room == room,
+          tool == "recall_decisions" || grant.propose
+        else { throw Trouble(code: "hidden") }
+        return try self.mcp(client, room: room, tool: tool, args: args)
+      }
+      mcpGrant?.onExpiry = { [weak self, weak grant = mcpGrant] in
+        if self?.mcpGrant === grant { self?.stopMCP() }
+      }
+    }
+    var offers: [MemoryOffer] { (register.offers ?? []).filter { $0.room == book.room.roomKey } }
+    private var canFile: Bool {
+      !locked && line == nil && !loading && !sending && job == nil && preview == nil && batch == nil && dotDraft == nil
+        && delay == nil
+    }
+    // The Rust timeline is topologically ordered. A hidden or withdrawn ancestor closes its whole branch.
+    var sharedMemory: [Object] {
+      var allowed = Set<String>()
+      return rows.filter { row in
+        guard row.roomKey == book.room.roomKey, row.str("visibility") == "share", !row.mask,
+          !row.str("hash").isEmpty, (try? checkOutbound("", [row])) != nil,
+          (row.related + row.replaced + [row.str("parent")]).allSatisfy({ $0.isEmpty || allowed.contains($0) })
+        else { return false }
+        allowed.insert(row.eventID)
+        return ["current", "history", "dissent"].contains(row.status)
+      }
+    }
+    func source(_ p: MemoryOffer) -> Object? {
+      sharedMemory.first { $0.eventID == p.event && $0.receiptVersion == p.revision }
+    }
+    // Only MCPGrant calls this projection from IPC, after authentication and scope checks.
+    func mcp(_ client: String, room: String, tool: String, args: Object) throws -> Object {
+      let denied = Trouble(code: "hidden")
+      guard !locked, line == nil, !client.isEmpty, room == book.room.roomKey, let a = args as? [String: String] else {
+        throw denied
+      }
+      if tool == "recall_decisions" {
+        guard Set(a.keys).isSubset(of: ["topic", "cursor"]),
+          a["topic"] == nil || a["topic"] == (book.room.topic ?? "main")
+        else { throw denied }
+        let events = sharedMemory
+        func pointer(_ r: Object) -> String { Batch.hash(Data((client + "/" + room + "/" + r.receiptVersion).utf8)) }
+        var page = events[...]
+        if let cursor = a["cursor"] {
+          guard let k = events.firstIndex(where: { pointer($0) == cursor }) else { throw denied }
+          page = events[(k + 1)...]
+        }
+        let items = page.prefix(20)
+        var out: Object = ["items": items.map(\.memoryReceipt)]
+        if page.count > items.count, let last = items.last { out["next_cursor"] = pointer(last) }
+        return out
+      }
+      guard tool == "propose_memory", canFile, a.count == 4, let event = a["event_id"], let version = a["revision"],
+        let key = a["idempotency_key"], key.range(of: #"^[A-Za-z0-9_-]{1,64}\z"#, options: .regularExpression) != nil,
+        let text = a["text"], text.utf8.count <= 4096, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        text.range(
+          of: #"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x{202a}-\x{202e}\x{2066}-\x{2069}]"#, options: .regularExpression)
+          == nil
+      else { throw denied }
+      try checkOutbound(text, [])
+      let id = Batch.hash(try sortedData(["client": client, "room": room, "id": key]))
+      let p = MemoryOffer(id: id, room: room, event: event, revision: version, text: text)
+      guard source(p) != nil else { throw denied }
+      let result = ["proposal_id": id]
+      if let seen = acknowledged[id] ?? offers.first(where: { $0.id == id })?.digest {
+        guard seen == p.digest else { throw denied }
+        return result
+      }
+      var r = register
+      guard offers.count < 12, (r.offers?.count ?? 0) < 48 else { throw denied }
+      r.offers = (r.offers ?? []) + [p]
+      try commit(book, roster: r)
+      return result
+    }
+    func review(_ p: MemoryOffer, accept: Bool) throws {
+      guard canFile, offers.contains(p) else { throw Trouble(code: "hidden") }
+      var n = book
+      var r = register
+      r.offers?.removeAll { $0.id == p.id }
+      if accept {
+        guard source(p) != nil else { throw Trouble(code: "hidden") }
+        try checkOutbound(p.text, [])
+        _ = try n.add(p.text, kind: "note", author: "MCP（來源未驗證）", source: "tool", refs: [p.event], local: true)
+      }
+      try commit(n, roster: r)
+      acknowledged[p.id] = p.digest
+    }
+  }
+  extension Dictionary where Key == String, Value == Any {
+    var receiptVersion: String { str("hash") + "-" + status }
+    var memoryReceipt: Object {
+      let statusName = status == "dissent" ? "unresolved_dissent" : status == "history" ? "superseded" : "current"
+      return [
+        "event_id": eventID, "revision": receiptVersion, "status": statusName, "jumpable": true,
+        "excerpt": String(text.unicodeScalars.prefix(140)), "author_kind": str("source"),
+        "source_kind": str("source") == "owner" ? "manual_unverified" : "external_unverified",
+      ]
+    }
+  }
+#endif

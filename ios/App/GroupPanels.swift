@@ -56,6 +56,22 @@ struct MemoryPane: View {
       SheetTitle(name: "記憶與裁決") { ui.memory = false }
       Viewport {
         VStack(alignment: .leading, spacing: 15) {
+          #if os(macOS)
+            if d.line == nil {
+              Button {
+                ui.sharing.toggle()
+              } label: {
+                HStack {
+                  Label("本機 MCP", systemImage: "link")
+                  Spacer()
+                  if d.mcpGrant != nil { Text("授權中") }
+                  Text("\(d.offers.count) 待核對")
+                  Image(systemName: ui.sharing ? "chevron.up" : "chevron.down")
+                }.rowHit()
+              }.accessibilityValue(ui.sharing ? "已展開" : "已收合")
+              if ui.sharing { LocalAccess(d: d, show: show).id(d.book.room.roomKey) }
+            }
+          #endif
           Text("決策演變").font(TypeScale.small.weight(.medium)).foregroundStyle(t.quiet)
           if d.here.heads.isEmpty { Text("還沒有拍板。").foregroundStyle(t.quiet) }
           ForEach(d.here.heads, id: \.eventID) { row in
@@ -477,3 +493,59 @@ struct AuditPane: View {
     }
   }
 }
+
+#if os(macOS)
+  struct LocalAccess: View {
+    @Environment(\.tones) var t
+    @Environment(\.scenePhase) var phase
+    @ObservedObject var d: Desk
+    let show: (String) -> Void
+    final class Display: ObservableObject { @Published var until: Date? }
+    @StateObject private var display = Display()
+    func action(_ label: String, _ run: @escaping () throws -> Void) -> some View {
+      Button(action: { d.attempt(run) }, label: { Text(label).minorAction(t) })
+    }
+    var body: some View {
+      let room = d.book.room
+      VStack(alignment: .leading, spacing: 8) {
+        Text(verbatim: room.label + " · " + Batch.hash(Data(room.roomKey.utf8)).prefix(6)).font(TypeScale.small.bold())
+        if let grant = d.mcpGrant {
+          Text(
+            (grant.propose ? "讀取與提案" : "僅讀取") + " · " + grant.until.formatted(date: .omitted, time: .shortened) + " 截止")
+          if display.until == grant.until {
+            Text("僅提供給信任的本機程式。請勿傳給模型。").foregroundStyle(t.quiet)
+            Text(verbatim: grant.code).textSelection(.enabled).privacySensitive().font(.body.monospaced())
+          }
+          action(display.until == grant.until ? "隱藏授權碼" : "查看授權碼") {
+            display.until = display.until == grant.until ? nil : grant.until
+          }
+          action("立即撤銷") { d.stopMCP() }
+        } else {
+          Text("限本議室的共享決定與異議摘要。持碼程式可能傳至雲端。提案只入匣，不會拍板。").foregroundStyle(t.quiet)
+          ForEach([false, true], id: \.self) { propose in
+            action(propose ? "讀取與提案 · 10 分鐘" : "僅讀取 · 10 分鐘") { try d.authorizeMCP(propose: propose, in: room) }
+          }
+        }
+      }.font(TypeScale.small).padding(14).paper(t.card, 16)
+        .onChange(of: phase) { _, _ in display.until = nil }
+      ForEach(d.offers) { p in
+        let row = d.source(p)
+        VStack(alignment: .leading, spacing: 8) {
+          Text("外部提案 · 來源未驗證").font(TypeScale.caption.bold()).foregroundStyle(t.quiet)
+          if let row {
+            Text(verbatim: p.text).font(TypeScale.body)
+            Quotation(title: "所指原句", target: row) { show(row.eventID) }
+            Button {
+              d.attempt { try d.review(p, accept: true) }
+            } label: {
+              Text("只收為本機筆記").miniPrimary(t)
+            }
+          } else {
+            Text("原句已撤回或版本變更。")
+          }
+          action("拒絕提案") { try d.review(p, accept: false) }
+        }.padding(14).paper(t.card, 16)
+      }
+    }
+  }
+#endif

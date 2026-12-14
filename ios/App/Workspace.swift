@@ -1564,3 +1564,77 @@ struct DotPanel: View {
       }
   }
 }
+
+#if os(macOS)
+  import CryptoKit
+
+  // This capability is short-lived, local and scoped. Not a device or vendor credential.
+  @MainActor final class MCPGrant {
+    typealias Handler = @MainActor (String, String, String, Object) throws -> Object
+    private static var listeners = [String: (Data) -> Data?]()
+    private let port: CFMessagePort, name: String
+    private let deadline: ContinuousClock.Instant
+    var onExpiry: (() -> Void)?
+    private var seen = Set<Data>()
+    let room: String, recall: Bool, propose: Bool, until: Date, code: String
+
+    init(room: String, recall: Bool, propose: Bool, seconds: Double = 600, handler: @escaping Handler) throws {
+      guard seconds > 0, seconds <= 600 else { throw Trouble(code: "hidden") }
+      deadline = .now.advanced(by: .seconds(seconds))
+      until = .now.addingTimeInterval(seconds)
+      let secret = SymmetricKey(size: .bits256)
+      code = secret.withUnsafeBytes { Data($0).base64EncodedString() }
+      name = "dev.parley.mcp." + SHA256.hash(data: Data(code.utf8)).map { String(format: "%02x", $0) }.joined()
+      self.room = room
+      self.recall = recall
+      self.propose = propose
+      var context = CFMessagePortContext()
+      guard !room.isEmpty, recall || propose,
+        let created = CFMessagePortCreateLocal(
+          nil, name as CFString,
+          { port, _, data, _ in
+            MainActor.assumeIsolated {
+              guard let port, let name = CFMessagePortGetName(port), let data,
+                let reply = MCPGrant.listeners[name as String]?(data as Data)
+              else { return nil }
+              return Unmanaged.passRetained(reply as CFData)
+            }
+          }, &context, nil)
+      else { throw Trouble(code: "hidden") }
+      port = created
+      Self.listeners[name] = { [weak self] data in
+        guard let self, ContinuousClock.now < self.deadline, Date.now < self.until,
+          data.count <= 32768, self.seen.count < 512,
+          let clear = try? AES.GCM.open(.init(combined: data), using: secret, authenticating: Data("request".utf8)),
+          self.seen.insert(data.prefix(12)).inserted,
+          let fields = try? JSONDecoder().decode([String: [String: String]].self, from: clear),
+          fields.count == 1, let (tool, args) = fields.first
+        else { return nil }
+        let result: Object
+        if tool == "tools/list" && args.isEmpty {
+          result = ["recall": recall, "propose": propose]
+        } else {
+          guard (recall && tool == "recall_decisions") || (propose && tool == "propose_memory"),
+            let value = try? handler(self.name, room, tool, args)
+          else { return nil }
+          result = value
+        }
+        guard Date.now < self.until, ContinuousClock.now < self.deadline, JSONSerialization.isValidJSONObject(result),
+          let json = try? JSONSerialization.data(withJSONObject: result), json.count <= 65536
+        else { return nil }
+        return try? AES.GCM.seal(json, using: secret, authenticating: data.prefix(12)).combined
+      }
+      CFMessagePortSetDispatchQueue(created, .main)
+      Task { [weak self, name] in
+        try? await Task.sleep(for: .seconds(seconds))
+        Self.listeners[name] = nil
+        self?.revoke()
+        self?.onExpiry?()
+      }
+    }
+    func revoke() {
+      Self.listeners[name] = nil
+      CFMessagePortInvalidate(port)
+    }
+  }
+#endif

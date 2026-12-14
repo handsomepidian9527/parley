@@ -46,6 +46,7 @@ extension Desk {
   @Published var editing = false
   @Published var editingID: String?
   @Published var memory = false
+  @Published var sharing = false
   @Published var seats = false
   @Published var speakerID: String?
   func resetFilter() {
@@ -372,6 +373,13 @@ extension View {
           }
         }
         #if PARLEY_MAC
+          .onDisappear { d.stopMCP() }
+          .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) {
+            _ in d.stopMCP()
+          }
+          .onReceive(
+            NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)
+          ) { _ in d.stopMCP() }
           .sheet(isPresented: $ui.openPatch) { PatchPanel(d: d, ui: ui).typePage(t).fittedSheet(665) }
         #endif
         .sheet(isPresented: $ui.creation) { GroupEditor(d: d, ui: ui).typePage(t).fittedSheet(525) }
@@ -386,6 +394,9 @@ extension View {
           if next == .active {
             d.refresh()
           } else if next == .background {
+            #if PARLEY_MAC
+              d.stopMCP()
+            #endif
             d.halt()
             d.permissions.removeAll()
           }

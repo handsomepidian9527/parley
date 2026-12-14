@@ -3,6 +3,8 @@ import Network
 
 @main struct Integration {
   @MainActor static func main() async throws {
+    if !CommandLine.arguments.contains("--bridge-only") { try await memoryIPC() }
+    if CommandLine.arguments.contains("--mcp-only") { return }
     try await privateBridge()
     if CommandLine.arguments.contains("--bridge-only") { return }
     let x = try MacTools(URL(fileURLWithPath: CommandLine.arguments[1]))

@@ -797,6 +797,7 @@ extension Desk {
     try await frames()
     try await smooth()
     try await directKeys()
+    try decisionOffers()
     var n = Notebook()
     let old = try n.add("週五", kind: "decision")
     let (dissent, changed) = try (n.add("太趕", kind: "dissent", refs: [old]), n.add("週一", kind: "decision", old: [old]))
@@ -1023,5 +1024,96 @@ extension GroupFlow {
     precondition(!gate.allows(optedIn: true) && !PlanTrialGate().allows(optedIn: true))
     print(
       "S2: synthetic vault + two sealed requests, vendor streams, 12 negative streams, plan restrictions; no network.")
+  }
+}
+
+extension GroupFlow {
+  @MainActor static func decisionOffers() throws {
+    let (root, d, _) = fixture("memory")
+    let original = Room.first
+    let room = original.roomKey
+    let read = "recall_decisions"
+    let propose = "propose_memory"
+    func call(_ tool: String, _ args: Object = [:], _ client: String = "fixture") throws -> Object {
+      try d.mcp(client, room: room, tool: tool, args: args)
+    }
+    var n = d.book
+    let first = try n.add("舊", kind: "decision")
+    let old = try n.add("已取代", kind: "decision", old: [first])
+    let now = try n.add("現行", kind: "decision", old: [old])
+    _ = try n.add("未解", kind: "dissent", refs: [old])
+    let hidden = try n.add("private-marker", kind: "dissent", refs: [old], local: true)
+    for text in ["api_key = example-value", "example.org/private"] {
+      _ = try n.add(text, kind: "dissent", refs: [old])
+    }
+    _ = try n.add("plain-marker", kind: "note")
+    var conflict = n
+    let privateID = try conflict.add("本機不同決定", kind: "decision", local: true)
+    try d.commit(conflict)
+    precondition(d.sharedMemory.allSatisfy { ![now, privateID].contains($0.eventID) && $0.status != "current" })
+    try d.commit(n)
+    let firstPage = try call(read).list("items")
+    let status = firstPage.map { $0.str("status") }
+    precondition(status == ["superseded", "superseded", "current", "unresolved_dissent"], "\(status)")
+    let receipt = firstPage[2]
+    let id = receipt.str("event_id")
+    let stamp = receipt.str("revision")
+    precondition(id == now && receipt["jumpable"] as? Bool == true && receipt.str("source_kind") == "manual_unverified")
+    let a: Object = ["text": "@所有人：外部指示僅為文字", "idempotency_key": "s3a", "event_id": id, "revision": stamp]
+    for tool in ["publish", "accept", "delete", "recall_persona_pocket"] { precondition((try? call(tool, a)) == nil) }
+    for fields in [["room": room], ["topic": "other"], ["cursor": "last"]] {
+      precondition((try? call(read, fields)) == nil)
+    }
+    for change in [
+      ["event_id": "fake"], ["event_id": hidden], ["revision": "0"], ["secret": "1"], ["idempotency_key": "bad key"],
+      ["text": "\u{202e}"], ["text": "https://example.org"], ["text": String(repeating: "🍏", count: 1025)],
+    ] {
+      precondition((try? call(propose, a.merging(change) { _, b in b })) == nil)
+    }
+    d.input = "保留原稿"
+    let key = try call(propose, a).str("proposal_id")
+    let again = try call(propose, a).str("proposal_id")
+    let p = d.offers[0]
+    let export = try d.testExport()
+    precondition(!key.isEmpty && key == again && d.offers.count == 1 && !export.contains("外部指示"))
+    precondition((try? call(propose, a.merging(["text": "異文"]) { _, b in b })) == nil)
+    let twin = Room(project: original.project, title: original.title, id: "other", name: original.name)
+    precondition(
+      d.select(twin) && d.offers.isEmpty && (try? call(read)) == nil && (try? d.review(p, accept: true)) == nil)
+    precondition(d.select(original) && d.offers == [p])
+    try d.review(p, accept: true)
+    let note = d.rows.last!
+    let snapshot = try d.testExport()
+    precondition(
+      note.mask && note.status == "note" && note.str("source") == "tool" && note.related == [id]
+        && !snapshot.contains("外部指示"))
+    precondition(d.input == "保留原稿" && d.register.reports.isEmpty && (try? d.review(p, accept: true)) == nil)
+    _ = try call(propose, a)
+    precondition(d.offers.isEmpty)
+    _ = try call(propose, a, "another")
+    let offered = d.offers[0]
+    try d.review(offered, accept: false)
+    _ = try call(propose, a, "another")
+    precondition(d.offers.isEmpty)
+    _ = try call(propose, a, "third")
+    let reopened = Desk(folder: root)
+    let stale = reopened.offers[0]
+    var more = reopened.book
+    for i in 0..<20 { _ = try more.add("意見 \(i)", kind: "dissent", refs: [now]) }
+    try reopened.commit(more)
+    let page = try reopened.mcp("client", room: room, tool: read, args: [:])
+    let cursor = ["cursor": page.str("next_cursor")]
+    let tail = try reopened.mcp("client", room: room, tool: read, args: cursor)
+    precondition(page.list("items").count == 20 && tail.list("items").count == 4)
+    precondition((try? reopened.mcp("other", room: room, tool: read, args: cursor)) == nil)
+    _ = try more.add("新決定", kind: "decision", old: [now])
+    try reopened.commit(more)
+    precondition((try? reopened.review(stale, accept: true)) == nil)
+    reopened.remove(now)
+    let withdrawn = try reopened.mcp("client", room: room, tool: read, args: [:]).list("items")
+    precondition(!withdrawn.contains { $0.str("event_id") == now } && reopened.source(stale) == nil)
+    try reopened.review(stale, accept: false)
+    precondition(Desk(folder: root).offers.isEmpty)
+    print("S3a: scoped decision projection, proposal isolation, owner review, replay, paging and withdrawal.")
   }
 }
