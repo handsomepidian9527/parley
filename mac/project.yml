@@ -1,0 +1,38 @@
+name: ParleyMac
+options:
+  deploymentTarget:
+    macOS: "14.0"
+targets:
+  ParleyMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: ../ios/App
+        excludes:
+          - Assets.xcassets
+    dependencies:
+      - sdk: AppIntents.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.parley.localdesktop
+        PRODUCT_NAME: ParleyMac
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) PARLEY_MAC"
+        SWIFT_INCLUDE_PATHS: "$(SRCROOT)/../include"
+        OTHER_LDFLAGS: "$(SRCROOT)/../target/debug/libparley_ffi.a"
+        CODE_SIGNING_ALLOWED: NO
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    postBuildScripts:
+      - name: Embed foreground text adapter
+        inputFiles: ["$(SRCROOT)/../target/debug/parley-group"]
+        outputFiles: ["$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/parley-group"]
+        script: |
+          set -eu
+          mkdir -p "$(dirname "$SCRIPT_OUTPUT_FILE_0")"
+          cp "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
+schemes:
+  ParleyMac:
+    build:
+      targets:
+        ParleyMac: all

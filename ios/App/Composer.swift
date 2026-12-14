@@ -36,6 +36,17 @@ import SwiftUI
       CGSize(width: 44, height: 44)
     }
   }
+#elseif PARLEY_MAC
+  struct PasteTarget: View {
+    let receive: (String) -> Void
+    var body: some View {
+      Button {
+        if let s = NSPasteboard.general.string(forType: .string) { receive(s) }
+      } label: {
+        Image(systemName: "doc.on.clipboard").iconHit("貼上文字")
+      }.buttonStyle(.plain)
+    }
+  }
 #else
   struct PasteTarget: View {
     let receive: (String) -> Void

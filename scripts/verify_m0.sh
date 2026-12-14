@@ -7,6 +7,7 @@ python3 -B scripts/test_audit.py
 cargo test --offline --locked --workspace -- --nocapture
 scripts/check_budget.sh
 cargo build --offline --locked -p parley-ffi
+cargo build --offline --locked --bins -p parley-cli
 xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/Bridge.swift tests/BridgeSmoke.swift \
   target/debug/libparley_ffi.a -o .build/bridge-smoke
 .build/bridge-smoke
@@ -42,3 +43,4 @@ test "$(plutil -extract UIApplicationSceneManifest.UIApplicationSupportsMultiple
 plutil -lint "$app/PrivacyInfo.xcprivacy" "$share/PrivacyInfo.xcprivacy"
 test -s "$app/Assets.car"
 ! grep -Eq '(^| )warning:|(^| )error:' "$log" || exit 1
+bash scripts/check_mac.sh

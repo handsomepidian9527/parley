@@ -57,7 +57,7 @@ struct RoomIndex: View {
               Spacer()
               Image(systemName: "arrow.up.right").foregroundStyle(t.action).accessibilityHidden(true)
             }
-            Text(previous.events.isEmpty ? "寫下第一個決定，或試看三句範例" : previous.summary)
+            Text(previous.events.isEmpty ? "輸入 @ 喚醒成員，或記下第一個決定" : previous.summary)
               .font(TypeScale.body).lineLimit(2)
             if !previous.dissent.isEmpty {
               let note = previous.dissentCue.map { " · " + $0 } ?? ""
@@ -104,7 +104,7 @@ struct RoomIndex: View {
         Button {
           ui.startRoom(d)
         } label: {
-          Label("新增另一間房間", systemImage: "plus.circle").rowHit().foregroundStyle(t.action)
+          Label("新建群聊", systemImage: "plus.circle").rowHit().foregroundStyle(t.action)
         }.buttonStyle(.plain)
       }
     }.padding(16)
@@ -221,7 +221,7 @@ struct Envelope: View {
     }.padding(.horizontal, 15).padding(.vertical, 8).paper(t.card)
   }
   @ViewBuilder func choices(_ room: Room?) -> some View {
-    #if os(iOS)
+    #if os(iOS) || PARLEY_MAC
       Menu {
         ForEach(d.rooms, id: \.roomKey) { r in Button(r.label) { ui.targets[item.id] = r } }
       } label: {
@@ -248,7 +248,7 @@ struct Envelope: View {
       .accessibilityLabel("只在本機收錄至\(room?.label ?? "尚未指定的房間")")
   }
 }
-#if os(iOS)
+#if os(iOS) || PARLEY_MAC
   struct Inbox: View {
     @Environment(\.tones) var t
     @ObservedObject var d: Desk

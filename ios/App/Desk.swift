@@ -57,7 +57,8 @@ final class Walkthrough: ObservableObject, Identifiable {
     jumpID = UUID()
   }
   struct Draft {
-    var input: String, kind: String, local: Bool, reply: [String], old: [String], work: Bool
+    var input: String, kind: String, local: Bool, reply: [String], old: [String], work: Bool, to: [String], wake: Bool,
+      background: Bool
   }
   @Published var input = "" { didSet { if input != oldValue { invalidateDraft() } } }
   @Published var kind = "note" {
@@ -69,6 +70,15 @@ final class Walkthrough: ObservableObject, Identifiable {
   @Published var message: String?
   @Published var focus: String?
   @Published var preview: Preview?
+  #if os(macOS)
+    @Published var profiles = Profiles()
+  #endif
+  @Published var register = Register()
+  @Published var batch: Batch?
+  @Published var mentions = [String]() { didSet { if mentions != oldValue { invalidateDraft() } } }
+  @Published var background = false { didSet { if background != oldValue { invalidateDraft() } } }
+  @Published var wake = false { didSet { if wake != oldValue { invalidateDraft() } } }
+  @Published var progress = [String]()
   @Published var demo: Walkthrough?
   @Published var pack: Pack?
   @Published var exporting = false
@@ -92,6 +102,8 @@ final class Walkthrough: ObservableObject, Identifiable {
   }
   private func invalidateDraft() {
     generation = UUID()
+    batch?.cancel()
+    batch = nil
     request = UUID()
     if loading { loading = false }
     if preview != nil { preview = nil }
@@ -110,7 +122,7 @@ final class Walkthrough: ObservableObject, Identifiable {
       restore()
     }
   #else
-    // The development executable never opens the phone vault, App Group or Keychain.
+    // The production Mac app supplies an application-specific directory; renderer has no write access.
     init(folder: URL? = nil) {
       file = (folder ?? URL(fileURLWithPath: ".build/read-only-preview")).appending(path: "parley.json")
       locked = folder == nil
@@ -135,6 +147,9 @@ final class Walkthrough: ObservableObject, Identifiable {
           let savedRoom: String? = nil
         #endif
         book.room = rooms.first { $0.roomKey == savedRoom } ?? r
+        if let value = saved["register"] {
+          register = try JSONDecoder().decode(Register.self, from: JSONSerialization.data(withJSONObject: value))
+        }
         book.state = saved.obj("state")
         library = try allRecords(book)
         rows = library[book.room.roomKey] ?? []
@@ -179,13 +194,15 @@ final class Walkthrough: ObservableObject, Identifiable {
       refresh()
     }
   }
-  func commit(_ next: Notebook, rooms choices: [Room]? = nil) throws {
+  func commit(_ next: Notebook, rooms choices: [Room]? = nil, roster: Register? = nil) throws {
     guard !locked else { throw Trouble(code: "storage") }
     var updated = next
     if updated.state == nil { _ = try updated.apply("view") }
     let grouped = try allRecords(updated)
     let all = choices ?? rooms
+    let registry = roster ?? register
     let data = try JSONSerialization.data(withJSONObject: [
+      "register": try JSONSerialization.jsonObject(with: JSONEncoder().encode(registry)),
       "rooms": try JSONSerialization.jsonObject(with: JSONEncoder().encode(all)),
       "state": updated.state as Any,
     ])
@@ -195,23 +212,30 @@ final class Walkthrough: ObservableObject, Identifiable {
     try data.write(to: file, options: [.atomic, .completeFileProtection])
     revision = UUID()
     invalidateDraft()
+    register = registry
     book = updated
     rooms = all
     library = grouped
     rows = grouped[book.room.roomKey] ?? []
     preview = nil
   }
-  func select(_ room: Room) -> Bool {
+  func select(_ room: Room, team: Team? = nil) -> Bool {
     guard !sending else {
       message = "正在等待回覆，完成後可切換房間。"
       return false
     }
     do {
       let previous = book.room.roomKey
-      let draft = Draft(input: input, kind: kind, local: local, reply: replyIDs, old: old, work: work)
+      let draft = Draft(
+        input: input, kind: kind, local: local, reply: replyIDs, old: old, work: work, to: mentions, wake: wake,
+        background: background)
       var next = book
       next.room = room
-      if !rooms.contains(room) { try commit(next, rooms: rooms + [room]) }
+      if !rooms.contains(room) {
+        var roster = register
+        if let team { roster.teams[room.roomKey] = team }
+        try commit(next, rooms: rooms + [room], roster: roster)
+      }
       #if os(iOS)
         if !locked { UserDefaults.standard.set(room.roomKey, forKey: "recentRoom") }
       #endif
@@ -226,6 +250,9 @@ final class Walkthrough: ObservableObject, Identifiable {
           replyIDs = prior.reply
           old = prior.old
           work = prior.work
+          mentions = prior.to
+          wake = prior.wake
+          background = prior.background
         }
       }
       invalidateDraft()
@@ -240,6 +267,9 @@ final class Walkthrough: ObservableObject, Identifiable {
   }
   func reset() {
     invalidateDraft()
+    mentions = []
+    background = false
+    wake = false
     input = ""
     kind = "note"
     local = false
@@ -277,7 +307,8 @@ final class Walkthrough: ObservableObject, Identifiable {
   }
   func save() {
     attempt {
-      guard !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      guard !(kind == "dissent" && replyIDs.isEmpty), !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      else {
         throw Trouble(code: "empty")
       }
       var n = book
@@ -315,7 +346,13 @@ final class Walkthrough: ObservableObject, Identifiable {
       var n = book
       _ = try n.apply(id == nil ? "clear" : "delete", ["confirmed": true, "id": id ?? ""])
       if id == nil { n.room = .first }
-      try commit(n, rooms: id == nil ? [.first] : nil)
+      var roster = Register()
+      if let id {
+        roster = register
+        roster.reports[id] = nil
+        roster.mentions[id] = nil
+      }
+      try commit(n, rooms: id == nil ? [.first] : nil, roster: roster)
       pack = nil
       if let id {
         if old.contains(id) || replyIDs.contains(id) {
@@ -328,13 +365,16 @@ final class Walkthrough: ObservableObject, Identifiable {
         reset()
         work = false
         draftStack.removeAll()
+        #if os(macOS)
+          profiles = Profiles()
+        #endif
         demo = nil
         request = UUID()
         loading = false
         delay = nil
         wipeID = UUID()
         var failed = false
-        #if os(iOS)
+        #if os(iOS) || PARLEY_MAC
           for key in ["letter", "round", "warm", "recentRoom"] { UserDefaults.standard.removeObject(forKey: key) }
           do { try Access.clear() } catch { failed = true }
         #endif
@@ -344,12 +384,14 @@ final class Walkthrough: ObservableObject, Identifiable {
           where url.pathExtension == "parleyin" {
             do { try files.removeItem(at: url) } catch { failed = true }
           }
-          guard let shared = sharedFolder
-          else { throw Trouble(code: "partial_clear") }
-          for url in try files.contentsOfDirectory(at: shared, includingPropertiesForKeys: nil)
-          where url.pathExtension == "parleyin" {
-            do { try files.removeItem(at: url) } catch { failed = true }
-          }
+          #if os(iOS)
+            guard let shared = sharedFolder
+            else { throw Trouble(code: "partial_clear") }
+            for url in try files.contentsOfDirectory(at: shared, includingPropertiesForKeys: nil)
+            where url.pathExtension == "parleyin" {
+              do { try files.removeItem(at: url) } catch { failed = true }
+            }
+          #endif
         } catch { failed = true }
         refresh()
         if failed { throw Trouble(code: "partial_clear") }
@@ -398,7 +440,7 @@ final class Walkthrough: ObservableObject, Identifiable {
         guard question != nil || (!local && kind != "bookmark"), !privateLink(q.str("question")) else {
           throw Trouble(code: "private_link")
         }
-        #if os(iOS)
+        #if os(iOS) || PARLEY_MAC
           q["endpoint"] = Access.load()?.base ?? ""
         #else
           q["endpoint"] = ""
@@ -442,7 +484,7 @@ final class Walkthrough: ObservableObject, Identifiable {
           let value = try result.get()
           var result = Preview(
             scope: active.draft, query: q, proof: value.obj("preview"), estimate: value["tokens"] as? Int ?? 0)
-          #if os(iOS)
+          #if os(iOS) || PARLEY_MAC
             if result.network && !result.host.isEmpty {
               let access = Access.load()
               result.gatewayUntil = access?.base == q.str("endpoint") ? access?.until : .distantPast
@@ -491,7 +533,7 @@ final class Walkthrough: ObservableObject, Identifiable {
         exporting = true
         return
       }
-      #if os(iOS)
+      #if os(iOS) || PARLEY_MAC
         guard let access = Access.load(), access.base == p.query.str("endpoint") else {
           throw Trouble(code: "unconfigured")
         }
@@ -501,7 +543,7 @@ final class Walkthrough: ObservableObject, Identifiable {
         let ticket = revision
         sending = true
         defer { sending = false }
-        let body = try await access.send(proof, to: p.destination)
+        let (body, _) = try await access.send(proof, to: p.destination)
         do {
           guard ticket == revision, book.room.id == p.query.str("room"), book.room.project == p.query.str("project")
           else {

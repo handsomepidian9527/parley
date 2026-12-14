@@ -13,7 +13,7 @@ def lines():
     for root, dirs, files in os.walk("."):
         base = Path(root)
         dirs[:] = [d for d in dirs if str(base / d) not in {
-            ".git", ".tools", ".build", "target", "ios/Parley.xcodeproj", "ios/ParleyCore.xcframework"}]
+            ".git", ".tools", ".build", "target", "ios/Parley.xcodeproj", "mac/ParleyMac.xcodeproj", "ios/ParleyCore.xcframework"}]
         if any((base / d).is_symlink() for d in dirs + files):
             sys.exit(f"unsafe link under {base}")
         for f in files:

@@ -339,7 +339,7 @@ struct DemoTimeline: View {
   }
 }
 
-#if os(iOS)
+#if os(iOS) || PARLEY_MAC
   struct DemoPanel: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.tones) var t
@@ -356,59 +356,8 @@ struct DemoTimeline: View {
               }
             }
           }.background(t.canvas)
-        }.navigationTitle("三句範例").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle("三句範例").inlineBar()
           .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-      }
-    }
-  }
-  struct CanvasRoom: View {
-    @Environment(\.tones) var t
-    @Environment(\.accessibilityReduceMotion) var reduce
-    @Environment(\.dynamicTypeSize) var type
-    @AccessibilityFocusState private var focused: String?
-    @ObservedObject var d: Desk
-    @ObservedObject var ui: HomeState
-    var body: some View {
-      GeometryReader { geo in
-        let inline = type.isAccessibilitySize || geo.size.height < 520 || ui.expanded
-        let matches = d.rows.reversed().filter {
-          ui.filter.isEmpty || ($0.text + $0.author).localizedCaseInsensitiveContains(ui.filter)
-        }
-        ScrollViewReader { proxy in
-          VStack(spacing: 0) {
-            if !inline { Board(d: d, ui: ui) }
-            ScrollView {
-              if inline { Board(d: d, ui: ui) }
-              LazyVStack(alignment: .leading, spacing: 12) {
-                if d.rows.isEmpty {
-                  EmptyRoom(d: d, ui: ui).padding(.top, 36)
-                } else if matches.isEmpty {
-                  Blank(symbol: "magnifyingglass", title: "沒找到原句", detail: "清除搜尋，或改用作者名稱。")
-                }
-                ForEach(matches, id: \.eventID) { row in
-                  Entry(d: d, ui: ui, row: row, marked: d.focus == row.eventID).accessibilityElement(children: .contain)
-                    .accessibilityFocused($focused, equals: row.eventID).id(row.eventID)
-                }
-              }.padding(.horizontal, 16).padding(.vertical, 8)
-            }.scrollDismissesKeyboard(.interactively)
-              .searchable(text: $ui.filter, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "找原句或作者")
-          }.safeAreaInset(edge: .bottom, spacing: 0) { Composer(d: d, ui: ui) }
-            // One place to clear a stale filter before any source or result jump.
-            .task(id: d.jumpID) {
-              guard let target = d.focus else { return }
-              let request = d.jumpID
-              ui.filter = ""
-              focused = nil
-              try? await Task.sleep(for: .milliseconds(120))
-              guard !Task.isCancelled, d.jumpID == request else { return }
-              withAnimation(reduce ? nil : .easeInOut(duration: 0.23)) { proxy.scrollTo(target, anchor: .center) }
-              try? await Task.sleep(for: .milliseconds(reduce ? 30 : 270))
-              guard !Task.isCancelled, d.jumpID == request else { return }
-              focused = target
-              try? await Task.sleep(for: .seconds(1.8))
-              if !Task.isCancelled && d.jumpID == request { d.focus = nil }
-            }.sensoryFeedback(.selection, trigger: d.jumpID)
-        }.background(t.canvas)
       }
     }
   }

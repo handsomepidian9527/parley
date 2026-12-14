@@ -3,6 +3,7 @@
 /target/
 /ios/ParleyCore.xcframework/
 /ios/Parley.xcodeproj/
+/mac/ParleyMac.xcodeproj/
 *.xcuserstate
 .DS_Store
 # Local tooling, generated projects and verification evidence

@@ -44,7 +44,7 @@ struct Access: Codable, Equatable {
   func url(for destination: String) -> URL? {
     web(base)?.appending(path: "v1/chat/\(destination)")
   }
-  func send(_ proof: Object, to destination: String) async throws -> String {
+  func send(_ proof: Object, to destination: String, key: String? = nil) async throws -> (String, Bool) {
     guard let url = url(for: destination), until > Date(), ["openai", "anthropic"].contains(destination) else {
       throw Trouble(code: "unconfigured")
     }
@@ -53,9 +53,8 @@ struct Access: Codable, Equatable {
     req.httpBody = try JSONSerialization.data(withJSONObject: proof)
     req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    for k in ["Idempotency-Key", "X-Parley-Approved"] {
-      req.setValue(proof.str("digest"), forHTTPHeaderField: k)
-    }
+    req.setValue(key ?? proof.str("digest"), forHTTPHeaderField: "Idempotency-Key")
+    req.setValue(proof.str("digest"), forHTTPHeaderField: "X-Parley-Approved")
     let config = URLSessionConfiguration.ephemeral
     config.httpShouldSetCookies = false
     config.urlCredentialStorage = nil
@@ -66,7 +65,9 @@ struct Access: Codable, Equatable {
     guard let (data, res) = try? await session.data(for: req), let http = res as? HTTPURLResponse,
       let response = try? JSONSerialization.jsonObject(with: data) as? Object
     else { throw Trouble(code: "reconcile") }
-    return try gatewayAnswer(response, status: http.statusCode, destination: destination)
+    let answer = try gatewayAnswer(response, status: http.statusCode, destination: destination)
+    guard let mock = response["mock"] as? Bool else { throw Trouble(code: "reconcile") }
+    return (mock && !answer.hasPrefix("［模擬］") ? "［模擬］" + answer : answer, mock)
   }
 }
 final class NoRedirect: NSObject, URLSessionTaskDelegate {

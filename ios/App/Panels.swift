@@ -43,7 +43,7 @@ struct ReviewContent: View {
       VStack(alignment: .leading, spacing: 18) {
         Label("尚未送出", systemImage: "lock.fill").font(TypeScale.small.bold()).foregroundStyle(t.verdict)
         Text("目前無法連接 \(speaker(p.destination))").font(TypeScale.title).accessibilityAddTraits(.isHeader)
-        Text("還沒有可用的個人閘道，或憑證已過期。這次內容仍在手機，沒有交給模型。")
+        Text("還沒有可用的個人閘道，或憑證已過期。這次內容仍在裝置，沒有交給模型。")
           .fixedSize(horizontal: false, vertical: true)
         VStack(alignment: .leading, spacing: 8) {
           Text("你的問題").font(TypeScale.caption.bold()).foregroundStyle(t.quiet)
@@ -105,7 +105,7 @@ struct ReviewContent: View {
             }
           }
           Text(verbatim: row.text).fixedSize(horizontal: false, vertical: true)
-          #if os(iOS)
+          #if os(iOS) || PARLEY_MAC
             DisclosureGroup("來源識別與關聯") {
               Text(verbatim: row.str("path"))
               ForEach(row["links"] as? [String] ?? [], id: \.self) { k in Text(verbatim: k) }
@@ -113,7 +113,7 @@ struct ReviewContent: View {
           #endif
         }.padding(12).rowHit().paper(t.card)
       }
-      #if os(iOS)
+      #if os(iOS) || PARLEY_MAC
         if p.file { DisclosureGroup("檢視完整匯出資料") { Text(verbatim: p.payload.str("packet")).font(TypeScale.caption) } }
       #endif
     }.padding(16)
@@ -192,7 +192,9 @@ struct SettingsIndex: View {
   @Environment(\.tones) var t
   let clear: () -> Void
   let sending: Bool
-  #if os(iOS)
+  var desk: Desk? = nil
+  var desktopPreview = false
+  #if os(iOS) || PARLEY_MAC
     @AppStorage(ReadingSize.key) private var larger = false
   #else
     var larger: Bool { TypeScale.previewLarge }
@@ -215,8 +217,8 @@ struct SettingsIndex: View {
     }
   }
   @ViewBuilder func route<V: View>(_ title: String, _ icon: String, @ViewBuilder next: () -> V) -> some View {
-    #if os(iOS)
-      NavigationLink(destination: next().navigationBarTitleDisplayMode(.inline)) {
+    #if os(iOS) || PARLEY_MAC
+      NavigationLink(destination: next().inlineBar()) {
         PolicyRow(title: title, symbol: icon)
       }.buttonStyle(.plain).accessibilityLabel(title)
     #else
@@ -227,7 +229,7 @@ struct SettingsIndex: View {
     VStack(alignment: .leading, spacing: 18) {
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "閱讀")
-        #if os(iOS)
+        #if os(iOS) || PARLEY_MAC
           Menu {
             Picker("文字大小", selection: $larger) {
               Text("跟隨系統").tag(false)
@@ -245,6 +247,11 @@ struct SettingsIndex: View {
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "連線")
         route("個人閘道與限時憑證", "network") { Credentials() }.paper(t.card)
+        #if PARLEY_MAC
+          if let desk { route("本機引擎與隔離設定檔", "terminal") { ProfileEditor(d: desk) }.paper(t.card) }
+        #elseif os(macOS)
+          if desktopPreview { PolicyRow(title: "本機引擎與隔離設定檔", symbol: "terminal").paper(t.card) }
+        #endif
         Text("本機整理不需連線。每次換模型都要先預覽。").font(TypeScale.caption).foregroundStyle(t.quiet).padding(.horizontal, 4)
       }
       VStack(alignment: .leading, spacing: 8) {
@@ -279,7 +286,7 @@ struct SettingsIndex: View {
   }
 }
 
-#if os(iOS)
+#if os(iOS) || PARLEY_MAC
   struct Review: View {
     @Environment(\.tones) var t
     @ObservedObject var d: Desk
@@ -290,7 +297,7 @@ struct SettingsIndex: View {
           ScrollView { ReviewContent(p: p, now: context.date) }.background(t.canvas)
             .safeAreaInset(edge: .bottom) { ReviewControls(d: d, p: p, now: context.date) }
         }
-        .navigationTitle(p.local ? "本機記憶" : p.file ? "匯出前核對" : "送出前核對").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(p.local ? "本機記憶" : p.file ? "匯出前核對" : "送出前核對").inlineBar()
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { d.preview = nil } } }
       }
     }
@@ -311,14 +318,14 @@ struct SettingsIndex: View {
           Section("目前的個人閘道") {
             Text(verbatim: access.base)
             Text("到期：\(access.until.formatted())")
-            Button("移除手機端憑證", role: .destructive) { ui.clear = true }
+            Button("移除裝置端憑證", role: .destructive) { ui.clear = true }
           }
         }
         Section("僅限個人測試") {
-          TextField("HTTPS 閘道根網址", text: $ui.base).keyboardType(.URL).textInputAutocapitalization(.never)
+          TextField("HTTPS 閘道根網址", text: $ui.base)
             .autocorrectionDisabled()
           SecureField("限時憑證", text: $ui.token)
-          Text("請勿輸入供應商 API Key。憑證存於此裝置的鑰匙圈，手機端最多可用 1 小時，過期不會自動刪除。請手動移除，伺服器端須另行撤銷。")
+          Text("請勿輸入供應商 API Key。憑證存於此裝置的鑰匙圈，裝置端最多可用 1 小時，過期不會自動刪除。請手動移除，伺服器端須另行撤銷。")
           Button("存入鑰匙圈") {
             do {
               try Access(base: ui.base, token: ui.token, until: Date().addingTimeInterval(3600)).save()
@@ -331,7 +338,7 @@ struct SettingsIndex: View {
         ui.token = ""
         ui.access = nil
       }
-      .alert("移除手機端憑證？", isPresented: $ui.clear) {
+      .alert("移除裝置端憑證？", isPresented: $ui.clear) {
         Button("取消", role: .cancel) {}
         Button("移除", role: .destructive) {
           do {
@@ -354,8 +361,8 @@ struct SettingsIndex: View {
     @StateObject private var ui = SettingsState()
     var body: some View {
       NavigationStack {
-        ScrollView { SettingsIndex(clear: { ui.clear = true }, sending: d.sending) }.background(t.canvas)
-          .navigationTitle("設定").navigationBarTitleDisplayMode(.inline)
+        ScrollView { SettingsIndex(clear: { ui.clear = true }, sending: d.sending, desk: d) }.background(t.canvas)
+          .navigationTitle("設定").inlineBar()
           .toolbar { Button("完成") { dismiss() } }
           .alert("永久清除本機內容？", isPresented: $ui.clear) {
             Button("取消", role: .cancel) {}
@@ -364,7 +371,7 @@ struct SettingsIndex: View {
               if d.message == nil { dismiss() }
             }
           } message: {
-            Text("清除房間、正文、收件與手機端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
+            Text("清除房間、正文、收件與裝置端憑證，保留防復活識別碼及非內容偏好。匯出、備份和遠端副本不會清除。")
           }
           .alert("清除未完成", isPresented: present($d.message), presenting: d.message) { _ in
             Button("好") {}

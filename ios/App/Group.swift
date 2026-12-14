@@ -62,7 +62,7 @@ struct Register: Codable {
   var mentions = [String: [String]]()
 }
 struct Receipt: Codable {
-  let member: Member, target: String, digest: String, request: String, batch: String
+  let member: Member, target: String, digest: String, request: String, batch: String, leader: Bool
   let estimates: Int, reserve: Int, elapsed: Int, mock: Bool, expires: Int
   let quotes: [String]
 }
@@ -169,6 +169,11 @@ struct GroupDraft: Equatable {
       if engine.cli, try sortedData(lane.payload).count > 4096 { throw Trouble(code: "narrow_topic") }
       rows.append(lane)
     }
+    guard let first = rows.first,
+      try rows.allSatisfy({ row in
+        try sortedData(["quotes": row.quotes]) == sortedData(["quotes": first.quotes])
+      })
+    else { throw Trouble(code: "approval_invalid") }
     lanes = rows
     seal = Self.hash(try Self.envelope(id, draft, rows, expires))
   }

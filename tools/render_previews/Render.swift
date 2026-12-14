@@ -386,7 +386,11 @@ struct Plate:View {
     try data.write(to:url,options:.atomic)
     print(url.lastPathComponent,data.count)
   }
-  @MainActor static func main() throws{
+  @MainActor static func main() async throws{
+    if CommandLine.arguments.dropFirst().first=="--groups" {
+      try await groupPlates()
+      return
+    }
     if CommandLine.arguments.dropFirst().first == "--variants" {
       let root=URL(fileURLWithPath:"docs/previews")
       let variants=root.appending(path:"variants")
@@ -428,6 +432,84 @@ struct Plate:View {
         let url=directory.appending(path:"\(name)-\(mode == .light ? "light":"dark").png")
         try write(Plate(shot:shot,f:f,t:Tones(mode)),to:url)
       }
+    }
+  }
+}
+
+// True Parley components with an isolated notebook and real local simulation; no NSWindow is opened.
+@MainActor func groupPlates() async throws {
+  let out=URL(fileURLWithPath:"docs/previews/groupchat")
+  try FileManager.default.createDirectory(at:out,withIntermediateDirectories:true)
+  let folder=URL(fileURLWithPath:".build/plates-\(UUID())")
+  let d=Desk(folder:folder), ui=HomeState()
+  let room=Room(project:"studio",title:"課間專題",id:"release",name:"上線前夜")
+  var team=Team(members:Array(Member.catalog.prefix(3)))
+  team.leader=team.members.last?.id
+  guard d.select(room,team:team) else {throw Trouble(code:"storage")}
+  var n=d.book
+  let old=try n.add("週五一次開放",kind:"decision")
+  _=try n.add("週五驗收只剩半天。",kind:"dissent",author:"小林",source:"model",refs:[old])
+  _=try n.add("改週一分批上線",kind:"decision",old:[old])
+  try d.commit(n)
+  d.input="週一上線，還有哪些風險？"
+  d.address(nil)
+  d.submit()
+  guard let plan=d.batch else{throw Trouble(code:"storage")}
+  await d.dispatch(plan)
+  guard let report=d.rows.last?.eventID,d.register.reports.count==3 else{throw Trouble(code:"storage")}
+  let form=SetupForm()
+  form.name="上線前夜"
+  form.project=room.project
+  form.title=room.title
+  form.team=team
+  form.ready=true
+  let create=GroupEditor(d:d,ui:ui,form:form)
+  func plate<V:View>(_ view: V,_ name:String,_ wide:Bool,_ scheme:ColorScheme,_ sheet:Bool=false) throws {
+    let w:CGFloat=wide ? 1280:393, h:CGFloat=wide ? 800:852
+    let t=Tones(scheme)
+    let content=ZStack{
+      t.canvas
+      if wide && sheet {
+        Studio(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.25))
+        view.frame(width:name=="create" ? 950:700,height:730).background(t.canvas).clipShape(RoundedRectangle(cornerRadius:24))
+          .shadow(color:.black.opacity(0.24),radius:20,y:8)
+      } else {view}
+    }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
+      .environment(\.locale,Locale(identifier:"zh_Hant_TW"))
+    let renderer=ImageRenderer(content:content)
+    renderer.scale=1
+    guard let image=renderer.cgImage,image.width==Int(w),image.height==Int(h),
+          let data=NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else{throw Trouble(code:"shape")}
+    let url=out.appending(path:"\(wide ? "mac":"phone")-\(name)-\(scheme == .light ? "light":"dark").png")
+    try data.write(to:url,options:.atomic)
+    print(url.lastPathComponent,data.count)
+  }
+  for wide in [false,true] {
+    for scheme in [ColorScheme.light,.dark] {
+      d.reset()
+      d.focus=nil
+      ui.panel=true
+      try plate(Studio(d:d,ui:ui,wide:wide),"room",wide,scheme)
+      if wide { ui.panel=false }
+      d.input="這輪請各自提出一個盲點。"
+      d.address(nil)
+      d.submit()
+      guard let preview=d.batch else {throw Trouble(code:"preview")}
+      try plate(Studio(d:d,ui:ui,wide:wide),"mention",wide,scheme)
+      try plate(BatchPane(d:d,batch:preview),"review",wide,scheme,true)
+      d.reset()
+      ui.panel=true
+      try plate(AuditPane(d:d,ui:ui,id:report),"audit",wide,scheme,true)
+      if wide {
+        ui.sidebar=false
+        try plate(Studio(d:d,ui:ui,wide:true),"memory",wide,scheme)
+        ui.sidebar=true
+      } else { try plate(MemoryPane(d:d,ui:ui),"memory",wide,scheme) }
+      try plate(create,"create",wide,scheme,true)
+      let settings=VStack(spacing:0){SheetTitle(name:"設定"){};Viewport{SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}}
+      try plate(settings,"settings",wide,scheme,true)
+      let privacy=VStack(spacing:0){SheetTitle(name:Policy.privacy.rawValue){};Viewport{PolicyBody(page:.privacy)}}
+      try plate(privacy,"privacy",wide,scheme,true)
     }
   }
 }

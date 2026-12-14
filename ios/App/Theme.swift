@@ -7,7 +7,7 @@ let labels = [
 ]
 
 enum TypeScale {
-  #if os(iOS)
+  #if os(iOS) || PARLEY_MAC
     static let title = Font.title2.bold(), key = Font.title3.bold(), body = Font.body
     static let small = Font.subheadline, caption = Font.footnote, compact = Font.caption
   #else
@@ -22,7 +22,7 @@ enum TypeScale {
 }
 struct ReadingSize: ViewModifier {
   static let key = "largerReadingText"
-  #if os(iOS)
+  #if os(iOS) || PARLEY_MAC
     @AppStorage(ReadingSize.key) private var larger = false
   #else
     var larger = TypeScale.previewLarge
