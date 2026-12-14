@@ -8,7 +8,6 @@ struct Board: View {
     let heads = d.here.heads
     let issues = d.here.dissent.reversed()
     let conflict = heads.count > 1
-    let color = t.ink
     if !heads.isEmpty || !issues.isEmpty {
       VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .top, spacing: 8) {
@@ -20,38 +19,30 @@ struct Board: View {
                 conflict ? "尚待裁決 · \(heads.count) 項" : heads.isEmpty ? "尚無決定" : "現行決定",
                 systemImage: conflict ? "arrow.triangle.branch" : "checkmark.seal.fill"
               )
-              .font(TypeScale.caption.bold()).foregroundStyle(color)
+              .font(TypeScale.caption.bold()).foregroundStyle(t.ink)
               if let head = heads.last {
                 Text(verbatim: conflict ? "查看並列決定，分範圍裁決" : head.text).font(TypeScale.key).lineLimit(2)
               }
             }.rowHit()
           }.buttonStyle(.plain).accessibilityHint("定位決定原文")
-          Button {
-            ui.expanded.toggle()
-          } label: {
+          Button(action: { ui.expanded.toggle() }) {
             Image(systemName: ui.expanded ? "chevron.up" : "chevron.down").foregroundStyle(t.quiet).iconHit(
               ui.expanded ? "收合摘要" : "展開所有決定與異議")
           }.buttonStyle(.plain)
         }.padding(.top, 12)
-        if let head = heads.last, !conflict {
-          if let prior = head.replaced.first {
-            let before = d.rows.first { $0.eventID == prior }
-            Button {
-              d.jump(prior)
-            } label: {
-              HStack(spacing: 7) {
-                Image(systemName: "arrow.turn.down.right")
-                Text(verbatim: "取代「\(before?.text ?? "原句已移除")」").lineLimit(1)
-                Spacer(minLength: 0)
-              }.font(TypeScale.caption).foregroundStyle(t.quiet).rowHit()
-            }.buttonStyle(.plain).disabled(before == nil)
-          }
+        if !conflict, let prior = heads.last?.replaced.first {
+          let before = d.rows.first { $0.eventID == prior }
+          Button(action: { d.jump(prior) }) {
+            HStack(spacing: 7) {
+              Image(systemName: "arrow.turn.down.right")
+              Text(verbatim: "取代「\(before?.text ?? "原句已移除")」").lineLimit(1)
+              Spacer(minLength: 0)
+            }.font(TypeScale.caption).foregroundStyle(t.quiet).rowHit()
+          }.buttonStyle(.plain).disabled(before == nil)
         }
         if let first = issues.first {
           Divider()
-          Button {
-            d.jump(first.eventID)
-          } label: {
+          Button(action: { d.jump(first.eventID) }) {
             HStack(spacing: 7) {
               Image(systemName: "bubble.left.fill").foregroundStyle(t.ink)
               VStack(alignment: .leading, spacing: 3) {
@@ -134,14 +125,21 @@ extension Desk {
   }
 }
 
-// Only the two local IDs and this opening's permutation live in presentation state.
+// An opening retains local IDs, a random order and (for groups) a weak readback, not the answers.
 @MainActor final class ReadingPair: ObservableObject, Identifiable {
   let room: String, source: String, peer: String, reverse: Bool
   @Published var shown = false
   init(room: String, source: String, peer: String, reverse: Bool = .random()) {
     (self.room, self.source, self.peer, self.reverse) = (room, source, peer, reverse)
   }
-  func resolve(_ d: Desk) -> (question: String, replies: [(by: String, text: String)])? {
+  typealias Value = (question: String, replies: [(by: String, text: String)])
+  var title = "同題盲讀"
+  var checked: ((Desk) -> Value?)?
+  func resolve(_ d: Desk) -> Value? {
+    if let checked {
+      guard let read = checked(d) else { return nil }
+      return (read.question, reverse ? read.replies.reversed() : read.replies)
+    }
     guard d.book.room.roomKey == room, d.register.reports[source] == nil, d.register.reports[peer] == nil,
       let row = d.rows.first(where: { $0.eventID == source }),
       let pair = d.comparison(row), pair.peer.eventID == peer
@@ -159,7 +157,7 @@ struct ReadingPanel: View {
   @Environment(\.dismiss) var dismiss
   var body: some View {
     VStack(spacing: 0) {
-      SheetTitle(name: "同題盲讀") { dismiss() }
+      SheetTitle(name: pair.title) { dismiss() }
       Viewport {
         if let reading = pair.resolve(d) {
           VStack(alignment: .leading, spacing: 17) {

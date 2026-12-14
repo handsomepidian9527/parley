@@ -1,4 +1,19 @@
-# Parley｜決定改了，哪些回覆值得重看？
+# Parley｜先讀兩個觀點，再看是誰說的
+
+1. 想離線試試，可從初始空議室按「用兩席模擬試一次」，或在新議室點名兩席模擬。先核對，確認後等兩席都回覆。第二則回答下方按「隱去署名盲讀」。
+2. 本次開啟時隨機排列 A、B，按「揭曉兩位作者」原位顯示席名和通道。**僅遮署名**：原議室本來就顯示作者，回答文字也可能自述身分。不評分、不拍板、不新增請求或寫入。
+3. 只看本次 App 開啟期間，確實同題同批、恰好兩席、同為模擬或同為非模擬、帶入相同且仍可讀的共享引文（也可以都沒有）的兩份回條。專線、私筆、轉述、Git、篩選中、席位改綁、少一答或原句變更都不提供新入口。重開不重建；舊助手的配對規則獨立保留。
+
+| 情境 | Mac | iPhone |
+|---|---|---|
+| 同批兩席都回覆 | [淺](previews/native/mac-blind-batch-light.png)／[深](previews/native/mac-blind-batch-dark.png) | [淺](previews/native/phone-blind-batch-light.png)／[深](previews/native/phone-blind-batch-dark.png) |
+| 隱去席名 | [淺](previews/native/mac-blind-duo-light.png)／[深](previews/native/mac-blind-duo-dark.png) | [淺](previews/native/phone-blind-duo-light.png)／[深](previews/native/phone-blind-duo-dark.png) |
+| 同序揭曉作者 | [淺](previews/native/mac-blind-authors-light.png)／[深](previews/native/mac-blind-authors-dark.png) | [淺](previews/native/phone-blind-authors-light.png)／[深](previews/native/phone-blind-authors-dark.png) |
+| 原句移除後停止對讀 | [淺](previews/native/mac-blind-missing-light.png)／[深](previews/native/mac-blind-missing-dark.png) | [淺](previews/native/phone-blind-missing-light.png)／[深](previews/native/phone-blind-missing-dark.png) |
+
+`bash tools/render_previews/render.sh --batch-pair` 以隔離的本機模擬流程產生 SwiftUI 靜態圖，最後一組透過合成測試移除原句。模擬只回覆固定角色說明；未操作實機、系統彈窗、VoiceOver 或真實模型。
+
+## 決定改了，哪些回覆值得重看？
 
 「週五一次開放」後來改成「改週一分批上線」。回去看先前那則回覆，按「當時帶入 · 已取代」查看週五原句，或按「現行拍板」查看週一新句。從席位名單只看一位的發言，也能找到這兩個入口。
 
@@ -58,7 +73,7 @@
 | 只看 A、B 原文 | [淺](previews/native/mac-blind-read-light.png)／[深](previews/native/mac-blind-read-dark.png) | [淺](previews/native/phone-blind-read-light.png)／[深](previews/native/phone-blind-read-dark.png) |
 | 揭曉署名 | [淺](previews/native/mac-blind-reveal-light.png)／[深](previews/native/mac-blind-reveal-dark.png) | [淺](previews/native/phone-blind-reveal-light.png)／[深](previews/native/phone-blind-reveal-dark.png) |
 
-- 只在既有助手配對出現：同議室、相同問題、相同引文且原句仍在，角色或供應者不同。**不含新版 @ 多席批次、私有回覆或 1:1 專線**。若沒有這類舊資料，這個入口不會出現。
+- 這組歷史範例是舊助手配對：同議室、相同問題、相同引文且原句仍在，角色或供應者不同。若沒有這類舊資料，就不會出現「同題最近另一答」；新版點名兩席請看本頁開頭。
 - 只在本機重新查核這兩個回答；缺少任一回答、問題、引文或配對變動就停止，不替換成其他人。關閉後不留順序、偏好或投票；不派送、不寫入拍板，也不加入複製或匯出。
 - `bash tools/render_previews/render.sh --blind` 用兩則合成的舊格式回答，示範相同的 A/B 排列從盲讀到揭曉。圖中供應者是測試標籤，未連線。
 

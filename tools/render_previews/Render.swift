@@ -177,7 +177,7 @@ struct Plate:View {
             .background(t.action,in:Circle()).padding(.trailing,37).opacity(d.inbox.isEmpty ? 0:1)
         }
       }.padding(.top,8).padding(.bottom,23).background(t.card)
-    } else if shot.room { Composer(d:d,ui:ui).padding(.bottom,22) }
+    } else if shot.room { Composer(d:d).padding(.bottom,22) }
     else if shot.sheet {ReviewControls(d:d,p:f.p,now:Date()).padding(.bottom,22)}
   }
   func tabGlyph(_ label:String,_ icon:String,_ selected:Bool)->some View {
@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -503,6 +503,85 @@ struct Plate:View {
   team.members[0].look=AvatarSpec(shape:0,palette:1,eyes:1,accessory:1)
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
+  if CommandLine.arguments.contains("--batch-pair"){
+    func capture(_ name:String,_ pair:ReadingPair?=nil) throws {
+      for wide in [true,false]{for scheme in [ColorScheme.light,.dark]{
+        if let pair { try plate(ReadingPanel(d:d,pair:pair),name,wide,scheme,true) }
+        else { try plate(NativePlate(d:d,ui:ui,wide:wide),name,wide,scheme) }
+      }}
+    }
+    guard d.select(room,team:team) else{throw Trouble(code:"select")}
+    ui.firstDecision(d)
+    d.input="週一分批開放，每天觀察一次。"
+    d.save()
+    let old=d.rows[0].eventID
+    d.input="第一批開始前，最值得檢查什麼？"
+    for seat in team.members.prefix(2){d.address(seat)}
+    d.submit()
+    guard let preview=d.batch,preview.lanes.count==2,preview.reserve==0,preview.draft.access==nil,
+      preview.lanes.allSatisfy({$0.member.engine == .mock && $0.quotes.map(\.eventID)==[old] && $0.pocket.notes.isEmpty})
+    else{throw Trouble(code:"preview")}
+    preview.cancel()
+    await d.dispatch(preview)
+    ui.tabulate(preview,in:d)
+    precondition(d.register.reports.isEmpty && ui.totals.isEmpty && d.rows.count==1)
+    d.message=nil
+    d.submit()
+    guard let approved=d.batch,approved.id != preview.id, approved.lanes.allSatisfy({$0.member.engine == .mock}) else{throw Trouble(code:"approval")}
+    await d.dispatch(approved)
+    let rows=d.rows,registry=d.register,last=rows.last!,mate=rows[rows.count-2],ask=last.str("parent")
+    precondition(d.rows.count==4 && d.register.reports.count==2 && ui.pair(last,in:d)==nil)
+    ui.tabulate(approved,in:d)
+    guard let pair=ui.pair(last,in:d),let read=pair.resolve(d),read.question==approved.draft.text,!pair.shown else{throw Trouble(code:"blind_pair")}
+    let file=folder.appending(path:"parley.json")
+    let before=try Data(contentsOf:file)
+    precondition(ui.pair(mate,in:d)==nil && read.replies.count==2 && pair.title.contains("模擬"))
+    try capture("blind-batch")
+    ui.reading=pair
+    try capture("blind-duo",pair)
+    pair.shown=true
+    guard let revealed=pair.resolve(d), revealed.replies.map(\.text)==read.replies.map(\.text) else{throw Trouble(code:"reveal")}
+    for row in [mate,last] {
+      precondition(revealed.replies.contains{$0.text==row.text && $0.by==row.author+" · 模擬"})
+    }
+    try capture("blind-authors",pair)
+    ui.reading=nil
+    precondition(d.register.reports.count==2 && !d.sending && d.batch==nil)
+    let after=try Data(contentsOf:file)
+    precondition(before==after && HomeState().pair(last,in:Desk(folder:folder))==nil)
+    func fail(_ label:String) {
+      precondition(pair.resolve(d)==nil && ui.pair(last,in:d)==nil,label)
+      d.rows=rows; d.register=registry
+    }
+    for key in [old,ask,mate.eventID,last.eventID] {
+      d.rows=rows.filter{$0.eventID != key};fail("missing "+key)
+      for (field,value) in [("room","elsewhere"),("topic","another"),("project","away"),("status","foreign"),("body","changed"),("body","example.org/private")] {
+        d.rows=rows.map{$0.eventID==key ? $0.merging([field:value]){_,v in v}:$0}
+        fail("stale "+field)
+      }
+    }
+    d.rows=rows+[mate];fail("extra")
+    d.register.mentions[ask]=team.members.map(\.name);fail("three")
+    ui.speakerID=team.members[0].id;fail("seat")
+    ui.resetFilter();ui.filter="重點";fail("search")
+    ui.resetFilter();d.line=team.members[0].id;fail("direct");d.line=nil
+    for row in [mate,last]{
+      let proof=registry.reports[row.eventID]!
+      let initial=try JSONSerialization.jsonObject(with:JSONEncoder().encode(proof)) as! Object
+      for (field,value) in ["protected":true,"noteCount":1,"request":UUID().uuidString,"batch":UUID().uuidString,"revision":UUID().uuidString,"reviewHash":"git","quotes":[],"statuses":[:],"mock":false,"forwarded":[old],"digest":"not-proof"] as Object{
+        var changed=initial;changed[field]=value
+        d.register.reports[row.eventID]=try JSONDecoder().decode(Receipt.self,from:sortedData(changed))
+        fail(field)
+      }
+      d.register.reports[row.eventID]=nil;fail("missing report")
+    }
+    precondition(pair.resolve(d) != nil)
+    d.remove(old)
+    precondition(pair.resolve(d)==nil && ui.pair(last,in:d)==nil)
+    try capture("blind-missing",pair)
+    print("Same batch: cancelled 0; two fresh mock receipts; one last-reply entry; order/labels stable. Changed IDs, room, parent, source, quote, text, mock, private, stale, filter, three recipients, extra or missing answers all rejected. No writes or dispatch on read; deleted citation closes pair.")
+    return
+  }
   if CommandLine.arguments.contains("--decision-check") {
     func capture(_ name: String, memory: Bool = false) throws {
       for wide in [true,false] { for scheme in [ColorScheme.light,.dark] {
@@ -645,6 +724,7 @@ struct Plate:View {
     precondition(d.register.reports.count==2 && d.rows.count==3 && ui.totals[approved.id]?.ids.count==2)
     precondition(d.register.reports.values.allSatisfy{$0.mock && $0.member.engine == .mock && $0.batch==approved.id})
     precondition(d.rows.first?.text==approved.draft.text && !ui.canTryPair(d))
+    precondition(ui.pair(d.rows.last!,in:d)?.resolve(d)?.question==approved.draft.text)
     try capture("try-result")
     await d.dispatch(approved)
     precondition(Desk(folder:folder).register.reports.count==2 && d.rooms==[.first] && d.rows.count==3)

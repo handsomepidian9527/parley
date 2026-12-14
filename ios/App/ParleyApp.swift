@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -71,16 +72,19 @@ extension Desk {
     memory = false
     edit = UUID()
   }
-  // Keep only the identity of verified public receipts and the approved lane count for this session.
+  // This session retains only IDs, approved lane counts and an optional fingerprint of public rows.
   @Published private(set) var totals = [
-    String: (room: String, ask: String, last: String, expected: Int, ids: [String: (event: String, seat: String)])
+    String: (
+      room: String, ask: String, last: String, expected: Int, ids: [String: (event: String, seat: String)],
+      pin: SHA256.Digest?
+    )
   ]()
   func tabulate(_ b: Batch, in d: Desk) {
     let room = b.draft.ticket.room
     guard totals[b.id] == nil, !d.sending, d.line == nil, b.draft.direct == nil, b.draft.review == nil,
       d.book.room.roomKey == room, b.lanes.count > 1, b.lanes.allSatisfy({ $0.pocket.notes.isEmpty }),
       let ask = d.register.latest?[room], d.register.mentions[ask] != nil,
-      d.rows.contains(where: { $0.eventID == ask && $0.status == "ask" && $0.roomKey == room })
+      let question = d.rows.first(where: { $0.eventID == ask && $0.status == "ask" && $0.roomKey == room })
     else { return }
     var ids = [String: (event: String, seat: String)]()
     var last: String?
@@ -93,7 +97,72 @@ extension Desk {
       ids[r.request] = (row.eventID, r.member.id)
       last = row.eventID
     }
-    if let last { totals[b.id] = (room, ask, last, b.lanes.count, ids) }
+    guard let last else { return }
+    totals[b.id] = (room, ask, last, b.lanes.count, ids, nil)
+    guard b.draft.relay == nil, b.lanes.count == 2, ids.count == 2,
+      question.text.utf8.elementsEqual(b.draft.text.utf8), question.related == b.draft.refs,
+      b.lanes.allSatisfy({ lane in
+        guard let key = ids[lane.id], let r = d.register.reports[key.event] else { return false }
+        return r.digest == lane.digest && r.member == lane.member && r.quotes == lane.quotes.map(\.eventID)
+          && lane.quotes.allSatisfy { item in
+            r.statuses?[item.eventID] == item.status
+              && d.rows.contains { $0.eventID == item.eventID && $0.str("hash") == item.str("hash") }
+          }
+      })
+    else { return }
+    let pin = sharedRead(b.id, d)?.pin
+    totals[b.id]?.pin = pin
+  }
+  // Only the current session's complete, independently approved two-seat run can be read.
+  // Re-derive from visible rows; never retain reply bodies or reach into a pocket.
+  private func sharedRead(_ id: String, _ d: Desk) -> (pin: SHA256.Digest, value: ReadingPair.Value)? {
+    guard let t = totals[id], let ask = d.rows.first(where: { $0.eventID == t.ask && $0.roomKey == t.room }),
+      ask.mask, ask.status == "ask", ask.str("source") == "owner", !ask.text.isEmpty, !privateLink(ask.text),
+      let names = d.register.mentions[t.ask], names.count == 2
+    else { return nil }
+    let rows = d.rows.filter { $0.str("parent") == t.ask }
+    guard rows.count == 2, rows[1].eventID == t.last,
+      let a = d.register.reports[rows[0].eventID], let b = d.register.reports[t.last],
+      a.batch == id, b.batch == id, received(b, at: rows[1], in: d) != nil, a.mock == b.mock,
+      a.member.id != b.member.id,
+      Set(names) == Set([a.member.name, b.member.name]), a.quotes == b.quotes,
+      let states = a.statuses, b.statuses == states, states.count == a.quotes.count,
+      Set(ask.related).isSubset(of: Set(a.quotes))
+    else { return nil }
+    let team = d.team
+    for (row, r) in zip(rows, [a, b]) {
+      guard r.noteCount == 0, r.forwarded == nil, r.reviewHash == nil, r.revision == team.revision,
+        team.members.contains(r.member), t.ids[r.request]?.event == row.eventID,
+        (try? d.statement(row.eventID)) != nil
+      else { return nil }
+    }
+    let quotes = d.rows.filter { states[$0.eventID] != nil }
+    guard quotes.count == states.count,
+      quotes.allSatisfy({
+        $0.roomKey == t.room && !$0.mask && $0.str("visibility") == "share" && states[$0.eventID] == $0.status
+          && !privateLink($0.text) && !privateLink($0.str("author"))
+      }),
+      let data = try? sortedData([
+        "rows": [ask] + rows + quotes, "replies": try JSONSerialization.jsonObject(with: JSONEncoder().encode([a, b])),
+      ])
+    else { return nil }
+    return (
+      SHA256.hash(data: data), (ask.text, zip(rows, [a, b]).map { ($1.member.name + " · " + $1.badge, $0.text) })
+    )
+  }
+  func pair(_ row: Object, in d: Desk) -> ReadingPair? {
+    guard let report = d.register.reports[row.eventID], let t = totals[report.batch], t.last == row.eventID,
+      let pin = t.pin, let other = t.ids.values.first(where: { $0.event != t.last })
+    else { return nil }
+    let pair = ReadingPair(room: t.room, source: t.last, peer: other.event)
+    pair.title = report.mock ? "雙席盲讀 · 模擬" : "雙席盲讀"
+    pair.checked = { [weak self, batch = report.batch] current in
+      guard let self, speakerID == nil, filter.isEmpty, let read = sharedRead(batch, current), read.pin == pin else {
+        return nil
+      }
+      return read.value
+    }
+    return pair.resolve(d) == nil ? nil : pair
   }
   func received(_ r: Receipt, at row: Object, in d: Desk) -> String? {
     guard let t = totals[r.batch], row.eventID == t.last, d.line == nil, t.room == d.book.room.roomKey,

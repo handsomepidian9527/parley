@@ -661,11 +661,7 @@ struct Bubble: View {
   var dots: some View { Image(systemName: "ellipsis").font(TypeScale.caption).foregroundStyle(t.quiet).iconHit("更多動作") }
   @ViewBuilder var more: some View {
     #if os(iOS) || PARLEY_MAC
-      Menu {
-        commands
-      } label: {
-        dots
-      }.disabled(d.sending).fixedSize()
+      Menu(content: { commands }, label: { dots }).disabled(d.sending).fixedSize()
     #else
       dots
     #endif
@@ -766,7 +762,7 @@ struct Bubble: View {
   }
   @ViewBuilder var roleInfo: some View {
     if let r = report {
-      Text((r.mock && r.member.engine != .mock ? "模擬 · " : "") + r.member.engine.label)
+      Text(r.badge)
         .font(TypeScale.micro.weight(.medium)).foregroundStyle(t.quiet)
         .padding(.horizontal, 6).padding(.vertical, 3).background(t.wash, in: RoundedRectangle(cornerRadius: 5))
     }
@@ -808,6 +804,11 @@ struct Bubble: View {
         Image(systemName: "arrow.up.right")
       }.font(TypeScale.compact).foregroundStyle(t.quiet).frame(minHeight: 44).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(seconds(r.elapsed) + "，\(count) 條引文，查看核准與請求紀錄")
+  }
+  func blind(_ pair: ReadingPair) -> some View {
+    Button(action: { ui.reading = pair }) {
+      Label("隱去署名盲讀", systemImage: "eye.slash").minorAction(t)
+    }.buttonStyle(.plain).accessibilityHint("只在本機看兩則原文，不會送出或建立決定")
   }
   @ViewBuilder func foot(_ r: Receipt) -> some View {
     let layout =
@@ -859,16 +860,12 @@ struct Bubble: View {
         if let pair = d.comparison(row) {
           Quotation(title: "同題最近另一答 · \(pair.role)", target: pair.peer) { d.jump(pair.peer.eventID) }
           if report == nil && d.register.reports[pair.peer.eventID] == nil {
-            Button {
-              ui.reading = ReadingPair(
-                room: row.roomKey, source: row.eventID, peer: pair.peer.eventID)
-            } label: {
-              Label("隱去署名盲讀", systemImage: "eye.slash").minorAction(t)
-            }.buttonStyle(.plain).accessibilityHint("只在本機看兩則原文，不會送出或建立決定")
+            blind(ReadingPair(room: row.roomKey, source: row.eventID, peer: pair.peer.eventID))
           }
         }
         if let r = report {
           foot(r)
+          if let pair = ui.pair(row, in: d) { blind(pair) }
           if let text = ui.received(r, at: row, in: d) {
             Text(verbatim: text).font(TypeScale.caption).foregroundStyle(t.quiet).padding(.bottom, 4)
           }
@@ -884,6 +881,9 @@ struct Bubble: View {
   }
 }
 func seconds(_ ms: Int) -> String { String(format: "%.1f 秒", Double(ms) / 1000) }
+extension Receipt {
+  var badge: String { (mock && member.engine != .mock ? "模擬 · " : "") + member.engine.label }
+}
 struct MessageBar: View {
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
@@ -1002,9 +1002,7 @@ struct MessageBar: View {
         #if os(macOS)
           if wideReview, let code = d.codeReview {
             HStack {
-              Button {
-                ui.openPatch = true
-              } label: {
+              Button(action: { ui.openPatch = true }) {
                 Label(
                   "本輪 Git · \(code.summary?.files.count ?? 0) 檔 · " + String(code.hash.prefix(8)),
                   systemImage: "doc.text.magnifyingglass"
@@ -1033,9 +1031,7 @@ struct MessageBar: View {
                 Section("點名") {
                   Button("全員 \(d.team.members.count) 席") { d.address(nil) }
                   ForEach(d.team.members) { m in
-                    Button {
-                      d.address(m)
-                    } label: {
+                    Button(action: { d.address(m) }) {
                       Label(
                         m.name + " · " + m.engine.routeLabel,
                         systemImage: d.mentions.contains(m.id) ? "checkmark.circle.fill" : "circle")
@@ -1074,9 +1070,7 @@ struct MessageBar: View {
             !d.old.isEmpty || reason != nil)
           #if os(macOS)
             if wideReview && d.codeReview == nil {
-              Button {
-                ui.openPatch = true
-              } label: {
+              Button(action: { ui.openPatch = true }) {
                 Label("Git", systemImage: "point.3.connected.trianglepath.dotted").font(TypeScale.caption).frame(
                   minWidth: 52, minHeight: 44
                 ).contentShape(Rectangle())
