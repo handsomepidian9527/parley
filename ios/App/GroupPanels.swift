@@ -205,10 +205,31 @@ struct BatchPane: View {
               Text("閘道總預留上限 " + reserveLabel(batch.reserve)).font(TypeScale.body.bold()).foregroundStyle(t.action)
               Text(
                 cli
-                  ? "CLI 設定檔不保證登入身分，可能另行計費，無法預估實際上限。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。各路分別核准，不互傳回答。"
+                  ? "CLI 設定檔不保證登入身分，可能另行計費，無法預估實際上限。" : batch.reserve == 0 ? "本機模擬，不外送、不收費。" : "預留額不等於帳單。只轉述本人勾選或指定的發言。"
               )
               .font(TypeScale.caption).foregroundStyle(t.quiet)
             }.padding(15).rowHit().paper(t.wash)
+            let relay = batch.draft.relay
+            let includes = relay?.choice == .previous
+            if relay == nil || includes, !d.previous.isEmpty {
+              Button {
+                d.relay(includes ? nil : .previous, replacing: batch)
+              } label: {
+                Label("帶入上一輪席位原話（\(d.previous.count) 則）", systemImage: includes ? "checkmark.square.fill" : "square")
+                  .font(TypeScale.small.bold()).rowHit().foregroundStyle(t.action)
+              }.buttonStyle(.plain).accessibilityValue(includes ? "已帶入" : "未帶入")
+            }
+            if let relay {
+              let names = batch.lanes.map { $0.member.name }.joined(separator: "、")
+              VStack(alignment: .leading, spacing: 8) {
+                ForEach(relay.turns) { item in
+                  Text(verbatim: "將把 \(item.label) 的這段發言轉給 \(names) 檢視").font(TypeScale.small.bold()).foregroundStyle(
+                    t.action)
+                  Text(verbatim: item.body).font(TypeScale.body).fixedSize(horizontal: false, vertical: true)
+                }
+                Text("只限這次。不另附原提問，原話中的引述會保留。").font(TypeScale.caption).foregroundStyle(t.quiet)
+              }.padding(14).rowHit().paper(t.card)
+            }
             Text(verbatim: batch.draft.text).font(TypeScale.body.bold())
             let layout =
               screen.size.width >= 620
@@ -305,6 +326,16 @@ struct AuditPane: View {
             Quotation(title: "本輪提問", target: d.rows.first { $0.eventID == parent }) {
               ui.report = nil
               d.jump(parent)
+            }
+            if let ids = r.forwarded {
+              SectionLabel(name: "本人指定轉述")
+              ForEach(ids, id: \.self) { key in
+                let turn = d.rows.first { $0.eventID == key }
+                Quotation(title: "轉述", target: turn) {
+                  ui.report = nil
+                  d.jump(key)
+                }
+              }
             }
             SectionLabel(name: "當時帶入的議室記憶 · \(r.quotes.count)")
             ForEach(r.quotes, id: \.self) { key in

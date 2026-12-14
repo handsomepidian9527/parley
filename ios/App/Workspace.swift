@@ -20,65 +20,177 @@ struct Viewport<Content: View>: View {
   }
 }
 
+private struct PortraitBank: EnvironmentKey {
+  static let defaultValue = [String: Data]()
+}
+extension EnvironmentValues {
+  var portraits: [String: Data] {
+    get { self[PortraitBank.self] }
+    set { self[PortraitBank.self] = newValue }
+  }
+}
+struct Clay: Shape {
+  let kind: Int
+  func path(in rect: CGRect) -> Path {
+    var p = Path()
+    func start(_ x: CGFloat, _ y: CGFloat) { p.move(to: CGPoint(x: x, y: y)) }
+    func bend(_ x: CGFloat, _ y: CGFloat, _ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) {
+      p.addCurve(to: CGPoint(x: x, y: y), control1: CGPoint(x: a, y: b), control2: CGPoint(x: c, y: d))
+    }
+    switch kind {
+    case 0:
+      start(44, 9)
+      bend(93, 59, 71, 6, 92, 35)
+      bend(52, 91, 95, 82, 75, 92)
+      bend(7, 58, 21, 91, 4, 80)
+      bend(44, 9, 9, 33, 24, 11)
+    case 1:
+      start(55, 3)
+      bend(61, 7, 58, 2, 60, 4)
+      bend(88, 57, 66, 28, 88, 35)
+      bend(50, 92, 90, 78, 73, 93)
+      bend(11, 58, 26, 92, 9, 79)
+      bend(55, 3, 13, 34, 39, 23)
+    case 2:
+      p.addRoundedRect(
+        in: CGRect(x: 7, y: 10, width: 86, height: 80), cornerSize: CGSize(width: 30, height: 30), style: .continuous)
+    case 3: p.addEllipse(in: CGRect(x: 13, y: 18, width: 74, height: 74))
+    case 4:
+      start(4, 55)
+      bend(32, 21, 3, 36, 14, 20)
+      bend(58, 23, 43, 21, 48, 28)
+      bend(96, 47, 77, 11, 95, 25)
+      bend(68, 82, 98, 67, 86, 84)
+      bend(41, 81, 56, 81, 49, 75)
+      bend(4, 55, 20, 95, 4, 79)
+    default:
+      start(42, 6)
+      bend(61, 7, 48, 3, 55, 3)
+      bend(92, 39, 74, 15, 85, 28)
+      bend(90, 65, 98, 48, 96, 56)
+      bend(59, 90, 81, 75, 69, 85)
+      bend(36, 88, 52, 94, 44, 93)
+      bend(7, 57, 22, 78, 13, 67)
+      bend(10, 34, 4, 49, 4, 42)
+      bend(42, 6, 19, 22, 33, 11)
+    }
+    p.closeSubpath()
+    return p.applying(
+      CGAffineTransform(a: rect.width / 100, b: 0, c: 0, d: rect.height / 100, tx: rect.minX, ty: rect.minY))
+  }
+}
+struct ClayLight: View {
+  let palette: Int
+  static let pigments = [
+    [0xFFFDF7, 0xEDE9E6, 0xB4B4CA, 0x777D98, 0xDCD5E3],
+    [0xECF8FF, 0xA5D6FF, 0x568AE8, 0x304EAB, 0x7399D6],
+    [0xEAFFF1, 0x8EE6C7, 0x35AB9C, 0x146879, 0x79DCE1],
+    [0xFFF7DC, 0xFFCCA1, 0xEC8264, 0xAE454B, 0xFFC193],
+    [0xFFF4FF, 0xDBC7FF, 0xA286E6, 0x5E4AAB, 0xBEADFC],
+    [0xD5E0F6, 0x9DA9BD, 0x626D8F, 0x2A314B, 0x898FAF],
+  ]
+  var body: some View {
+    GeometryReader { geo in
+      let w = geo.size.width
+      let c = Self.pigments[palette].map { Tones().pair($0, $0) }
+      RadialGradient(
+        stops: [
+          .init(color: c[0], location: 0), .init(color: c[1], location: 0.38),
+          .init(color: c[2], location: 0.68), .init(color: c[3], location: 0.87), .init(color: c[4], location: 1),
+        ],
+        center: UnitPoint(x: 0.31, y: 0.24), startRadius: 0, endRadius: w * 0.83)
+    }
+  }
+}
+struct Sculpture: View {
+  let spec: AvatarSpec
+  let size: CGFloat
+  var body: some View {
+    let w = size
+    let contour = Clay(kind: spec.shape)
+    let y: CGFloat = spec.shape == 3 ? 0.59 : spec.shape == 4 ? 0.51 : 0.55
+    ZStack {
+      Ellipse().fill(.black.opacity(0.21)).frame(width: w * 0.60, height: w * 0.069).blur(radius: w * 0.036).offset(
+        y: w * 0.403)
+      ClayLight(palette: spec.palette)
+        .overlay {
+          RadialGradient(
+            colors: [.white.opacity(0.24), .clear], center: UnitPoint(x: 0.68, y: 0.95), startRadius: 0,
+            endRadius: w * 0.26)
+        }
+        .overlay {
+          Ellipse().fill(.white.opacity(0.68)).frame(width: w * 0.20, height: w * 0.072).blur(radius: w * 0.023)
+            .rotationEffect(.degrees(-31)).offset(
+              x: w * -0.181, y: w * (spec.shape == 1 || spec.shape == 3 ? -0.155 : -0.197))
+        }
+        .clipShape(contour)
+        .overlay(contour.strokeBorderEffect(w))
+      if spec.shape == 3 {
+        ClayLight(palette: spec.palette).frame(width: w * 0.216, height: w * 0.216).clipShape(Circle())
+          .shadow(color: .black.opacity(0.20), radius: w * 0.016, y: w * 0.013).offset(x: w * 0.078, y: w * -0.376)
+      }
+      HStack(spacing: w * 0.155) {
+        ForEach(0..<2, id: \.self) { i in
+          let ink = Color(red: 0.072, green: 0.09, blue: 0.145)
+          if spec.eyes == 2 {
+            Path { p in
+              p.move(to: CGPoint(x: 0, y: w * 0.07))
+              p.addQuadCurve(to: CGPoint(x: w * 0.095, y: w * 0.07), control: CGPoint(x: w * 0.046, y: w * -0.026))
+            }.stroke(ink, style: StrokeStyle(lineWidth: w * 0.041, lineCap: .round))
+              .frame(width: w * 0.095, height: w * 0.09)
+          } else {
+            Capsule().fill(LinearGradient(colors: [ink.opacity(0.89), .black], startPoint: .top, endPoint: .bottom))
+              .frame(
+                width: w * (spec.eyes == 3 ? 0.105 : 0.080),
+                height: w * (spec.eyes == 3 ? 0.057 : i == 0 && spec.eyes == 0 ? 0.115 : 0.144)
+              )
+              .overlay {
+                if spec.eyes != 3 && w >= 32 {
+                  Circle().fill(.white.opacity(0.68)).frame(width: w * 0.024).offset(x: w * -0.012, y: w * -0.028)
+                }
+              }
+              .rotationEffect(.degrees(spec.eyes == 3 ? (i == 0 ? 12 : -12) : 0))
+          }
+        }
+      }.rotationEffect(.degrees(spec.eyes == 0 ? -9 : 0)).offset(y: w * (y - 0.50))
+    }.frame(width: w, height: w)
+  }
+}
+extension Clay {
+  func strokeBorderEffect(_ size: CGFloat) -> some View {
+    stroke(
+      LinearGradient(
+        colors: [.white.opacity(0.60), .clear, .black.opacity(0.24)], startPoint: .topLeading, endPoint: .bottomTrailing
+      ),
+      lineWidth: size * 0.046
+    ).blur(radius: size * 0.022).clipShape(self)
+  }
+}
 struct Face: View {
   let member: Member
   var size: CGFloat = 32
-  static let names = ["夜梟", "赤狐", "芽芽", "金蝶", "月兔", "潮鯨"]
-  // Cut paper silhouettes, with a crease swept across the left cheek.
-  private static let outlines: [[Int]] = [
-    [8, 6, 36, 19, 63, 19, 92, 6, 89, 47, 96, 65, 79, 88, 50, 97, 21, 88, 4, 65, 11, 47],
-    [5, 10, 32, 24, 50, 21, 70, 25, 93, 3, 88, 47, 99, 61, 80, 73, 50, 97, 21, 73, 1, 61, 12, 47],
-    [
-      18, 44, 42, 31, 13, 26, 7, 8, 38, 8, 50, 24, 68, 4, 92, 3, 84, 24, 56, 32, 84, 44, 95, 67, 81, 89, 53, 96, 25, 92,
-      6, 69,
-    ],
-    [3, 14, 27, 17, 50, 38, 72, 16, 97, 8, 96, 42, 82, 57, 92, 77, 75, 95, 50, 80, 22, 96, 8, 77, 17, 58, 4, 43],
-    [
-      13, 70, 16, 55, 25, 46, 17, 8, 31, 3, 46, 43, 55, 42, 68, 4, 82, 9, 74, 47, 89, 61, 85, 82, 65, 96, 32, 94, 16,
-      83,
-    ],
-    [2, 59, 9, 34, 30, 19, 54, 23, 75, 49, 75, 21, 99, 13, 93, 40, 97, 57, 85, 55, 77, 78, 48, 94, 20, 88, 5, 74],
-  ]
+  var waiting = false
+  static let names = AvatarSpec.shapes
+  @Environment(\.accessibilityReduceMotion) private var reduce
+  @Environment(\.portraits) private var pictures
+  @ViewBuilder var portrait: some View {
+    if let key = member.look.picture, let data = pictures[key], let image = PortraitFile.picture(data) {
+      Image(decorative: image, scale: 1).resizable().scaledToFill().frame(width: size, height: size).clipShape(Circle())
+    } else {
+      Sculpture(spec: member.look, size: size)
+    }
+  }
   var body: some View {
-    let i = (0..<6).contains(member.mark) ? member.mark : 5
-    let base = [0x3C5FDC, 0xDB5135, 0x08866A, 0xCD740D, 0x8450CF, 0x147895][i]
-    let color = Tones().pair(base, base)
-    Canvas { g, s in
-      g.scaleBy(x: s.width / 100, y: s.height / 100)
-      func shape(_ points: [Int]) -> Path {
-        var p = Path()
-        p.addLines(stride(from: 0, to: points.count, by: 2).map { CGPoint(x: points[$0], y: points[$0 + 1]) })
-        p.closeSubpath()
-        return p
-      }
-      let outline = shape(Self.outlines[i])
-      g.stroke(outline, with: .color(.white.opacity(0.8)), style: StrokeStyle(lineWidth: 6, lineJoin: .round))
-      g.clip(to: outline)
-      g.fill(outline, with: .color(color))
-      g.fill(shape([0, 0, 100, 0, 0, 78]), with: .color(.white.opacity(0.23)))
-      g.fill(shape([100, 20, 100, 100, 28, 100]), with: .color(.black.opacity(0.13)))
-      let y = [53, 52, 63, 55, 65, 57][i]
-      func oval(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ fill: Color) {
-        g.fill(Path(ellipseIn: CGRect(x: x, y: y, width: w, height: h)), with: .color(fill))
-      }
-      let paper = Color(red: 1, green: 0.95, blue: 0.81)
-      if i == 0 {
-        for x in [14, 50] { oval(x, y - 17, 36, 37, paper) }
-      } else if i == 1 {
-        g.fill(shape([10, 33, 50, 51, 90, 33, 80, 63, 50, 83, 20, 63]), with: .color(paper))
+    Group {
+      if waiting && !reduce {
+        TimelineView(.animation(minimumInterval: 1.0 / 24)) { tick in
+          let wave = CGFloat(sin(tick.date.timeIntervalSinceReferenceDate * 3.4))
+          portrait.scaleEffect(1 + wave * 0.037).offset(y: wave * size * 0.057)
+        }
       } else {
-        oval(i == 5 ? 9 : 18, y - 18, 64, 41, paper)
+        portrait
       }
-      let ink = Color(red: 0.12, green: 0.13, blue: 0.26)
-      for x in [28, 60] { oval(x - (i == 5 ? 9 : 0), y - 8, 11, 16, ink) }
-      if i == 0 {
-        g.fill(shape([42, 66, 57, 66, 50, 78]), with: .color(.yellow))
-      } else if i == 1 {
-        oval(44, 63, 12, 9, ink)
-      } else {
-        oval(i == 5 ? 37 : 46, y + 7, 8, 5, color)
-      }
-    }.frame(width: size, height: size).accessibilityHidden(true)
+    }.accessibilityHidden(true)
   }
 }
 
@@ -96,7 +208,12 @@ struct Studio: View {
       }
       ChatTimeline(d: d, ui: ui, wide: wide)
       if !d.progress.isEmpty {
-        Text("等待回覆 · " + d.progress.joined(separator: "、")).font(TypeScale.caption).foregroundStyle(t.quiet)
+        HStack {
+          ForEach(d.team.members.filter { d.progress.contains($0.name) }.prefix(3)) { member in
+            Face(member: member, size: 26, waiting: true)
+          }
+          Text("等待回覆 · " + d.progress.joined(separator: "、")).font(TypeScale.caption).foregroundStyle(t.quiet)
+        }
       }
       MessageBar(d: d, ui: ui).disabled(d.sending || d.loading)
     }.frame(maxWidth: 760, maxHeight: .infinity).frame(maxWidth: .infinity).background(t.paperTone)
@@ -136,7 +253,9 @@ struct SeatBadge: View {
   @ObservedObject var d: Desk
   var body: some View {
     HStack(spacing: 4) {
-      HStack(spacing: -6) { ForEach(d.team.members.prefix(3)) { Face(member: $0, size: 23) } }
+      HStack(spacing: -6) {
+        ForEach(d.team.members.prefix(3)) { Face(member: $0, size: 23, waiting: d.progress.contains($0.name)) }
+      }
       Text("\(d.team.members.count) 席").font(TypeScale.caption.bold())
       Image(systemName: "chevron.down").font(TypeScale.compact)
     }.accessibilityLabel("\(d.team.members.count) 席，管理與篩選發言")
@@ -214,7 +333,7 @@ struct SeatPicker: View {
                 ui.seats = false
               } label: {
                 HStack {
-                  Face(member: m, size: 36)
+                  Face(member: m, size: 36, waiting: d.progress.contains(m.name))
                   VStack(alignment: .leading, spacing: 4) {
                     Text(m.name + (d.team.leader == m.id ? " · 主持" : "")).font(TypeScale.small.bold())
                     Text(
@@ -323,19 +442,23 @@ struct Bubble: View {
   let row: Object, wide: Bool
   var report: Receipt? { d.register.reports[row.eventID] }
   var own: Bool { (row.str("source") == "owner" || row.str("source") == "link") && row.status != "foreign" }
-  @ViewBuilder var commands: some View {
-    if let receipt = report, !privateLink(row.text) {
-      Button("引用追問 · 複製到待核對草稿") { ui.quote(d, row) }
-      if receipt.leader && d.team.leader == receipt.member.id {
-        Button("依主持人提案選擇席位…") {
-          guard ui.canBegin(d), !d.local, !d.wake, !d.work else {
-            d.message = "請先完成目前草稿。"
-            return
-          }
-          ui.quote(d, row)
-          d.mentions = d.team.members.filter { $0.id != receipt.member.id }.map(\.id)
+  @ViewBuilder var response: some View {
+    let candidates = d.others(row.eventID)
+    if !candidates.isEmpty {
+      Menu("請其他席位回應") {
+        ForEach(candidates) { seat in
+          Button("請" + seat.name + "回應（先核對）") { d.relay(.respond(row.eventID, [seat.id])) }
+        }
+        if candidates.count > 1 {
+          Button("其餘全員（先核對）") { d.relay(.respond(row.eventID, candidates.map(\.id))) }
         }
       }
+    }
+  }
+  @ViewBuilder var commands: some View {
+    if report != nil, !privateLink(row.text) {
+      if report?.forwarded == nil { response }
+      Button("引用追問 · 複製到待核對草稿") { ui.quote(d, row) }
       Button("採用為決定草稿") { ui.quote(d, row, decision: true) }
       Button("標記為異議草稿，選擇反對原句…") { ui.quote(d, row, dissent: true) }
     } else if !row.mask {
@@ -383,6 +506,31 @@ struct Bubble: View {
       }.buttonStyle(.plain).accessibilityHint("回到本次核對時的原句")
     }
   }
+  @ViewBuilder func forwarded(_ ids: [String]) -> some View {
+    ForEach(ids, id: \.self) { id in
+      let original = d.rows.first { $0.eventID == id }
+      Button {
+        d.jump(id)
+      } label: {
+        VStack(alignment: .leading, spacing: 3) {
+          Label("回應 " + (original?.author ?? "已移除的發言"), systemImage: "arrowshape.turn.up.left")
+            .foregroundStyle(t.action).font(TypeScale.caption.bold())
+          if let original { Text(verbatim: original.text).font(TypeScale.small).lineLimit(2).foregroundStyle(t.quiet) }
+        }.padding(.leading, 10).rowHit().overlay(alignment: .leading) { Capsule().fill(t.action).frame(width: 3) }
+      }.buttonStyle(.plain).disabled(original == nil)
+    }
+  }
+  @ViewBuilder func relayButton(_ suggestions: [Member]) -> some View {
+    if !suggestions.isEmpty {
+      let names = suggestions.map { "@" + $0.name }.joined(separator: "、")
+      Button {
+        d.relay(.recommendation(row.eventID))
+      } label: {
+        Label("依主持建議點名：" + names + "（先核對）", systemImage: "arrow.turn.down.right")
+          .font(TypeScale.small.bold()).foregroundStyle(t.action).fixedSize(horizontal: false, vertical: true).rowHit()
+      }.buttonStyle(.plain).disabled(d.sending)
+    }
+  }
   var topic: (String, Color) {
     if let report {
       if report.leader { return ("主持觀點", t.action) }
@@ -418,6 +566,7 @@ struct Bubble: View {
         Text(verbatim: names.map { "@" + $0 }.joined(separator: "  ")).font(TypeScale.caption.bold()).foregroundStyle(
           t.action)
       }
+      if let ids = report?.forwarded { forwarded(ids) }
       Text(verbatim: row.text).font(TypeScale.body).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
       ForEach(row.replaced + row.related, id: \.self) { key in
@@ -439,8 +588,19 @@ struct Bubble: View {
               .padding(.horizontal, 10).padding(.vertical, 6).paper(t.wash, 9).frame(minHeight: 44).contentShape(
                 Rectangle())
           }.buttonStyle(.plain)
-          source(r)
+          if r.forwarded == nil {
+            source(r)
+          } else {
+            #if os(iOS) || PARLEY_MAC
+              response.font(TypeScale.caption.bold()).foregroundStyle(t.action).frame(
+                minHeight: 44)
+            #else
+              Label("請其他席位回應", systemImage: "arrow.turn.up.right").font(TypeScale.caption.bold()).foregroundStyle(
+                t.action)
+            #endif
+          }
         }
+        if r.leader { relayButton(d.proposed(row.eventID)) }
       }
     }
     .padding(.horizontal, own ? 15 : 0).padding(.vertical, own ? (wide ? 6 : 10) : 0)

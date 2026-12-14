@@ -214,7 +214,9 @@ extension View {
         .sheet(isPresented: present($ui.report)) {
           if let id = ui.report { AuditPane(d: d, ui: ui, id: id).typePage(t).fittedSheet() }
         }
-        .sheet(item: $d.batch) { batch in BatchPane(d: d, batch: batch).typePage(t).fittedSheet() }
+        .sheet(isPresented: present($d.batch)) {
+          if let batch = d.batch { BatchPane(d: d, batch: batch).id(batch.id).typePage(t).fittedSheet() }
+        }
         .onChange(of: phase) { _, next in if next == .active { d.refresh() } }
         .onChange(of: d.wipeID) { _, _ in ui.clear() }
         .sheet(isPresented: $ui.settings) { Settings(d: d).typePage(t).fittedSheet() }
@@ -268,7 +270,7 @@ extension View {
           Button("好") {}
         } message: {
           Text(d.message ?? "")
-        }
+        }.environment(\.portraits, d.register.portraits ?? [:])
     }
   }
   func present<T>(_ value: Binding<T?>) -> Binding<Bool> {

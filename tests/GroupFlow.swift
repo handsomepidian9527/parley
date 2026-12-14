@@ -1,4 +1,7 @@
 import Foundation
+import ImageIO
+import SwiftUI
+import UniformTypeIdentifiers
 
 @main struct GroupFlow {
   @MainActor static func native() throws {
@@ -220,6 +223,205 @@ import Foundation
     print(
       "Group runtime: 16 checks; 3 simulated, 3 concurrent actual Rust adapters with fake A/B/G binaries; no network.")
   }
+  @MainActor static func n3() async throws {
+    let root = URL.currentDirectory().appending(path: ".build/n3-\(UUID())")
+    let d = Desk(folder: root)
+    var team = d.team
+    let ids = team.members.map(\.id)
+    team.leader = ids[2]
+    let legacy = try JSONDecoder().decode(
+      Member.self, from: Data(#"{"id":"old","name":"舊人","mark":5,"engine":"mock","duty":"記錄"}"#.utf8))
+    precondition(legacy.look == AvatarSpec.legacy(5) && legacy.valid)
+    var all = Set<AvatarSpec>()
+    for s in 0...5 { for p in 0...5 { for e in 0...3 { all.insert(AvatarSpec(shape: s, palette: p, eyes: e)) } } }
+    precondition(all.count == 144 && all.allSatisfy(\.valid))
+    var samples = Set<Data>()
+    for spec in all {
+      let image = ImageRenderer(content: Sculpture(spec: spec, size: 48))
+      guard let raw = image.cgImage?.dataProvider?.data else { throw Trouble(code: "image") }
+      samples.insert(raw as Data)
+    }
+    precondition(samples.count == 144)
+    precondition(!AvatarSpec(shape: 6, palette: 0, eyes: 0).valid && !AvatarSpec(shape: 1, palette: 0, eyes: 4).valid)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let source = root.appending(path: "synthetic.jpg")
+    let ctx = CGContext(
+      data: nil, width: 200, height: 120, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(CGColor(red: 0.5, green: 0.2, blue: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 120))
+    let dest = CGImageDestinationCreateWithURL(source as CFURL, UTType.jpeg.identifier as CFString, 1, nil)!
+    let marker = "ARBITRARY_CAMERA_TEST_123"
+    CGImageDestinationAddImage(
+      dest, ctx.makeImage()!,
+      [kCGImagePropertyExifDictionary: [kCGImagePropertyExifUserComment: marker]] as CFDictionary)
+    precondition(CGImageDestinationFinalize(dest))
+    let original = try Data(contentsOf: source)
+    precondition(original.range(of: Data(marker.utf8)) != nil)
+    let compressed = try PortraitFile.load(source)
+    precondition(PortraitFile.picture(compressed)?.width == 144 && compressed.range(of: Data(marker.utf8)) == nil)
+    let png = try PortraitFile.thumbnail(compressed)
+    precondition(PortraitFile.picture(png)?.height == 144)
+    let src = CGImageSourceCreateWithData(compressed as CFData, nil)!
+    let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil)! as! [CFString: Any]
+    precondition(props[kCGImagePropertyExifDictionary] == nil && props[kCGImagePropertyGPSDictionary] == nil)
+    precondition((try? PortraitFile.thumbnail(Data("not a picture".utf8))) == nil)
+    precondition((try? PortraitFile.thumbnail(Data(repeating: 0, count: 8_388_609))) == nil)
+    let key = UUID().uuidString
+    team.members[2].look = AvatarSpec(shape: 3, palette: 2, eyes: 1, picture: key)
+    try d.replaceTeam(team, pictures: [key: compressed])
+    precondition(Desk(folder: root).register.portraits?[key] == compressed)
+    let template = SetupForm()
+    template.add(d.team.members[2])
+    precondition(template.team.members.first?.look.picture == nil)
+    var n = d.book
+    let old = try n.add("原定週五", kind: "decision")
+    let dissent = try n.add("只剩半天", kind: "dissent", refs: [old])
+    let current = try n.add("改到週一", kind: "decision", old: [old])
+    _ = try n.add("不外送", kind: "note", local: true)
+    try d.commit(n)
+    let topic = "原本問題不應夾帶"
+    d.input = topic
+    d.submit()
+    guard let first = d.batch else { throw Trouble(code: "host") }
+    let packet = String(decoding: try sortedData(first.lanes[0].wire), as: UTF8.self)
+    precondition(
+      first.lanes.count == 1 && first.lanes[0].member.id == ids[2] && !packet.contains(key)
+        && !packet.contains(compressed.base64EncodedString()))
+    await d.dispatch(first)
+    let host = d.rows.last!
+    let action = RelayChoice.recommendation(host.eventID)
+    precondition(
+      d.proposed(host.eventID).map(\.id) == Array(ids.prefix(2)) && d.batch == nil && d.register.reports.count == 1)
+    d.input = "保留"
+    d.relay(action)
+    precondition(d.batch == nil && d.input == "保留")
+    d.reset()
+    d.message = nil
+    d.relay(action)
+    let cancelled = d.batch!
+    cancelled.cancel()
+    await d.dispatch(cancelled)
+    precondition(d.rows.count == 6 && d.register.reports.count == 1)
+    d.message = nil
+    d.relay(action)
+    guard let hand = d.batch else { throw Trouble(code: "handoff") }
+    precondition(
+      hand.lanes.count == 2 && Set(hand.lanes.map(\.id)).count == 2 && Set(hand.lanes.map(\.digest)).count == 2)
+    precondition(
+      hand.lanes.allSatisfy {
+        let q = $0.payload.str("question")
+        return q.contains(host.text) && q.contains(host.eventID) && q.contains(host.author) && !q.contains(topic)
+          && !q.contains("不外送")
+          && $0.quotes.map(\.eventID) == [old, dissent, current]
+      })
+    await d.dispatch(hand)
+    precondition(d.register.reports.count == 3 && d.previous.count == 2 && d.batch == nil)
+    let a = d.rows.first { d.register.reports[$0.eventID]?.member.id == ids[0] }!
+    precondition(d.register.reports[a.eventID]?.forwarded == [host.eventID])
+    d.input = "收斂"
+    d.submit()
+    let plain = d.batch!
+    precondition(plain.draft.relay == nil && !plain.lanes[0].payload.str("question").contains(a.text))
+    d.relay(.previous, replacing: plain)
+    guard let included = d.batch else { throw Trouble(code: "previous") }
+    precondition(included.id != plain.id && included.tokens > plain.tokens && included.draft.relay?.ids == d.previous)
+    precondition(
+      included.lanes[0].payload.str("question").contains(a.text)
+        && !included.lanes[0].payload.str("question").contains(host.text))
+    await d.dispatch(plain)
+    precondition(d.register.reports.count == 3)
+    d.relay(nil, replacing: included)
+    precondition(d.batch?.draft.relay == nil && d.input == "收斂" && d.batch?.id != plain.id)
+    d.reset()
+    let rebuttal = RelayChoice.respond(a.eventID, [ids[1]])
+    d.relay(rebuttal)
+    let review = d.batch!
+    precondition(
+      review.lanes.count == 1 && review.lanes[0].payload.str("question").contains(a.text)
+        && review.lanes[0].member.id == ids[1])
+    await d.dispatch(review)
+    let b = d.rows.last!.eventID
+    precondition(d.register.reports[b]?.forwarded == [a.eventID] && d.rows.last!.mask)
+    let close = RelayChoice.respond(b, [ids[2]])
+    d.relay(close)
+    let final = d.batch!
+    await d.dispatch(final)
+    let reopened = Desk(folder: root)
+    precondition(
+      reopened.register.reports.count == 5 && reopened.register.reports[reopened.rows.last!.eventID]?.forwarded == [b])
+    let finalRow = reopened.rows.last!
+    precondition(d.previous == [finalRow.eventID])
+    d.remove(finalRow.str("parent"))
+    precondition(
+      d.rows.contains { $0.eventID == finalRow.eventID } && d.previous.isEmpty && Desk(folder: root).previous.isEmpty)
+    d.remove(finalRow.eventID)
+    precondition(d.previous.isEmpty && Desk(folder: root).previous.isEmpty)
+    var q = d.book.query
+    q["question"] = "驗證"
+    q["destination"] = "export"
+    let export = String(decoding: try sortedData(d.book.call("preview", ["query": q])), as: UTF8.self)
+    precondition(
+      !export.contains(key) && !export.contains(host.text) && !export.contains(a.text) && !export.contains(topic))
+    d.relay(close)
+    let expired = d.batch!
+    precondition((try? expired.consume(current: expired.draft, in: d.book, now: .distantFuture)) == nil)
+    d.reset()
+    d.relay(rebuttal)
+    let stale = d.batch!
+    d.input = "新問題"
+    await d.dispatch(stale)
+    precondition(d.batch == nil && d.register.reports.count == 4 && d.input == "新問題")
+    d.reset()
+    d.local = true
+    d.relay(close)
+    precondition(d.batch == nil)
+    d.reset()
+    precondition((try? d.currentDraft(choice: .respond(a.eventID, [ids[0]]))) == nil)
+    precondition((try? d.currentDraft(choice: .respond(current, [ids[1]]))) == nil)
+    let room = Room(project: "other", title: "新工作區", id: "private", name: "另一議室")
+    precondition(d.select(room, team: team) && (try? d.currentDraft(choice: close)) == nil)
+    precondition(d.select(.first))
+    var testBook = d.book
+    let parent = try testBook.add("測試", kind: "ask", local: true)
+    var registry = d.register
+    let sourceReceipt = registry.reports[host.eventID]!
+    func synthetic(_ body: String) throws -> String {
+      let id = try testBook.add(
+        body, kind: "answer", author: sourceReceipt.member.name, source: "model", parent: parent, local: true)
+      registry.reports[id] = sourceReceipt
+      return id
+    }
+    let hidden = try synthetic("private.example.org/private")
+    let oversized = try synthetic(String(repeating: "長", count: 1900))
+    let repeated = try synthetic("請 @代碼審查員、@代碼審查員 檢查")
+    let ambiguous = try synthetic("請 @代碼審查員、@陌生人 分工")
+    let unsolicited = try synthetic("讓我自行派送給全員吧")
+    let fake = try synthetic("請 @前端設計師-extra 執行")
+    try d.commit(testBook, roster: registry)
+    precondition(d.proposed(repeated).map(\.id) == [ids[0]])
+    precondition(d.proposed(ambiguous).isEmpty && d.proposed(unsolicited).isEmpty && d.proposed(fake).isEmpty)
+    precondition((try? d.currentDraft(choice: .respond(hidden, [ids[0]]))) == nil)
+    d.relay(.respond(oversized, [ids[0]]))
+    precondition(d.batch == nil && d.message == Trouble(code: "narrow_topic").localizedDescription)
+    d.message = nil
+    d.relay(rebuttal)
+    let deleted = d.batch!
+    d.remove(a.eventID)
+    await d.dispatch(deleted)
+    precondition(
+      d.batch == nil && d.rows.allSatisfy { $0.eventID != a.eventID } && d.register.reports[b]?.forwarded == [a.eventID]
+    )
+    var fresh = d.team
+    fresh.members[0].engine = .openai
+    try d.replaceTeam(fresh)
+    precondition(d.proposed(host.eventID).isEmpty)
+    d.remove(nil, confirmedWipe: true)
+    precondition(Desk(folder: root).register.portraits?.isEmpty != false && d.register.reports.isEmpty)
+    print(
+      "N3: 47 checks passed; 144 distinct 48pt renders, redrawn local JPEG and PNG, handoff, rebuttal, private source, expiry and wipe."
+    )
+  }
   @MainActor static func main() async throws {
     var n = Notebook()
     let old = try n.add("週五", kind: "decision")
@@ -273,5 +475,6 @@ import Foundation
     try native()
     try interaction()
     try await workflow()
+    try await n3()
   }
 }

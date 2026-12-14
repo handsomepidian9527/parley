@@ -18,12 +18,13 @@ extension Desk {
     return Team(members: members, revision: UUID(uuidString: "00000000-0000-4000-8000-000000000000")!)
   }
   var team: Team { roster(book.room) }
-  func replaceTeam(_ value: Team) throws {
+  func replaceTeam(_ value: Team, pictures: [String: Data] = [:]) throws {
     guard value.valid, !sending else { throw Trouble(code: "members") }
     var next = register
     var fresh = value
     fresh.revision = UUID()
     next.teams[book.room.roomKey] = fresh
+    if !pictures.isEmpty { next.portraits = (next.portraits ?? [:]).merging(pictures) { a, _ in a } }
     try commit(book, roster: next)
     mentions = []
     background = !input.isEmpty
@@ -85,9 +86,104 @@ extension Desk {
     wake = !mentions.isEmpty
     background = !wake
   }
-  func currentDraft() throws -> GroupDraft {
-    guard waking, !local, !work, kind == "note", old.isEmpty, !privateLink(input) else { throw Trouble(code: "hidden") }
-    let engines = try team.recipients(mentions).map(\.engine)
+  // An earlier reply stays local. Only its exact, explicitly chosen text enters this one proof.
+  func statement(_ id: String) throws -> Turn {
+    guard let r = register.reports[id],
+      let row = rows.first(where: { $0.eventID == id && $0.roomKey == book.room.roomKey }),
+      r.member.valid, r.member.name == row.str("author"), !row.str("parent").isEmpty
+    else { throw Trouble(code: "hidden") }
+    let item = Turn(
+      id: id, author: row.str("author"), body: row.text, mock: r.mock, batch: r.batch, memberID: r.member.id)
+    guard item.matches(row) else { throw Trouble(code: "hidden") }
+    return item
+  }
+  var previous: [String] {
+    // A missing question or a newer unanswered turn must not revive a different batch.
+    guard let last = rows.last(where: { register.reports[$0.eventID] != nil || register.mentions[$0.eventID] != nil })
+    else { return [] }
+    let ask = last.status == "ask" ? last.eventID : last.str("parent")
+    guard register.latest?[book.room.roomKey].map({ $0 == ask }) != false, register.mentions[ask] != nil,
+      rows.contains(where: { $0.eventID == ask && $0.status == "ask" })
+    else { return [] }
+    let keys = rows.filter { $0.str("parent") == ask && register.reports[$0.eventID] != nil }.map(\.eventID)
+    let batches = Set(keys.compactMap { register.reports[$0]?.batch })
+    return batches.count == 1 ? keys : []
+  }
+  func others(_ id: String) -> [Member] {
+    guard let item = try? statement(id) else { return [] }
+    return team.members.filter { $0.id != item.memberID }
+  }
+  func proposed(_ id: String) -> [Member] {
+    guard let r = register.reports[id], r.leader, team.leader == r.member.id, r.revision == team.revision,
+      let turn = try? statement(id), turn.body.utf8.count <= 4096
+    else { return [] }
+    // Explicit, bounded @name tokens only. Never interpret prose or partial identifiers as instructions.
+    let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "、，。！？：；,:;!?"))
+    let options = others(id).sorted { $0.name.count > $1.name.count }
+    let text = turn.body
+    var found = Set<String>()
+    var left = text[...]
+    func boundary(_ char: Character) -> Bool { char.unicodeScalars.allSatisfy { separators.contains($0) } }
+    var count = 0
+    while let at = left.firstIndex(of: "@") {
+      count += 1
+      guard count <= 10, at == text.startIndex || boundary(text[text.index(before: at)]) else { return [] }
+      left = text[text.index(after: at)...]
+      guard
+        let exact = options.first(where: { member in
+          left.hasPrefix(member.name) && left.dropFirst(member.name.count).first.map(boundary) != false
+        })
+      else { return [] }
+      found.insert(exact.id)
+      left = left.dropFirst(exact.name.count)
+    }
+    return team.members.filter { found.contains($0.id) }
+  }
+  func relay(_ choice: RelayChoice?, replacing existing: Batch? = nil) {
+    guard !sending, !loading, batch === existing else { return }
+    existing?.cancel()
+    do {
+      let next = try Batch(currentDraft(choice: choice), in: book)
+      batch = next
+    } catch {
+      batch = nil
+      message = error.localizedDescription
+    }
+  }
+  func currentDraft(choice: RelayChoice? = nil) throws -> GroupDraft {
+    guard !local, !work, kind == "note", old.isEmpty, !privateLink(input) else { throw Trouble(code: "hidden") }
+    var selection = mentions
+    var question = input
+    var cross: Relay?
+    if let choice, choice != .previous {
+      guard input.isEmpty, replyIDs.isEmpty, mentions.isEmpty, !wake, !background else {
+        throw Trouble(code: "occupied")
+      }
+      let source: String
+      switch choice {
+      case .recommendation(let id):
+        source = id
+        selection = proposed(id).map(\.id)
+        question = "請依主持建議分別檢視，指出具體疑慮與可行下一步。"
+      case .respond(let id, let recipients):
+        source = id
+        selection = recipients
+        question = recipients.count == 1 && recipients.first == team.leader ? "請整理分歧，提出收斂方案。" : "請反駁這段觀點並說明理由。"
+      default: throw Trouble(code: "members")
+      }
+      guard !selection.isEmpty, Set(selection).isSubset(of: Set(others(source).map(\.id))) else {
+        throw Trouble(code: "members")
+      }
+      cross = Relay(choice: choice, turns: [try statement(source)])
+    } else {
+      guard waking else { throw Trouble(code: "hidden") }
+      if choice == .previous {
+        let ids = previous
+        guard !ids.isEmpty else { throw Trouble(code: "hidden") }
+        cross = Relay(choice: .previous, turns: try ids.map(statement))
+      }
+    }
+    let engines = try team.recipients(selection).map(\.engine)
     var bindings = [Engine: String]()
     var account: Access?
     #if os(iOS) || PARLEY_MAC
@@ -97,9 +193,10 @@ extension Desk {
       for engine in Set(engines) where engine.cli { bindings[engine] = try profiles.binding(engine) }
     #endif
     return GroupDraft(
-      team: team, to: mentions,
-      text: input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "請報到，簡述你在這一輪的工作。" : input, refs: replyIDs,
-      ticket: ticket, access: account, bindings: bindings)
+      team: team, to: selection,
+      text: question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "請報到，簡述你在這一輪的工作。" : question,
+      refs: replyIDs,
+      ticket: ticket, access: account, bindings: bindings, relay: cross)
   }
   func submit() {
     guard !sending, !loading else { return }
@@ -115,15 +212,32 @@ extension Desk {
     }
     attempt { batch = try Batch(currentDraft(), in: book) }
   }
+  nonisolated static func simulate(_ request: GroupDraft, _ m: Member, _ index: Int) -> String {
+    let others = request.team.members.filter { $0.id != m.id }
+    if m.id == request.team.leader, !others.isEmpty {
+      let names = others.prefix(2).map { "@" + $0.name }.joined(separator: "、")
+      if request.relay != nil { return "先試行，也訂下暫停標準。請 \(names) 共同驗證。" }
+      return "建議請 \(names) 分別檢視，再由我整理分歧。"
+    }
+    if let relay = request.relay, !relay.turns.isEmpty {
+      if case .recommendation = relay.choice {
+        return index == 0 ? "我主張先小規模試行，保留撤回的機會。" : "我想先驗證第一次使用能否順利完成。"
+      }
+      return "只縮小規模還不夠。若連續三人卡住，就應暫停。"
+    }
+    return (index == 0 ? "我會" : "我負責") + m.duty
+  }
   func dispatch(_ consent: Batch) async {
     guard batch === consent, !sending else { return }
     batch = nil
     do {
-      let routes = try consent.consume(current: currentDraft(), in: book)
+      let routes = try consent.consume(current: currentDraft(choice: consent.draft.relay?.choice), in: book)
       var n = book
       let ask = try n.add(consent.draft.text, kind: "ask", refs: replyIDs, local: true)
       var registry = register
       registry.mentions[ask] = routes.map(\.member.name)
+      if registry.latest == nil { registry.latest = [:] }
+      registry.latest?[book.room.roomKey] = ask
       registry.teams[book.room.roomKey] = team
       try commit(n, roster: registry)
       reset()
@@ -150,10 +264,7 @@ extension Desk {
               }
               if lane.member.engine == .mock {
                 try await Task.sleep(for: .milliseconds(420 + index * 375))
-                outcome = (
-                  (lane.member.id == prepared.team.leader ? "我來統籌：" : index == 0 ? "我會" : "我負責") + lane.member.duty,
-                  true
-                )
+                outcome = (Self.simulate(prepared, lane.member, index), true)
               } else if lane.member.engine.gateway, let account = prepared.access {
                 outcome = try await account.send(lane.proof, to: lane.member.engine.rawValue, key: lane.id)
               } else {
@@ -186,7 +297,8 @@ extension Desk {
               statuses: lane.quotes.reduce(into: [:]) { $0[$1.eventID] = $1.status },
               estimates: lane.tokens,
               reserve: lane.reserve, elapsed: ms,
-              mock: simulated, expires: consent.expires, quotes: lane.quotes.map(\.eventID))
+              mock: simulated, expires: consent.expires, quotes: lane.quotes.map(\.eventID),
+              forwarded: prepared.relay?.ids, revision: prepared.team.revision)
             try commit(next, roster: updated)
             jump(id)
           } catch { failed.append(lane.member.name) }

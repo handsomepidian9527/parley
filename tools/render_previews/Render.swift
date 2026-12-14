@@ -500,7 +500,6 @@ struct Plate:View {
   let d=Desk(folder:folder), ui=HomeState()
   let room=Room(project:"studio",title:"課間專題",id:"release",name:"上線前夜")
   var team=Team(members:Array(Member.catalog.prefix(3)))
-  team.leader=team.members.last?.id
   guard d.select(room,team:team) else {throw Trouble(code:"storage")}
   var n=d.book
   let old=try n.add("週五一次開放",kind:"decision")
@@ -527,7 +526,7 @@ struct Plate:View {
       t.canvas
       if wide && sheet {
         NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))
-        view.frame(width:["create","avatars"].contains(name) ? 540:680,height:750).background(t.canvas).clipShape(RoundedRectangle(cornerRadius:24))
+        view.frame(width:["create","avatars","studio"].contains(name) ? 540:680,height:750).background(t.canvas).clipShape(RoundedRectangle(cornerRadius:24))
           .compositingGroup().shadow(color:.black.opacity(0.17),radius:18,y:8)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
@@ -563,6 +562,7 @@ struct Plate:View {
       ui.editing=true
       form.edit=team.members.first?.id
       try plate(create,"avatars",wide,scheme,true)
+      try plate(AvatarWorkshop(member:.constant(team.members[0]),form:form),"studio",wide,scheme,true)
       ui.editing=false
       form.edit=nil
       let settings=VStack(spacing:0){SheetTitle(name:"設定"){};Viewport{SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)}}
@@ -570,5 +570,32 @@ struct Plate:View {
       let privacy=VStack(spacing:0){SheetTitle(name:Policy.privacy.rawValue){};Viewport{PolicyBody(page:.privacy)}}
       try plate(privacy,"privacy",wide,scheme,true)
     }
+  }
+  d.reset()
+  team.leader=team.members[2].id
+  try d.replaceTeam(team)
+  d.input="週一上線，如何分工？"
+  d.submit()
+  guard let first=d.batch else{throw Trouble(code:"host")}
+  await d.dispatch(first)
+  let source=d.rows.last!.eventID
+  d.relay(.recommendation(source))
+  guard let hand=d.batch, hand.lanes.count==2 else{throw Trouble(code:"no_handoff")}
+  for wide in [false,true] {
+    for scheme in [ColorScheme.light,.dark] {try plate(BatchPane(d:d,batch:hand),"relay",wide,scheme,true)}
+  }
+  await d.dispatch(hand)
+  guard let a=d.rows.last(where:{d.register.reports[$0.eventID]?.member.id == team.members[0].id}) else {throw Trouble(code:"author")}
+  d.relay(.respond(a.eventID,[team.members[1].id]))
+  guard let counter=d.batch else{throw Trouble(code:"reply")}
+  await d.dispatch(counter)
+  let b=d.rows.last!.eventID
+  d.relay(.respond(b,[team.members[2].id]))
+  guard let close=d.batch else{throw Trouble(code:"host")}
+  await d.dispatch(close)
+  guard d.register.reports[d.rows.last!.eventID]?.forwarded == [b],d.register.reports[b]?.forwarded == [a.eventID] else{throw Trouble(code:"link")}
+  d.focus=nil
+  for wide in [false,true] {
+    for scheme in [ColorScheme.light,.dark] {try plate(NativePlate(d:d,ui:ui,wide:wide),"crosstalk",wide,scheme)}
   }
 }

@@ -1,4 +1,78 @@
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
+
+// Never store paths or original files. Redraw one bounded frame, then retain only pixel-bearing PNG chunks.
+enum PortraitFile {
+  static func load(_ url: URL) throws -> Data {
+    let granted = url.startAccessingSecurityScopedResource()
+    defer { if granted { url.stopAccessingSecurityScopedResource() } }
+    let info = try url.resourceValues(forKeys: [
+      .isRegularFileKey, .isSymbolicLinkKey, .isUbiquitousItemKey, .volumeIsLocalKey, .fileSizeKey,
+    ])
+    guard url.isFileURL, info.isRegularFile == true, info.isSymbolicLink != true, info.isUbiquitousItem != true,
+      info.volumeIsLocal == true,
+      (info.fileSize ?? Int.max) <= 8_388_608
+    else { throw Trouble(code: "image") }
+    let handle = try FileHandle(forReadingFrom: url)
+    defer { try? handle.close() }
+    return try thumbnail(handle.read(upToCount: 8_388_609) ?? Data())
+  }
+  static func thumbnail(_ input: Data) throws -> Data {
+    let bad = Trouble(code: "image")
+    guard !input.isEmpty, input.count <= 8_388_608,
+      let source = CGImageSourceCreateWithData(input as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+      let type = CGImageSourceGetType(source) as String?,
+      [UTType.png.identifier, UTType.jpeg.identifier].contains(type),
+      CGImageSourceGetCount(source) == 1,
+      let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+      (1...8192).contains(w), (1...8192).contains(h), w * h <= 40_000_000,
+      let thumb = CGImageSourceCreateThumbnailAtIndex(
+        source, 0,
+        [
+          kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+          kCGImageSourceThumbnailMaxPixelSize: 384,
+        ] as CFDictionary),
+      let context = CGContext(
+        data: nil, width: 144, height: 144, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    else { throw bad }
+    let scale = 144 / CGFloat(min(thumb.width, thumb.height))
+    let width = CGFloat(thumb.width) * scale
+    let height = CGFloat(thumb.height) * scale
+    context.interpolationQuality = .high
+    context.draw(thumb, in: CGRect(x: (144 - width) / 2, y: (144 - height) / 2, width: width, height: height))
+    let result = NSMutableData()
+    guard let image = context.makeImage(),
+      let dest = CGImageDestinationCreateWithData(result, UTType.png.identifier as CFString, 1, nil)
+    else { throw bad }
+    CGImageDestinationAddImage(dest, image, nil)
+    guard CGImageDestinationFinalize(dest) else { throw bad }
+    let raw = result as Data
+    var clean = Data(raw.prefix(8))
+    var offset = 8
+    while offset + 12 <= raw.count {
+      let size = raw[offset..<offset + 4].reduce(0) { $0 * 256 + Int($1) }
+      let end = offset + 12 + size
+      guard end <= raw.count else { throw bad }
+      if ["IHDR", "IDAT", "IEND"].contains(String(decoding: raw[(offset + 4)..<(offset + 8)], as: UTF8.self)) {
+        clean.append(raw[offset..<end])
+      }
+      offset = end
+    }
+    guard picture(clean) != nil else { throw bad }
+    return clean
+  }
+  static func picture(_ data: Data) -> CGImage? {
+    guard data.count <= 100_000, let source = CGImageSourceCreateWithData(data as CFData, nil),
+      CGImageSourceGetType(source) as String? == UTType.png.identifier,
+      let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      p[kCGImagePropertyPixelWidth] as? Int == 144, p[kCGImagePropertyPixelHeight] as? Int == 144
+    else { return nil }
+    return CGImageSourceCreateImageAtIndex(source, 0, nil)
+  }
+}
 
 @MainActor final class SetupForm: ObservableObject {
   @Published var name = ""
@@ -7,7 +81,10 @@ import SwiftUI
   @Published var team = Team()
   @Published var filter = ""
   @Published var error = ""
+  @Published var importing = false
+  @Published var imageError = ""
   @Published var edit: String?
+  @Published var pictures = [String: Data]()
   let roles = Member.catalog
   var ready = false
   func canSave(editing: Bool) -> Bool {
@@ -19,6 +96,7 @@ import SwiftUI
   func add(_ member: Member) {
     var new = member
     new.id = UUID().uuidString
+    new.avatar?.picture = nil
     if team.members.contains(where: { $0.name == new.name }) { new.name += " \(team.members.count+1)" }
     team.members.append(new)
     edit = new.id
@@ -55,14 +133,14 @@ struct GroupEditor: View {
     do {
       guard !d.sending, form.canSave(editing: ui.editing) else { throw Trouble(code: "members") }
       if ui.editing {
-        try d.replaceTeam(form.team)
+        try d.replaceTeam(form.team, pictures: form.pictures)
       } else {
         let generated = form.team.members.map(\.name).joined(separator: "、")
         let name = form.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let room = Room(
           project: form.project.isEmpty ? UUID().uuidString : form.project, title: form.title, id: UUID().uuidString,
           name: name.isEmpty ? generated : name)
-        guard d.select(room, team: form.team) else {
+        guard d.select(room, team: form.team, pictures: form.pictures) else {
           form.error = d.message ?? "建立失敗"
           d.message = nil
           return
@@ -84,7 +162,8 @@ struct GroupEditor: View {
               Button(ui.editing ? "儲存" : "開啟", action: save).disabled(!form.canSave(editing: ui.editing) || d.sending)
             }
           }
-      }.onAppear(perform: start)
+      }.environment(\.portraits, (d.register.portraits ?? [:]).merging(form.pictures) { a, _ in a }).onAppear(
+        perform: start)
     #else
       VStack(spacing: 0) {
         HStack {
@@ -150,26 +229,19 @@ struct GroupEditor: View {
             }.buttonStyle(.plain)
           }
           if form.edit == m.id {
-            Label("選擇肖像", systemImage: "person.crop.square").font(TypeScale.caption.bold())
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 6)]) {
-              ForEach(Face.names.indices, id: \.self) { i in
-                Button {
-                  m.mark = i
-                } label: {
-                  Face(member: Member(name: "", duty: "", mark: i), size: 34).iconHit(Face.names[i])
-                    .background(m.mark == i ? t.wash : .clear, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { if m.mark == i { RoundedRectangle(cornerRadius: 12).stroke(t.action, lineWidth: 2) } }
-                }.buttonStyle(.plain).accessibilityLabel(Face.names[i]).accessibilityAddTraits(
-                  m.mark == i ? .isSelected : [])
-              }
-            }
             #if os(iOS) || PARLEY_MAC
+              NavigationLink {
+                AvatarWorkshop(member: $m, form: form)
+              } label: {
+                Label("立體夥伴工坊", systemImage: "paintpalette")
+              }
               TextField("角色名（最多 24 字）", text: $m.name)
               TextField("任務（最多 300 字）", text: $m.duty, axis: .vertical).lineLimit(1...5)
               Picker("引擎", selection: $m.engine) {
                 ForEach(engines.filter { $0 != .codex }, id: \.self) { e in Text(e.label).tag(e) }
               }
             #else
+              Label("立體夥伴工坊", systemImage: "paintpalette").foregroundStyle(t.action).rowHit()
               LabeledContent("引擎", value: m.engine.label)
             #endif
           }
@@ -212,14 +284,15 @@ struct GroupEditor: View {
     segment("討論節奏") {
       #if os(iOS) || PARLEY_MAC
         Picker(
-          "主持人統籌",
+          "模式",
           selection: Binding(get: { form.team.leader ?? "" }, set: { form.team.leader = $0.isEmpty ? nil : $0 })
         ) {
           Text("自由點名").tag("")
-          ForEach(form.team.members) { m in Text(m.name + " 主持").tag(m.id) }
+          ForEach(form.team.members) { m in Text("主持人統籌 · " + m.name).tag(m.id) }
         }
       #else
-        LabeledContent("主持人統籌", value: form.team.members.first { $0.id == form.team.leader }?.name ?? "自由點名")
+        LabeledContent(
+          "模式", value: form.team.members.first { $0.id == form.team.leader }.map { "主持人統籌 · " + $0.name } ?? "自由點名")
       #endif
       Text(form.team.leader == nil ? "自由點名時，未指定席位只記錄觀點。每一輪都由你一次核對後再派送。" : "未點名時由主持人回覆。主持人只能提案分工，每一輪都由你一次核對後再派送。").font(
         TypeScale.caption
@@ -273,3 +346,110 @@ struct GroupEditor: View {
     }
   }
 #endif
+
+struct AvatarWorkshop: View {
+  @Binding var member: Member
+  @ObservedObject var form: SetupForm
+  @Environment(\.tones) var t
+  @Environment(\.dismiss) var dismiss
+  var error: String { form.imageError }
+  func set(_ value: AvatarSpec) {
+    if let old = member.look.picture, form.pictures[old] != nil { form.pictures[old] = nil }
+    member.look = value
+    form.imageError = ""
+  }
+  func select(_ key: WritableKeyPath<AvatarSpec, Int>, _ n: Int) -> AvatarSpec {
+    var spec = member.look
+    spec.picture = nil
+    spec[keyPath: key] = n
+    return spec
+  }
+  @ViewBuilder func row(_ title: String, _ key: WritableKeyPath<AvatarSpec, Int>, _ names: [String]) -> some View {
+    let current = member.look[keyPath: key]
+    let color = names == AvatarSpec.colors
+    VStack(alignment: .leading, spacing: 8) {
+      HStack {
+        Text(title).font(TypeScale.small.bold())
+        Spacer()
+        Text(names[current]).font(TypeScale.caption).foregroundStyle(t.quiet)
+      }
+      LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 44), spacing: 3), count: names.count), spacing: 8)
+      {
+        ForEach(names.indices, id: \.self) { i in
+          let selected = i == current && member.look.picture == nil
+          Button {
+            set(select(key, i))
+          } label: {
+            ZStack {
+              if color {
+                ClayLight(palette: i).frame(width: 34, height: 34).clipShape(Circle())
+              } else {
+                Sculpture(spec: select(key, i), size: names.count == 4 ? 45 : 42)
+              }
+            }.frame(maxWidth: .infinity, minHeight: 50).contentShape(Rectangle())
+              .background(selected ? t.wash : t.card, in: RoundedRectangle(cornerRadius: 14))
+              .overlay { if selected { RoundedRectangle(cornerRadius: 14).stroke(t.action, lineWidth: 2) } }
+          }.buttonStyle(.plain).accessibilityLabel(names[i]).accessibilityAddTraits(selected ? .isSelected : [])
+        }
+      }
+    }
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      #if !os(iOS) && !PARLEY_MAC
+        SheetTitle(name: "立體夥伴工坊", caption: "完成") {}
+      #endif
+      Viewport {
+        VStack(spacing: 18) {
+          VStack(spacing: 5) {
+            Face(member: member, size: 166)
+            Text(member.name.isEmpty ? "自訂席位" : member.name).font(TypeScale.small.bold())
+              .padding(.horizontal, 15).padding(.vertical, 6).background(t.card, in: Capsule())
+          }.frame(maxWidth: .infinity).padding(.vertical, 14).background(
+            RadialGradient(colors: [t.card, t.wash.opacity(0.73)], center: .center, startRadius: 12, endRadius: 230),
+            in: RoundedRectangle(cornerRadius: 26))
+          row("形體", \.shape, AvatarSpec.shapes)
+          row("釉色", \.palette, AvatarSpec.colors)
+          row("神態", \.eyes, AvatarSpec.expressions)
+          HStack(spacing: 12) {
+            Button {
+              set(AvatarSpec(shape: .random(in: 0..<6), palette: .random(in: 0..<6), eyes: .random(in: 0..<4)))
+            } label: {
+              Label("隨機捏一個", systemImage: "dice").rowHit()
+            }
+            if member.look.picture != nil {
+              Button("移除圖片") {
+                var spec = member.look
+                spec.picture = nil
+                set(spec)
+              }.rowHit()
+            } else {
+              Button {
+                form.importing = true
+              } label: {
+                Label("本機圖片", systemImage: "photo").rowHit()
+              }
+            }
+          }.font(TypeScale.small.bold()).foregroundStyle(t.action).buttonStyle(.plain)
+          Text(error.isEmpty ? "自選圖片只保留本機縮圖，不帶入提問或匯出。回上一頁儲存席位或開啟議室才生效。" : error)
+            .font(TypeScale.caption).foregroundStyle(error.isEmpty ? t.quiet : t.concern).fixedSize(
+              horizontal: false, vertical: true)
+        }.padding(.horizontal, 20).padding(.vertical, 12).frame(maxWidth: 510).frame(maxWidth: .infinity)
+      }
+    }.background(t.canvas)
+      #if os(iOS) || PARLEY_MAC
+        .navigationTitle("立體夥伴工坊").inlineBar()
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        .fileImporter(isPresented: $form.importing, allowedContentTypes: [.png, .jpeg]) { result in
+          do {
+            let data = try PortraitFile.load(result.get())
+            let key = UUID().uuidString
+            var spec = member.look
+            spec.picture = key
+            set(spec)
+            form.pictures[key] = data
+          } catch { form.imageError = Trouble(code: "image").localizedDescription }
+        }
+      #endif
+  }
+}

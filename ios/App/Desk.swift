@@ -203,7 +203,9 @@ final class Walkthrough: ObservableObject, Identifiable {
     if updated.state == nil { _ = try updated.apply("view") }
     let grouped = try allRecords(updated)
     let all = choices ?? rooms
-    let registry = roster ?? register
+    var registry = roster ?? register
+    let pictures = Set(registry.teams.values.flatMap { $0.members.compactMap { $0.look.picture } })
+    registry.portraits = registry.portraits?.filter { pictures.contains($0.key) }
     let data = try JSONSerialization.data(withJSONObject: [
       "register": try JSONSerialization.jsonObject(with: JSONEncoder().encode(registry)),
       "rooms": try JSONSerialization.jsonObject(with: JSONEncoder().encode(all)),
@@ -222,7 +224,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     rows = grouped[book.room.roomKey] ?? []
     preview = nil
   }
-  func select(_ room: Room, team: Team? = nil) -> Bool {
+  func select(_ room: Room, team: Team? = nil, pictures: [String: Data] = [:]) -> Bool {
     guard !sending else {
       message = "正在等待回覆，完成後可切換議室。"
       return false
@@ -237,6 +239,7 @@ final class Walkthrough: ObservableObject, Identifiable {
       if !rooms.contains(room) {
         var roster = register
         if let team { roster.teams[room.roomKey] = team }
+        if !pictures.isEmpty { roster.portraits = (roster.portraits ?? [:]).merging(pictures) { a, _ in a } }
         try commit(next, rooms: rooms + [room], roster: roster)
       }
       #if os(iOS)

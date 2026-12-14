@@ -63,6 +63,8 @@ struct Trouble: LocalizedError {
   var errorDescription: String? {
     switch code {
     case "hidden": return "指定原句、關聯或網址無法分享。請改選本議室公開原句，或只在本機記錄。"
+    case "image": return "請選擇本機單張 PNG 或 JPEG（8 MiB、4,000 萬像素以內）。"
+    case "occupied": return "請先完成或清空草稿，再選擇跨席回應。"
     case "mention": return "請將 @席位名 放在訊息開頭，以空白分開，或直接點選席位。未送出。"
     case "members": return "請選擇本議室席位，並檢查名稱、任務與主持人設定。"
     case "profile": return "本機工具尚未綁定或設定已變更。請先核對電腦上的路徑與身分。"
