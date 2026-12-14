@@ -8,16 +8,12 @@ let labels = [
 
 enum TypeScale {
   #if os(iOS) || PARLEY_MAC
-    static let micro = Font.caption2
-  #else
-    static let micro = Font.system(size: previewLarge ? 13 : 11)
-  #endif
-  #if os(iOS) || PARLEY_MAC
     static let title = Font.title2.bold(), key = Font.title3.bold(), body = Font.body
-    static let small = Font.subheadline, caption = Font.footnote, compact = Font.caption
+    static let small = Font.subheadline, caption = Font.footnote, compact = Font.caption, micro = Font.caption2
   #else
     // Fixed approximations for the macOS renderer, not native iOS Dynamic Type measurements.
     static let previewLarge = CommandLine.arguments.contains("--reading")
+    static let micro = Font.system(size: previewLarge ? 13 : 11)
     static let title = Font.system(size: previewLarge ? 24 : 22, weight: .bold)
     static let key = Font.system(size: previewLarge ? 22 : 20, weight: .bold),
       body = Font.system(size: previewLarge ? 19 : 17)
@@ -142,9 +138,7 @@ struct MainAction: View {
   let disabled: Bool
   let action: () -> Void
   init(_ title: String, disabled: Bool = false, action: @escaping () -> Void) {
-    self.title = title
-    self.disabled = disabled
-    self.action = action
+    (self.title, self.disabled, self.action) = (title, disabled, action)
   }
   var body: some View {
     Button(action: action) {

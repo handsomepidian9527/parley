@@ -503,6 +503,7 @@ struct Plate:View {
   team.members[0].look=AvatarSpec(shape:0,palette:1,eyes:1,accessory:1)
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
+  let largeReader = TypeScale.previewLarge && ["--batch-pair","--received","--blind"].contains(CommandLine.arguments[1])
   if CommandLine.arguments.contains("--batch-pair"){
     func capture(_ name:String,_ pair:ReadingPair?=nil) throws {
       for wide in [true,false]{for scheme in [ColorScheme.light,.dark]{
@@ -536,6 +537,23 @@ struct Plate:View {
     let file=folder.appending(path:"parley.json")
     let before=try Data(contentsOf:file)
     precondition(ui.pair(mate,in:d)==nil && read.replies.count==2 && pair.title.contains("模擬"))
+    // Measure the production action, sheet header and label hit styles, not an accessibility tree.
+    for width in [CGFloat(320),393,580] {
+      let t=Tones()
+      func box<V:View>(_ view:V) throws -> CGSize {
+        let renderer=ImageRenderer(content:view.typePage(t).fixedSize(horizontal:false,vertical:true))
+        renderer.scale=2
+        guard let image=renderer.cgImage else{throw Trouble(code:"bounds")}
+        return CGSize(width:CGFloat(image.width)/2,height:CGFloat(image.height)/2)
+      }
+      let reveal=try box(MainAction("揭曉兩位作者"){}.frame(width:width-36))
+      let close=try box(Text("關閉").font(TypeScale.small.weight(.medium)).iconHit("關閉"))
+      let title=try box(SheetTitle(name:pair.title){}.frame(width:width))
+      let entry=try box(Label("隱去署名盲讀",systemImage:"eye.slash").minorAction(t))
+      precondition(close.width>=44 && close.height>=44 && title.height>=close.height+14)
+      precondition(reveal.width==width-36 && reveal.height>=48 && entry.height>=44 && entry.width<=width)
+      print("Blind controls (pt), fixed +2=\(largeReader) width \(width) entry \(entry) close \(close) bar \(title) reveal \(reveal)")
+    }
     try capture("blind-batch")
     ui.reading=pair
     try capture("blind-duo",pair)
@@ -774,12 +792,14 @@ struct Plate:View {
     renderer.scale=1
     guard let image=renderer.cgImage,image.width==Int(w),image.height==Int(h),
           let data=NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else{throw Trouble(code:"shape")}
-    let url=out.appending(path:"\(wide ? "mac":"phone")-\(name)-\(scheme == .light ? "light":"dark").png")
+    let suffix=largeReader ? "-larger":""
+    let url=out.appending(path:"\(wide ? "mac":"phone")-\(name)\(suffix)-\(scheme == .light ? "light":"dark").png")
     try data.write(to:url,options:.atomic)
     print(url.lastPathComponent,data.count)
   }
   if CommandLine.arguments.contains("--received") {
     func capture(_ name:String) throws {
+      if largeReader && name.hasPrefix("channel-"){return}
       for wide in [true,false] {
         for scheme in [ColorScheme.light,.dark] {
           try plate(NativePlate(d:d,ui:ui,wide:wide),name,wide,scheme)
@@ -881,6 +901,7 @@ struct Plate:View {
     let session=ReadingPair(room:d.book.room.roomKey,source:id,peer:pair.peer.eventID,reverse:true)
     let titles=["OpenAI","Anthropic"]
     for name in ["compare","blind-read","blind-reveal"]{
+      if largeReader && name=="compare"{continue}
       session.shown = name=="blind-reveal"
       guard let read=session.resolve(d),zip(read.replies,titles).allSatisfy({$0.0.by.hasPrefix($0.1)}) else {throw Trouble(code:"reveal")}
       for wide in [false,true]{for scheme in [ColorScheme.light,.dark]{

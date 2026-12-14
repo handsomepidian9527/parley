@@ -866,8 +866,10 @@ struct Bubble: View {
         if let r = report {
           foot(r)
           if let pair = ui.pair(row, in: d) { blind(pair) }
-          if let text = ui.received(r, at: row, in: d) {
+          if let text = ui.received(r, at: row, in: d), let batch = ui.totals[r.batch] {
+            let (received, total) = (batch.ids.count, batch.expected)
             Text(verbatim: text).font(TypeScale.caption).foregroundStyle(t.quiet).padding(.bottom, 4)
+              .accessibilityLabel("本批共 \(total) 份回覆，已收到 \(received) 份\(received == total ? "" : "，其餘結果不明")")
           }
         }
       }

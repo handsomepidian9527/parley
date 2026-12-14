@@ -1,4 +1,23 @@
-# Parley｜先讀兩個觀點，再看是誰說的
+# Parley｜盲讀時用標題找回同一個回答
+
+1. 離線點名兩席模擬，核對、確認，再從最後一答開「隱去署名盲讀」。先用 VoiceOver 的標題導覽找「回答 A」「回答 B」。只有回答標題隱去作者，原文仍可能自述身分。
+2. 按「揭曉兩位作者」。App 會請求把 VoiceOver 焦點移到「署名已揭曉」；再跳到 A、B 標題，應能連著聽到席名和通道。核對回答順序未變。來源已被刪除則應提示無法對讀。
+3. 回議室，最後一答下方的比例有完整朗讀標籤。例：「本批共 3 份回覆，已收到 2 份，其餘結果不明」。2/3 是合成缺回條情境，不是請求失敗或計費結論。
+
+| 大字範例 | Mac | iPhone |
+|---|---|---|
+| 雙席全數回覆 | [淺](previews/native/mac-blind-batch-larger-light.png)／[深](previews/native/mac-blind-batch-larger-dark.png) | [淺](previews/native/phone-blind-batch-larger-light.png)／[深](previews/native/phone-blind-batch-larger-dark.png) |
+| 揭曉前：僅 A、B | [淺](previews/native/mac-blind-duo-larger-light.png)／[深](previews/native/mac-blind-duo-larger-dark.png) | [淺](previews/native/phone-blind-duo-larger-light.png)／[深](previews/native/phone-blind-duo-larger-dark.png) |
+| 揭曉後：標題含席名和通道 | [淺](previews/native/mac-blind-authors-larger-light.png)／[深](previews/native/mac-blind-authors-larger-dark.png) | [淺](previews/native/phone-blind-authors-larger-light.png)／[深](previews/native/phone-blind-authors-larger-dark.png) |
+| 來源失效，不揭曉 | [淺](previews/native/mac-blind-missing-larger-light.png)／[深](previews/native/mac-blind-missing-larger-dark.png) | [淺](previews/native/phone-blind-missing-larger-light.png)／[深](previews/native/phone-blind-missing-larger-dark.png) |
+| 舊助手：核實同題 | [淺](previews/native/mac-blind-read-larger-light.png)／[深](previews/native/mac-blind-read-larger-dark.png) | [淺](previews/native/phone-blind-read-larger-light.png)／[深](previews/native/phone-blind-read-larger-dark.png) |
+| 舊助手：長標題換行 | [淺](previews/native/mac-blind-reveal-larger-light.png)／[深](previews/native/mac-blind-reveal-larger-dark.png) | [淺](previews/native/phone-blind-reveal-larger-light.png)／[深](previews/native/phone-blind-reveal-larger-dark.png) |
+| 三席都有回條 | [淺](previews/native/mac-received-larger-light.png)／[深](previews/native/mac-received-larger-dark.png) | [淺](previews/native/phone-received-larger-light.png)／[深](previews/native/phone-received-larger-dark.png) |
+| 合成缺一份回條 | [淺](previews/native/mac-partial-larger-light.png)／[深](previews/native/mac-partial-larger-dark.png) | [淺](previews/native/phone-partial-larger-light.png)／[深](previews/native/phone-partial-larger-dark.png) |
+
+**證據範圍**：用 `bash tools/render_previews/render.sh --batch-pair --reading`，接著 `.build/parley-render --blind --reading` 與 `.build/parley-render --received --reading` 產生 32 張共用 SwiftUI 靜態圖。正文以 19pt 近似較大字，不是實機 Dynamic Type。普通與放大兩種尺寸均量測 320／393／580pt 寬度下的入口標籤高 44、關閉標籤 44×44、揭曉按鈕高 48pt。長時間軸從末端展示，較早的訊息可能只露出部分。無頭繪圖不掛 VoiceOver 焦點，正式 iOS、Mac 目標才掛上。焦點、朗讀、操作範圍、鍵盤與最大字級待本人實機測試。
+
+## 前一版｜先讀兩個觀點，再看是誰說的
 
 1. 想離線試試，可從初始空議室按「用兩席模擬試一次」，或在新議室點名兩席模擬。先核對，確認後等兩席都回覆。第二則回答下方按「隱去署名盲讀」。
 2. 本次開啟時隨機排列 A、B，按「揭曉兩位作者」原位顯示席名和通道。**僅遮署名**：原議室本來就顯示作者，回答文字也可能自述身分。不評分、不拍板、不新增請求或寫入。

@@ -153,6 +153,7 @@ extension Desk {
 struct ReadingPanel: View {
   @ObservedObject var d: Desk
   @ObservedObject var pair: ReadingPair
+  @AccessibilityFocusState(for: .voiceOver) private var revealed: Bool
   @Environment(\.tones) var t
   @Environment(\.dismiss) var dismiss
   var body: some View {
@@ -164,11 +165,15 @@ struct ReadingPanel: View {
             Text(verbatim: reading.question).font(TypeScale.key).accessibilityAddTraits(.isHeader)
             Text(pair.shown ? "署名已揭曉。順序不變，不會自動拍板。" : "只隱去署名。原文可能自述身分；本次順序隨機，揭曉時不換位。")
               .font(TypeScale.small).foregroundStyle(t.quiet).lineSpacing(3)
+              // Headless ImageRenderer drops this text if asked for a live VoiceOver focus target.
+              #if os(iOS) || PARLEY_MAC
+                .accessibilityFocused($revealed)
+              #endif
             ForEach(0..<2, id: \.self) { i in
               let item = reading.replies[i]
               VStack(alignment: .leading, spacing: 9) {
-                Text(i == 0 ? "回答 A" : "回答 B").font(TypeScale.small.bold()).accessibilityAddTraits(.isHeader)
-                if pair.shown { Text(verbatim: item.by).font(TypeScale.caption).foregroundStyle(t.quiet) }
+                Text(verbatim: (i == 0 ? "回答 A" : "回答 B") + (pair.shown ? " · " + item.by : ""))
+                  .font(TypeScale.small.bold()).accessibilityAddTraits(.isHeader)
                 Text(verbatim: item.text).lineSpacing(5)
               }.padding(16).frame(maxWidth: .infinity, alignment: .leading).paper(t.card)
             }
@@ -177,7 +182,7 @@ struct ReadingPanel: View {
         } else {
           Blank(symbol: "text.magnifyingglass", title: "這組回答已無法對讀", detail: "原句或配對已變更。請回議室重新查看。")
         }
-      }.id(pair.shown)
+      }.id(pair.shown).onChange(of: pair.shown) { _, shown in revealed = shown }
     }.background(t.canvas)
   }
 }

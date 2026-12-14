@@ -1,5 +1,11 @@
 驗證結果只寫實際執行過的結果；程式已寫但未實測的項目一律標明未驗證
 
+## [2026-12-14] 無障礙｜盲讀揭曉與本批收件
+
+- 基於 `db1154e`。A、B 標題僅在揭曉後帶署名；正式 iOS 和 Mac 目標請求將 VoiceOver 焦點移到揭曉提示。收件比例沿用可見回條的驗證結果，另提供自然語句。僅調整顯示、合併等價字級分支和按鈕初始化；沒有變更盲讀條件、核准流程、儲存或派送。
+- 以下相對於 `.build/blind-focus-worktree/`：`.build/logs/full-B3a2D6` 退出 0；Rust 14、Python 5、授權 46/46、Swift 離線與出貨 helper 通過。非 UI 4000/4000（含工作樹指標）、UI 6800/6800、C ABI 81/160。原案副本 `.build/direct.AXWrwH/build.log`、隔離 iOS `.build/logs/simulator-20261214T111130-93343.log`、Mac `.build/mac-target.a1e8L9/build.log` 成功；編譯器警告／錯誤 0/0，另有 CoreSimulator／XPC 服務診斷。原簽署、雙切片、單場景和隱私檔已比對。
+- [大字靜態圖 32 張](docs/MORNING_REVIEW.md)，索引 341/341。`.build/logs/focus-render.rANqK6` 與 `.build/logs/legacy-render.kllYio` 分別量測放大和普通字級的控制項樣式，後者重跑 92 張歷史情境。無頭渲染器會漏畫掛有即時焦點的提示文字，因此靜態圖未掛該焦點；未實測 VoiceOver、鍵盤、實機或真實模型。
+
 ## [2026-12-14] 議室｜同批雙席盲讀
 
 - 基於 `32b1ea9`。沿用本次開啟的收件核對，只有兩個獨立請求、兩張完整回條、同一原問、相同的可分享引文及相符的席位身分才給入口；只留本次校驗指紋，不存回答副本。保留舊助手配對；移除僅供 macOS 舊圖的 Composer 裡用不到的 iOS 重複分支，真實輸入、核對、派送與貼上權限不變。
