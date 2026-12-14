@@ -52,6 +52,13 @@ struct MemoryPane: View {
   }
   func original(_ key: String) -> Object? { d.rows.first { $0.eventID == key } }
   var body: some View {
+    if d.line == nil, ui.atlas?.room == d.book.room.roomKey {
+      mapBody(d.topicNodes)
+    } else {
+      memoryBody
+    }
+  }
+  var memoryBody: some View {
     VStack(spacing: 0) {
       SheetTitle(name: "記憶與裁決") { ui.memory = false }
       Viewport {
@@ -72,6 +79,11 @@ struct MemoryPane: View {
               if ui.sharing { LocalAccess(d: d, show: show).id(d.book.room.roomKey) }
             }
           #endif
+          if d.line == nil {
+            Button(
+              action: { ui.atlas = (d.book.room.roomKey, nil) }, label: { Label("主題決策地圖", systemImage: "map").rowHit() }
+            )
+          }
           Text("決策演變").font(TypeScale.small.weight(.medium)).foregroundStyle(t.quiet)
           if d.here.heads.isEmpty { Text("還沒有拍板。").foregroundStyle(t.quiet) }
           ForEach(d.here.heads, id: \.eventID) { row in
@@ -549,3 +561,86 @@ struct AuditPane: View {
     }
   }
 #endif
+
+extension MemoryPane {
+  // The sealed version includes event ID, body and status. Never hold the original text in navigation state.
+  func selectedNode(_ nodes: [Object]) -> Object? {
+    guard d.line == nil, ui.atlas?.room == d.book.room.roomKey else { return nil }
+    return nodes.first { $0.receiptVersion == ui.atlas?.source }
+  }
+  func jumpFromMap(_ version: String) {
+    let nodes = d.topicNodes
+    guard let current = selectedNode(nodes), let row = nodes.first(where: { $0.receiptVersion == version }),
+      ([current.eventID] + current.replaced + current.related).contains(row.eventID)
+    else { return }
+    show(row.eventID)
+  }
+  func mapBody(_ nodes: [Object]) -> some View {
+    let room = d.book.room
+    let index = Dictionary(uniqueKeysWithValues: nodes.enumerated().map { ($1.eventID, "#\($0 + 1)") })
+    return VStack(spacing: 0) {
+      SheetTitle(name: ui.atlas?.source == nil ? "主題決策地圖" : "來源收據", caption: "返回") {
+        ui.atlas = ui.atlas?.source == nil ? nil : (room.roomKey, nil)
+      }
+      Viewport {
+        VStack(alignment: .leading, spacing: 12) {
+          Text(verbatim: room.label + (room.topic.map { " · " + $0 } ?? "")).font(TypeScale.small.bold())
+          if ui.atlas?.source != nil {
+            if let row = selectedNode(nodes) {
+              sourceCard(row, nodes)
+            } else {
+              Text("來源已撤回或版本變更。")
+            }
+          } else {
+            Text(nodes.isEmpty ? "目前沒有可見的共享決定或異議。" : "只看共享內容 · 點一項查看來源").font(TypeScale.caption).foregroundStyle(
+              t.quiet)
+            ForEach(nodes, id: \.eventID) { row in
+              Button {
+                ui.atlas = (room.roomKey, row.receiptVersion)
+              } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                  HStack {
+                    StatusPoint(status: row.status)
+                    let status = row.status == "dissent" ? "未解異議" : labels[row.status] ?? ""
+                    Text((index[row.eventID] ?? "") + " · " + status).font(TypeScale.small.bold())
+                    Spacer()
+                    Image(systemName: "doc.text.magnifyingglass")
+                  }
+                  Text(verbatim: row.memoryReceipt.str("excerpt")).font(TypeScale.body).lineLimit(3)
+                  links(row.replaced.count > 1 ? "同時取代" : "取代", row.replaced, index)
+                  links(row.status == "dissent" ? "反對" : "依據", row.related, index)
+                }.rowHit().padding(14).paper(t.card, 16)
+              }.accessibilityHint("查看來源收據")
+            }
+          }
+        }.padding(16).font(TypeScale.small).buttonStyle(.plain)
+      }
+    }.background(t.canvas)
+  }
+  @ViewBuilder func links(_ title: String, _ ids: [String], _ index: [String: String]) -> some View {
+    if !ids.isEmpty {
+      Label(title + " " + ids.map { index[$0] ?? "其他依據" }.joined(separator: "、"), systemImage: "arrow.turn.up.left")
+        .font(TypeScale.caption).foregroundStyle(t.quiet)
+    }
+  }
+  func sourceCard(_ row: Object, _ nodes: [Object]) -> some View {
+    let r = row.memoryReceipt
+    return VStack(alignment: .leading, spacing: 10) {
+      let kind = ["owner": "本人", "model": "模型", "tool": "工具"][r.str("author_kind")] ?? "外部"
+      Text(verbatim: kind + " · " + row.author + " · " + row.clock).font(TypeScale.small.bold())
+      Text(r.str("source_kind") == "manual_unverified" ? "手動提供，來源未驗證" : "外部提供，來源未驗證").foregroundStyle(t.quiet)
+      Text(verbatim: row.text).font(TypeScale.body)
+      Button(action: { jumpFromMap(row.receiptVersion) }, label: { Text("跳回原句").miniPrimary(t) })
+      ForEach(Array((row.replaced + row.related).enumerated()), id: \.offset) { i, id in
+        if let linked = nodes.first(where: { $0.eventID == id }) {
+          Quotation(title: i < row.replaced.count ? "取代" : row.status == "dissent" ? "反對" : "依據", target: linked) {
+            jumpFromMap(linked.receiptVersion)
+          }
+        }
+      }
+      Divider()
+      Text(verbatim: "原句識別 · " + r.str("event_id") + "\n版本 · " + r.str("revision")).font(TypeScale.caption.monospaced())
+        .foregroundStyle(t.quiet)
+    }.padding(14).paper(t.card, 16)
+  }
+}

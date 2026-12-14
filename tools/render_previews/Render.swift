@@ -384,7 +384,7 @@ struct Plate:View {
   }
   @MainActor static func main() async throws{
     if CommandLine.arguments.dropFirst().first == "--decision-before" { try await groupPlates(); return }
-    if ["--mcp","--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--map","--mcp","--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -504,6 +504,32 @@ struct Plate:View {
   func images<V:View>(_ name:String,_ sheet:Bool=false,_ body:(Bool)->V) throws {
       for wide in [false,true] {for scheme in [ColorScheme.light,.dark] {try plate(body(wide),name,wide,scheme,sheet)}}
     }
+  if CommandLine.arguments.contains("--map") {
+    let topic=Room(project:"studio",title:"課間專題",id:"beta",name:"開放試用")
+    guard d.select(topic,team:team) else {throw Trouble(code:"select")}
+    var n=d.book
+    let old=try n.add("週五一次開放給全班。",kind:"decision")
+    let reason=try n.add("週五只有半天驗收，還沒測過無障礙模式。",kind:"dissent",refs:[old])
+    let now=try n.add("改週一先找兩位同學試用。",kind:"decision",refs:[reason],old:[old])
+    try d.commit(n)
+    ui.memory=true
+    func captureMap(_ title:String,_ selection:String?=nil) throws {
+      ui.atlas=(topic.roomKey,selection)
+      for scheme in [ColorScheme.light,.dark] {
+        try plate(NativePlate(d:d,ui:ui,wide:true,memory:true),title,true,scheme)
+        try plate(MemoryPane(d:d,ui:ui),title,false,scheme)
+      }
+    }
+    guard let selected=d.topicNodes.first(where:{$0.eventID==now}) else { throw Trouble(code:"hidden") }
+    try captureMap("map-topic")
+    try captureMap("map-source",selected.receiptVersion)
+    _=try n.add("先等校園網路驗收完成再開放。",kind:"decision")
+    try d.commit(n)
+    try captureMap("map-conflict")
+    d.remove(now)
+    try captureMap("map-withdrawn",selected.receiptVersion)
+    return
+  }
   if CommandLine.arguments.contains("--mcp") {
     guard d.select(room, team:team) else { throw Trouble(code:"select") }
     var n=d.book

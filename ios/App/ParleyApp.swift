@@ -45,7 +45,8 @@ extension Desk {
   @Published var creation = false
   @Published var editing = false
   @Published var editingID: String?
-  @Published var memory = false
+  @Published var atlas: (room: String, source: String?)?
+  @Published var memory = false { didSet { if !memory { atlas = nil } } }
   @Published var sharing = false
   @Published var seats = false
   @Published var speakerID: String?

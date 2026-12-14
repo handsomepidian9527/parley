@@ -798,6 +798,7 @@ extension Desk {
     try await smooth()
     try await directKeys()
     try decisionOffers()
+    try decisionMap()
     var n = Notebook()
     let old = try n.add("週五", kind: "decision")
     let (dissent, changed) = try (n.add("太趕", kind: "dissent", refs: [old]), n.add("週一", kind: "decision", old: [old]))
@@ -1115,5 +1116,63 @@ extension GroupFlow {
     try reopened.review(stale, accept: false)
     precondition(Desk(folder: root).offers.isEmpty)
     print("S3a: scoped decision projection, proposal isolation, owner review, replay, paging and withdrawal.")
+  }
+}
+
+extension GroupFlow {
+  @MainActor static func decisionMap() throws {
+    let (root, d, ui) = fixture("map")
+    let pane = MemoryPane(d: d, ui: ui)
+    let room = d.book.room
+    let file = root.appending(path: "parley.json")
+    var n = d.book
+    let old = try n.add("週五", kind: "decision")
+    let alt = try n.add("週六", kind: "decision")
+    try d.commit(n)
+    let parallel = d.topicNodes
+    precondition(
+      parallel.count == 2 && d.sharedMemory.isEmpty
+        && parallel.allSatisfy { $0.memoryReceipt.str("status") == "conflict" })
+    let reason = try n.add("先驗收", kind: "dissent", refs: [old])
+    let latest = try n.add("週一", kind: "decision", refs: [reason], old: [old, alt])
+    _ = try n.add("口袋", kind: "note", local: true)
+    _ = try n.add("不公開", kind: "dissent", refs: [old], local: true)
+    _ = try n.add("https://example.org", kind: "dissent", refs: [old])
+    try d.commit(n)
+    let rows = d.topicNodes
+    precondition(
+      rows.map(\.eventID) == [old, alt, reason, latest] && d.sharedMemory.map(\.eventID) == rows.map(\.eventID))
+    precondition(rows[3].replaced == [old, alt] && rows[3].related == [reason] && rows[2].related == [old])
+    ui.memory = true
+    ui.atlas = (room.roomKey, parallel[0].receiptVersion)
+    precondition(pane.selectedNode(rows) == nil)
+    ui.atlas = (room.roomKey, rows[2].receiptVersion)
+    let receipt = pane.selectedNode(rows)?.memoryReceipt
+    precondition(receipt?.str("event_id") == reason && receipt?.str("status") == "unresolved_dissent")
+    let before = try Data(contentsOf: file)
+    ui.filter = "遮蔽"
+    ui.speakerID = "other"
+    d.input = "留稿"
+    pane.jumpFromMap(rows[1].receiptVersion)
+    precondition(d.focus == nil)
+    pane.jumpFromMap(rows[0].receiptVersion)
+    let after = try Data(contentsOf: file)
+    precondition(
+      before == after && d.focus == old && ui.filter.isEmpty && ui.speakerID == nil && !ui.memory && ui.atlas == nil)
+    precondition(d.input == "留稿" && d.batch == nil && d.job == nil)
+    ui.memory = true
+    ui.atlas = (room.roomKey, rows[3].receiptVersion)
+    d.line = d.team.members[0].id
+    precondition(d.topicNodes.isEmpty && pane.selectedNode(rows) == nil)
+    d.line = nil
+    let twin = Room(project: room.project, title: room.title, id: room.id, name: room.name, topic: "other")
+    precondition(d.select(twin) && d.topicNodes.isEmpty && pane.selectedNode(rows) == nil)
+    precondition(d.select(room) && pane.selectedNode(d.topicNodes)?.eventID == latest)
+    d.remove(reason)
+    let jump = d.jumpID
+    pane.jumpFromMap(rows[0].receiptVersion)
+    precondition(
+      pane.selectedNode(d.topicNodes) == nil && d.jumpID == jump && !d.topicNodes.contains { $0.eventID == latest })
+    print("S3b map: conflict, lineage, scope, visibility, jump/reset, withdrawal and no persistence passed.")
   }
 }

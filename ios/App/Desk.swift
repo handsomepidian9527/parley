@@ -845,18 +845,7 @@ extension Desk {
       !locked && line == nil && !loading && !sending && job == nil && preview == nil && batch == nil && dotDraft == nil
         && delay == nil
     }
-    // The Rust timeline is topologically ordered. A hidden or withdrawn ancestor closes its whole branch.
-    var sharedMemory: [Object] {
-      var allowed = Set<String>()
-      return rows.filter { row in
-        guard row.roomKey == book.room.roomKey, row.str("visibility") == "share", !row.mask,
-          !row.str("hash").isEmpty, (try? checkOutbound("", [row])) != nil,
-          (row.related + row.replaced + [row.str("parent")]).allSatisfy({ $0.isEmpty || allowed.contains($0) })
-        else { return false }
-        allowed.insert(row.eventID)
-        return ["current", "history", "dissent"].contains(row.status)
-      }
-    }
+    var sharedMemory: [Object] { topicNodes.filter { $0.status != "conflict" } }
     func source(_ p: MemoryOffer) -> Object? {
       sharedMemory.first { $0.eventID == p.event && $0.receiptVersion == p.revision }
     }
@@ -918,15 +907,31 @@ extension Desk {
       acknowledged[p.id] = p.digest
     }
   }
-  extension Dictionary where Key == String, Value == Any {
-    var receiptVersion: String { str("hash") + "-" + status }
-    var memoryReceipt: Object {
-      let statusName = status == "dissent" ? "unresolved_dissent" : status == "history" ? "superseded" : "current"
-      return [
-        "event_id": eventID, "revision": receiptVersion, "status": statusName, "jumpable": true,
-        "excerpt": String(text.unicodeScalars.prefix(140)), "author_kind": str("source"),
-        "source_kind": str("source") == "owner" ? "manual_unverified" : "external_unverified",
-      ]
+#endif
+
+extension Desk {
+  // The Rust timeline is topologically ordered. A hidden or withdrawn ancestor closes its whole branch.
+  var topicNodes: [Object] {
+    guard line == nil else { return [] }
+    var allowed = Set<String>()
+    return rows.filter { row in
+      guard row.roomKey == book.room.roomKey, row.str("visibility") == "share", !row.mask,
+        !row.str("hash").isEmpty, (try? checkOutbound("", [row])) != nil,
+        (row.related + row.replaced + [row.str("parent")]).allSatisfy({ $0.isEmpty || allowed.contains($0) })
+      else { return false }
+      allowed.insert(row.eventID)
+      return ["current", "history", "dissent", "conflict"].contains(row.status)
     }
   }
-#endif
+}
+extension Dictionary where Key == String, Value == Any {
+  var receiptVersion: String { str("hash") + "-" + status }
+  var memoryReceipt: Object {
+    let statusName = status == "dissent" ? "unresolved_dissent" : status == "history" ? "superseded" : status
+    return [
+      "event_id": eventID, "revision": receiptVersion, "status": statusName, "jumpable": true,
+      "excerpt": String(text.unicodeScalars.prefix(140)), "author_kind": str("source"),
+      "source_kind": str("source") == "owner" ? "manual_unverified" : "external_unverified",
+    ]
+  }
+}

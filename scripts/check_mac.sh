@@ -25,5 +25,5 @@ test ! -e "$contents/Helpers/fixture-group"
 test ! -e "$contents/Helpers/fixture-review"
 cmp "$contents/Helpers/parley-group" target/debug/parley-group
 cargo build --offline --locked -p parley-cli --bin fake-claude --bin fake-agy --bin fixture-group
-xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -I include ios/App/*.swift tests/{MacTools,R2Flow,MCPFlow}.swift target/debug/libparley_ffi.a -o .build/mac-review-check
+xcrun swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -warnings-as-errors -D PARLEY_MCP_LIBRARY -I include ios/App/*.swift mac/MCP.swift tests/{MacTools,R2Flow,MCPFlow,MCPHTTP}.swift target/debug/libparley_ffi.a -o .build/mac-review-check
 .build/mac-review-check "$contents/Helpers/parley-group"
