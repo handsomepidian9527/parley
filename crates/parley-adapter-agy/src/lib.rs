@@ -19,13 +19,11 @@ impl Adapter for Agy {
                 check(r["jsonrpc"] == "2.0" && r.get("error").is_none(), "acp_error")?;
                 if r["method"] == "session/update" && r.get("id").is_none() {
                     let update = &r["params"]["update"];
-                    check(
-                        id == 3
-                            && r["params"]["sessionId"] == session
-                            && update["sessionUpdate"] == "agent_message_chunk",
-                        "unsupported_update",
-                    )?;
-                    answer.push_str(s(&update["content"], "text"));
+                    let content = &update["content"];
+                    let bad = "unsupported_update";
+                    check(id == 3 && r["params"]["sessionId"] == session, bad)?;
+                    check(update["sessionUpdate"] == "agent_message_chunk" && content["type"] == "text", bad)?;
+                    answer.push_str(content["text"].as_str().ok_or(bad)?);
                     continue;
                 }
                 check(r.get("method").is_none() && r["id"] == id && r["result"].is_object(), "unapproved_action")?;
