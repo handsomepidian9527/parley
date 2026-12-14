@@ -201,7 +201,7 @@ struct SettingsIndex: View {
   let clear: () -> Void
   let sending: Bool
   var desk: Desk? = nil
-  var desktopPreview = false
+  var desktopPreview = true
   #if os(iOS) || PARLEY_MAC
     @AppStorage(ReadingSize.key) private var larger = false
   #else
@@ -253,14 +253,16 @@ struct SettingsIndex: View {
         Text("加大只提高最小字級，保留系統的更大文字。").font(TypeScale.caption).foregroundStyle(t.quiet)
       }
       VStack(alignment: .leading, spacing: 8) {
-        SectionLabel(name: "連線")
-        route("連接模型", "network") { Credentials() }.paper(t.card)
-        #if PARLEY_MAC
-          if let desk { route("連接模型 · 本機工具與雙分身", "terminal") { ProfileEditor(d: desk) }.paper(t.card) }
-        #elseif os(macOS)
-          if desktopPreview { PolicyRow(title: "連接模型 · 本機工具與雙分身", symbol: "terminal").paper(t.card) }
+        SectionLabel(name: "連接模型")
+        Text("開新議室時只選「模擬」席位，就能離線試用，不必登入或付費。").font(TypeScale.small)
+        route("OpenAI 或 Anthropic · API 閘道", "network") { Credentials() }.paper(t.card)
+        Text("預設為模擬，核准後只送到你的閘道。正式 API 另計費。iPhone 需自備 HTTPS 入口。").font(TypeScale.caption).foregroundStyle(t.quiet)
+        #if os(macOS)
+          if let desk, desktopPreview {
+            route("本機工具與雙分身", "terminal") { ProfileEditor(d: desk) }.paper(t.card)
+            Text("請先自行登入 Claude Code。綁定只核對路徑，不驗證帳號或額度。AGY 正式派送已停用。").font(TypeScale.caption).foregroundStyle(t.quiet)
+          }
         #endif
-        Text("本機整理不需連線。每次換模型都要先預覽。").font(TypeScale.caption).foregroundStyle(t.quiet).padding(.horizontal, 4)
       }
       VStack(alignment: .leading, spacing: 8) {
         SectionLabel(name: "方案與費用")
@@ -333,21 +335,21 @@ struct SettingsIndex: View {
             Button("移除裝置端憑證", role: .destructive) { ui.clear = true }
           }
         }
-        Section("1 · 選擇服務") {
+        Section("1 · 先選一家，從模擬開始") {
           Picker("供應商", selection: $ui.scope) {
             Text("OpenAI").tag("openai")
             Text("Anthropic").tag("anthropic")
             Text("兩家共用此閘道").tag("both")
           }
           Toggle("使用正式 API", isOn: $ui.live)
-          Text(ui.live ? "使用 API 金鑰，按獨立 API 用量計費。這不是 ChatGPT 或 Claude 會員登入。" : "模擬測試只傳到個人閘道，不向供應商送出。")
+          Text(ui.live ? "API 用量獨立計費，不使用 ChatGPT 或 Claude 會員額度。" : "核准後只傳到你的測試閘道，不呼叫模型。想完全離線，請改用「模擬」席位。")
         }
         Section("2 · 配對自己的閘道") {
           #if os(macOS)
             Button("使用這台 Mac 的本機閘道") { ui.base = Access.local }
             Text("先在這台 Mac 啟動閘道，確認模式一致後再配對。只在受信任的本機測試。")
           #else
-            Text("請使用自己管理的 HTTPS 入口。手機的本機位址不是 Mac。")
+            Text("請自備受信任的 HTTPS 閘道，Parley 不代架。手機的本機位址不是 Mac。")
           #endif
           TextField("閘道根網址", text: $ui.base)
             .autocorrectionDisabled()

@@ -147,6 +147,18 @@ import UniformTypeIdentifiers
   func canBegin(_ d: Desk) -> Bool {
     d.input.isEmpty && d.kind == "note" && d.replyIDs.isEmpty && d.old.isEmpty
   }
+  func canTryPair(_ d: Desk) -> Bool {
+    canBegin(d) && d.rows.isEmpty && d.book.room == .first && d.register.teams[d.book.room.roomKey] == nil
+      && d.line == nil && d.codeReview == nil && !d.work && !d.local && !d.wake && !d.background && d.mentions.isEmpty
+      && !d.sending && !d.loading && d.preview == nil && d.batch == nil && d.demo == nil
+      && d.team.members.count >= 2 && d.team.members.allSatisfy { $0.engine == .mock }
+      && d.register.pockets?.values.contains { $0.room == d.book.room.roomKey } != true
+  }
+  func tryPair(_ d: Desk) {
+    guard canTryPair(d) else { return }
+    d.input = "（範例）上線前，你們各會先檢查什麼？"
+    for seat in d.team.members.prefix(2) { d.address(seat) }
+  }
   func firstDecision(_ d: Desk) {
     guard d.rows.allSatisfy(\.helper), !d.sending, !d.loading else { return }
     if canBegin(d) {

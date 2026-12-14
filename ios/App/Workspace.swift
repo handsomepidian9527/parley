@@ -384,11 +384,7 @@ struct Studio: View {
               #endif
             .toolbar {
               ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                  ui.seats.toggle()
-                } label: {
-                  SeatBadge(d: d, live: foreground)
-                }
+                Button(action: { ui.seats.toggle() }, label: { SeatBadge(d: d, live: foreground) })
                 .popover(isPresented: $ui.seats) {
                   SeatPicker(d: d, ui: ui).frame(idealWidth: 340, idealHeight: 440).typePage(t)
                     #if os(iOS)
@@ -439,12 +435,8 @@ struct GroupIndex: View {
               ui.search.isEmpty || ($0.room.label + $0.summary).localizedCaseInsensitiveContains(ui.search)
             }
           ) { item in
-            Button {
-              ui.visit(d, item.room)
-            } label: {
-              IndexLine(d: d, item: item)
-            }
-            .buttonStyle(.plain)
+            Button(action: { ui.visit(d, item.room) }, label: { IndexLine(d: d, item: item) })
+              .buttonStyle(.plain)
             DirectLinks(d: d, ui: ui, room: item.room)
           }
         }
@@ -532,11 +524,10 @@ struct SeatPicker: View {
           }
         }.padding(.horizontal, 16)
       }
-      Button {
-        ui.manage()
-      } label: {
-        Label("增減席位", systemImage: "person.badge.plus").foregroundStyle(t.action).rowHit()
-      }.disabled(d.sending).padding(.horizontal)
+      Button(
+        action: { ui.manage() },
+        label: { Label("增減席位", systemImage: "person.badge.plus").foregroundStyle(t.action).rowHit() }
+      ).disabled(d.sending).padding(.horizontal)
     }.buttonStyle(.plain).font(TypeScale.small).padding(.bottom, 10)
   }
 }
@@ -572,9 +563,24 @@ struct ChatTimeline: View {
           if !ui.filter.isEmpty || ui.speakerID != nil {
             Blank(symbol: "magnifyingglass", title: "沒有相符訊息", detail: "改用另一個關鍵字。")
           } else {
-            Blank(symbol: "person.3", title: "這輪想請誰看？", detail: "輸入 @ 或從下方選單點名，按 ↑ 先核對。\n模擬席位只在本機報到，不呼叫模型。")
-            Button("寫下第一個決定") { ui.firstDecision(d) }.foregroundStyle(t.action).rowHit().buttonStyle(.plain)
-            Button("試看三句範例", action: d.sample).buttonStyle(.plain).foregroundStyle(t.action)
+            if ui.canTryPair(d) {
+              VStack(spacing: 12) {
+                HStack(spacing: -5) { ForEach(d.team.members.prefix(2)) { Face(member: $0, size: 58) } }
+                Text("兩個角度，看同一題").font(TypeScale.key)
+                Text("先填入可修改的範例問題。\n確認後才在本機模擬，不連網、不計費。").font(TypeScale.small).foregroundStyle(t.quiet)
+                MainAction("用兩席模擬試一次") { ui.tryPair(d) }.frame(maxWidth: 320)
+              }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+            } else {
+              Blank(
+                symbol: "person.3", title: d.waking ? "先核對，再確認" : "這輪想請誰看？",
+                detail: d.waking ? "你可以修改下方問題。\n按 ↑ 先核對對象與內容。" : "輸入 @ 或從下方選單點名，按 ↑ 先核對。\n模擬席位只在本機報到，不呼叫模型。")
+            }
+            VStack(spacing: 4) {
+              if d.input.isEmpty || !d.waking {
+                Button(action: { ui.firstDecision(d) }, label: { Text("寫下第一個決定").frame(minHeight: 44) })
+              }
+              Button(action: d.sample) { Text("試看三句範例").frame(minHeight: 44) }
+            }.buttonStyle(.plain).foregroundStyle(t.action).frame(maxWidth: .infinity)
           }
         }
         ForEach(rows, id: \.eventID) { row in
@@ -911,6 +917,13 @@ struct MessageBar: View {
     (d.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && d.mentions.isEmpty)
       || (d.kind == "dissent" && d.replyIDs.isEmpty)
   }
+  func clearQuote(_ label: String) -> some View {
+    Button(
+      action: {
+        d.old = []
+        d.replyIDs = []
+      }, label: { Image(systemName: "xmark").iconHit(label) })
+  }
   var suggestions: some View {
     Viewport {
       VStack(alignment: .leading, spacing: 0) {
@@ -962,33 +975,19 @@ struct MessageBar: View {
               if d.old.isEmpty { Text("另立新案，不取代原有決定").font(TypeScale.caption) }
             }
             Spacer()
-            Button {
-              d.old = []
-              d.replyIDs = []
-            } label: {
-              Image(systemName: "xmark").iconHit("取消依據")
-            }
+            clearQuote("取消依據")
           }.buttonStyle(.plain)
         } else if d.old.count > 1 {
           HStack {
             Button("裁決同範圍 \(d.old.count) 項 · 檢視原句") { ui.attaching = true }.rowHit()
-            Button {
-              d.old = []
-            } label: {
-              Image(systemName: "xmark").iconHit("取消裁決")
-            }
+            Button(action: { d.old = [] }, label: { Image(systemName: "xmark").iconHit("取消裁決") })
           }.buttonStyle(.plain).font(TypeScale.caption.bold()).foregroundStyle(t.action)
         } else if let id = d.old.first ?? d.replyIDs.first {
           HStack {
             Text((d.old.isEmpty ? "引用 · " : "取代 · ") + (d.rows.first { $0.eventID == id }?.text ?? "原句已移除")).lineLimit(
               2)
             Spacer()
-            Button {
-              d.old = []
-              d.replyIDs = []
-            } label: {
-              Image(systemName: "xmark").iconHit("取消引用")
-            }
+            clearQuote("取消引用")
           }.font(TypeScale.caption.bold()).foregroundStyle(t.action)
         }
         #if os(macOS)
@@ -1002,11 +1001,7 @@ struct MessageBar: View {
                   systemImage: "doc.text.magnifyingglass"
                 ).font(TypeScale.caption).rowHit()
               }
-              Button {
-                d.codeReview = nil
-              } label: {
-                Image(systemName: "xmark").iconHit("移除 Git 摘錄")
-              }
+              Button(action: { d.codeReview = nil }, label: { Image(systemName: "xmark").iconHit("移除 Git 摘錄") })
             }.buttonStyle(.plain)
           }
         #endif
@@ -1066,11 +1061,8 @@ struct MessageBar: View {
           #endif
           let ticket = d.ticket
           PasteTarget { [weak d] text in d?.receive(text, with: ticket) }
-          Button {
-            ui.attaching = true
-          } label: {
-            Image(systemName: "paperclip").iconHit("附加原句")
-          }.disabled(!d.old.isEmpty || reason != nil)
+          Button(action: { ui.attaching = true }, label: { Image(systemName: "paperclip").iconHit("附加原句") }).disabled(
+            !d.old.isEmpty || reason != nil)
           #if os(macOS)
             if wideReview && d.codeReview == nil {
               Button {

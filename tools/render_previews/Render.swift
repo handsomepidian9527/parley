@@ -387,7 +387,7 @@ struct Plate:View {
     print(url.lastPathComponent,data.count)
   }
   @MainActor static func main() async throws{
-    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -503,6 +503,86 @@ struct Plate:View {
   team.members[0].look=AvatarSpec(shape:0,palette:1,eyes:1,accessory:1)
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
+  if CommandLine.arguments.contains("--first-try") {
+    func capture(_ name:String) throws {
+      for wide in [true,false] { for scheme in [ColorScheme.light,.dark] {
+        if name=="try-review", let batch=d.batch {
+          try plate(BatchPane(d:d,batch:batch,ui:ui),name,wide,scheme,true)
+        } else if name=="model-options" {
+          try plate(VStack(spacing:0){SheetTitle(name:"設定"){};Viewport{
+            SettingsIndex(clear:{},sending:false,desk:d,desktopPreview:wide)
+          }},name,wide,scheme,true)
+        } else {
+          try plate(NativePlate(d:d,ui:ui,wide:wide),name,wide,scheme)
+        }
+      } }
+    }
+    func noWrites(){
+      precondition(!FileManager.default.fileExists(atPath:folder.appending(path:"parley.json").path))
+      precondition(d.rooms==[.first] && d.rows.isEmpty && d.register.reports.isEmpty && !d.sending)
+    }
+    let seats=Array(d.team.members.prefix(2))
+    precondition(ui.canTryPair(d) && seats.allSatisfy{$0.engine == .mock})
+    try capture("try-start")
+    try capture("model-options")
+    d.input="原來的草稿"
+    ui.tryPair(d)
+    precondition(d.input=="原來的草稿" && d.mentions.isEmpty)
+    d.input=""
+    d.local=true; ui.tryPair(d)
+    precondition(d.local && d.input.isEmpty)
+    d.local=false; d.work=true; ui.tryPair(d)
+    precondition(d.work && d.input.isEmpty)
+    d.work=false; d.line=seats[0].id; d.privateInput="專線草稿"
+    ui.tryPair(d)
+    precondition(d.input.isEmpty && d.privateInput=="專線草稿")
+    d.line=nil; d.kind="decision"; ui.tryPair(d)
+    precondition(d.input.isEmpty && d.kind=="decision")
+    d.reset();d.address(seats[1]);ui.tryPair(d)
+    precondition(d.input.isEmpty && d.mentions==[seats[1].id])
+    d.reset();ui.tryPair(d)
+    let text=d.input
+    precondition(!text.isEmpty && !ui.canTryPair(d) && d.mentions==seats.map(\.id) && d.batch==nil)
+    noWrites()
+    try capture("try-draft")
+    d.submit()
+    guard let cancelled=d.batch else{throw Trouble(code:"cancel-preview")}
+    cancelled.cancel();d.batch=nil
+    await d.dispatch(cancelled)
+    precondition(d.input==text && d.mentions==seats.map(\.id))
+    noWrites()
+    d.submit()
+    guard let stale=d.batch else{throw Trouble(code:"stale-preview")}
+    d.typed("（範例）週一上線前，你們各會先檢查什麼？")
+    await d.dispatch(stale)
+    precondition(d.input != text && d.batch==nil)
+    noWrites()
+    d.submit()
+    guard let approved=d.batch else{throw Trouble(code:"approve-preview")}
+    precondition(approved.draft.text==d.input && approved.lanes.map(\.member)==seats)
+    precondition(approved.draft.access==nil && approved.reserve==0 && approved.draft.bindings.isEmpty)
+    precondition(approved.lanes.allSatisfy{$0.pocket.notes.isEmpty && $0.quotes.isEmpty && $0.member.engine == .mock})
+    try capture("try-review")
+    noWrites()
+    await d.dispatch(approved)
+    ui.tabulate(approved,in:d)
+    precondition(d.register.reports.count==2 && d.rows.count==3 && ui.totals[approved.id]?.ids.count==2)
+    precondition(d.register.reports.values.allSatisfy{$0.mock && $0.member.engine == .mock && $0.batch==approved.id})
+    precondition(d.rows.first?.text==approved.draft.text && !ui.canTryPair(d))
+    try capture("try-result")
+    await d.dispatch(approved)
+    precondition(Desk(folder:folder).register.reports.count==2 && d.rooms==[.first] && d.rows.count==3)
+    d.line=seats[0].id
+    precondition(d.privateInput=="專線草稿")
+    let other=Desk(folder:URL(fileURLWithPath:".build/try-\(UUID())"))
+    var changed=other.team
+    changed.members[0].engine = .openai
+    try other.replaceTeam(changed)
+    ui.tryPair(other)
+    precondition(other.input.isEmpty && !ui.canTryPair(other) && other.mentions.isEmpty && other.batch==nil)
+    print("First try: no new room; existing drafts and custom roster protected; cancel/stale = 0 writes + 0 replies; one fresh confirmation = two built-in mocks, no extra replies on replay. Settings rows are static, no sign-in or credentials.")
+    return
+  }
   guard d.select(room,team:team) else {throw Trouble(code:"storage")}
   var n=d.book
   let old=try n.add("週五一次開放",kind:"decision")

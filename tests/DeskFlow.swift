@@ -4,12 +4,14 @@ import Foundation
   @MainActor static func main() async throws {
     let folder = URL(fileURLWithPath: ".build/desk-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: folder.appending(path: "share"), withIntermediateDirectories: true)
-    let d = Desk(folder: folder)
-    let ui = HomeState()
+    let (d, ui) = (Desk(folder: folder), HomeState())
     d.sample()
     precondition(d.input.isEmpty && d.library.isEmpty && d.rows.isEmpty && d.demo?.rows.count == 3)
     precondition(d.demo?.rows.allSatisfy(\.mask) == true && d.demo?.original == d.demo?.rows.first?.eventID)
     d.demo = nil
+    ui.tryPair(d)
+    precondition(d.mentions.count == 2 && !d.input.isEmpty && d.rows.isEmpty && d.batch == nil && !ui.canTryPair(d))
+    d.reset()
     ui.firstDecision(d)
     d.input = "週五上線"
     d.save()
@@ -19,9 +21,7 @@ import Foundation
     _ = try n.add("改成週一上線", kind: "decision", old: [d.rows[0].eventID])
     try d.commit(n)
     precondition(d.rows.map(\.status) == ["history", "dissent", "current"])
-    let first = d.rows[0]
-    let dissent = d.rows[1]
-    let current = d.rows[2]
+    let (first, dissent, current) = (d.rows[0], d.rows[1], d.rows[2])
     precondition(dissent.related == [first.eventID] && current.replaced == [first.eventID])
     d.input = "本機草稿"
     d.local = true
@@ -86,6 +86,6 @@ import Foundation
     let cleared = Desk(folder: folder)
     precondition(
       cleared.library.isEmpty && cleared.rooms == [.first] && cleared.inbox.isEmpty && restored.message == nil)
-    print("Desk: 23 checks (isolated fixture; no Keychain, App Group, provider or simulator)")
+    print("Desk: 24 checks (isolated fixture; no Keychain, App Group, provider or simulator)")
   }
 }

@@ -1,4 +1,21 @@
-# Parley｜看清送往哪裡、收回幾份
+# Parley｜先試兩席，不用連接帳號
+
+1. 在「我的筆記 → 想法」的初始空議室，按「用兩席模擬試一次」。標頭列出全部三席，這次只點名代碼審查員和前端設計師。這一步只填入可改的範例題，不建新房。
+2. 可以加上「週一」，按 ↑ 核對兩席。先按「取消」看看：草稿還在，沒有回覆。再按 ↑，確認兩席都是本機模擬、金額為零，才按「確認派送給 2 席」。
+3. 看到兩則附有「模擬」標示的固定角色說明及 2/2 即完成。這不是對問題作推理的真 AI。確認後，提問與回覆會留在這間議室。想完全不留紀錄，另選「試看三句範例」。
+4. 這項捷徑只出現在未配置的預設空議室，已有問題、點名、私有筆記或設定過席位等情況不套用。其他房間仍可自行點名模擬席。決定要連真模型時，再到「設定 → 連接模型」區分 API 閘道與 Mac 本機工具。**測試閘道仍會傳送內容到閘道**，跟本機模擬不同。
+
+| 情境 | Mac | iPhone |
+|---|---|---|
+| 預設空白議室 | [淺](previews/native/mac-try-start-light.png)／[深](previews/native/mac-try-start-dark.png) | [淺](previews/native/phone-try-start-light.png)／[深](previews/native/phone-try-start-dark.png) |
+| 可編輯範例 | [淺](previews/native/mac-try-draft-light.png)／[深](previews/native/mac-try-draft-dark.png) | [淺](previews/native/phone-try-draft-light.png)／[深](previews/native/phone-try-draft-dark.png) |
+| 加上「週一」，再核對 | [淺](previews/native/mac-try-review-light.png)／[深](previews/native/mac-try-review-dark.png) | [淺](previews/native/phone-try-review-light.png)／[深](previews/native/phone-try-review-dark.png) |
+| 兩份本機模擬回覆 | [淺](previews/native/mac-try-result-light.png)／[深](previews/native/mac-try-result-dark.png) | [淺](previews/native/phone-try-result-light.png)／[深](previews/native/phone-try-result-dark.png) |
+| 設定中辨識連接方式 | [淺](previews/native/mac-model-options-light.png)／[深](previews/native/mac-model-options-dark.png) | [淺](previews/native/phone-model-options-light.png)／[深](previews/native/phone-model-options-dark.png) |
+
+以 `bash tools/render_previews/render.sh --first-try` 執行本機假資料流程及 SwiftUI 渲染。這些是共用畫面靜態預覽，不是裝置或模擬器操作截圖；設定圖顯示入口，不代表已配對或登入。未驗證真鍵盤、VoiceOver、真實模型與付費行為。
+
+## 看清送往哪裡、收回幾份
 
 輸入旁先標出預計使用的通道。純模擬只在本機；API 閘道或 CLI 可能外送、計費。這一行依所選席位判斷，不查帳號，也不代表已連接。實際對象、服務模式與內容仍須在送出前逐路核對。停用工具不會改送其他通道。
 
