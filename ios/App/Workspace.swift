@@ -345,12 +345,14 @@ struct Face: View {
 
 struct Studio: View {
   @AppStorage("developerMode") var developerMode = false
+  @AppStorage("chat.autoRelay") private var relayEnabled = false
   @ObservedObject var d: Desk
   @ObservedObject var ui: HomeState
   @Environment(\.tones) var t
   let wide: Bool
   var foreground: Bool {
-    !(ui.creation || ui.settings || (ui.memory && !wide) || ui.seats || ui.attaching || ui.report != nil
+    !(ui.autoRelay != nil || ui.creation || ui.settings || (ui.memory && !wide) || ui.seats || ui.attaching
+      || ui.report != nil
       || d.batch != nil || d.preview != nil || d.demo != nil || ui.importing || d.exporting)
   }
   var body: some View {
@@ -381,6 +383,14 @@ struct Studio: View {
           } else {
             Viewport(horizontal: true) {
               HStack(spacing: 12) {
+                if developerMode && relayEnabled && !d.strict {
+                  Button {
+                    ui.autoRelay = RelayEngine()
+                  } label: {
+                    Label("接力討論", systemImage: "arrow.triangle.2.circlepath").minorAction(t)
+                  }.disabled(d.loading || d.job != nil)
+                    .sheet(item: $ui.autoRelay) { run in RelayPanel(d: d, run: run).typePage(t).fittedSheet(580) }
+                }
                 ForEach(d.team.members.filter { developerMode || $0.engine.basicLabel != nil }) { m in
                   Button(action: { ui.enter(d, d.book.room, m.id) }) {
                     HStack {

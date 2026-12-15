@@ -66,7 +66,25 @@ impl Vault {
         };
         let rows = self.order.iter().filter_map(|k| reasons.get(k.as_str()).map(|why| quote(k, why)));
         payload["quotes"] = V::Array(rows.collect());
-        if dest == "export" {
+        if let Some(debate) = q.get("debate") {
+            check(
+                matches!(dest, "openai" | "anthropic")
+                    && if debate.get("statement").is_some() {
+                        wanted.is_empty()
+                            && !self.dead.contains(s(debate, "ref"))
+                            && !self.events.contains_key(s(debate, "ref"))
+                    } else {
+                        wanted.len() == 1 && wanted.contains(s(debate, "ref"))
+                    },
+                "invalid_debate",
+            )?;
+            payload["debate"] = debate.clone();
+            payload["quotes"].as_array_mut().unwrap().retain(|row| {
+                row["id"] == debate["ref"] || matches!(s(row, "status"), "current" | "conflict" | "history" | "dissent")
+            });
+            debate_parts(&payload)?;
+            check(fits(&payload), "narrow_topic")?;
+        } else if dest == "export" {
             let events: Vec<_> = self.order.iter().filter(|k| scoped(k)).map(|k| &self.events[k]).collect();
             let bundle = json!({"hash":hash(&events),"events":events});
             payload["packet"] = json!(format!("# Parley v1\n\n~~~json\n{bundle}\n~~~\n"));

@@ -28,6 +28,7 @@ extension Desk {
 
 @MainActor final class HomeState: ObservableObject {
   @Published var discussion = false
+  @Published var autoRelay: RelayEngine?
   @Published var jots = [String: String]()
   @Published var first: String?
   func beginFirst(_ d: Desk) -> Bool {

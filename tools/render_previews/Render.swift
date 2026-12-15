@@ -384,7 +384,7 @@ struct Plate:View {
   }
   @MainActor static func main() async throws{
     if CommandLine.arguments.dropFirst().first == "--decision-before" { try await groupPlates(); return }
-    if ["--simple","--map","--mcp","--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
+    if ["--relay","--simple","--map","--mcp","--personal","--smooth","--gemini","--native","--lines","--tools","--reflect","--dot-handoff","--blind","--received","--first-try","--decision-check","--batch-pair"].contains(CommandLine.arguments.dropFirst().first ?? "") {
       try await groupPlates()
       return
     }
@@ -495,7 +495,8 @@ struct Plate:View {
   team.members[1].look=AvatarSpec(shape:1,palette:3,eyes:0,accessory:3)
   team.members[2].look=AvatarSpec(shape:3,palette:2,eyes:2)
   let simple = CommandLine.arguments.contains("--simple")
-  let largeReader = TypeScale.previewLarge && (simple || ["--batch-pair","--received","--blind"].contains(CommandLine.arguments[1]))
+  let relay = CommandLine.arguments.contains("--relay")
+  let largeReader = TypeScale.previewLarge && (simple || relay || ["--batch-pair","--received","--blind"].contains(CommandLine.arguments[1]))
   func images<V:View>(_ name:String,_ sheet:Bool=false,_ body:(Bool)->V) throws {
       for wide in [false,true] {for scheme in [ColorScheme.light,.dark] {try plate(body(wide),name,wide,scheme,sheet)}}
     }
@@ -582,6 +583,41 @@ struct Plate:View {
     return
   }
   UserDefaults.standard.register(defaults:["developerMode":true]); ui.discussion=true
+  if relay {
+    let prefs=UserDefaults.standard
+    prefs.register(defaults:["chat.autoRelay":true, "chat.relayLimit":3])
+    guard prefs.bool(forKey:"developerMode"), prefs.bool(forKey:"chat.autoRelay"),
+          d.select(room,team:team) else {throw Trouble(code:"trial")}
+    try images("relay-settings",true){ _ in
+      VStack(alignment:.leading){SheetTitle(name:"對話體驗"){}; RelayPreferences(d:d).padding(18);Spacer()}
+    }
+    try images("relay-entry"){ NativePlate(d:d,ui:ui,wide:$0) }
+    let limit=prefs.integer(forKey:"chat.relayLimit")
+    // Each ImageRenderer may deliver onDisappear. Recreate a real isolated session per frame.
+    for stage in ["setup","running","stopped","result","preserve"] {
+      if stage=="preserve" { try d.jot("週一找兩位同學試用",room:room.roomKey,decision:true) }
+      for wide in [false,true] { for scheme in [ColorScheme.light,.dark] {
+        let run=RelayEngine()
+        if stage != "setup" {
+          try run.beginTrial(d,question:"新功能該一次開放，還是先小規模試用？",ids:team.members.map(\.id),limit:limit,enabled:true)
+          guard let first=run.request else {throw Trouble(code:"trial")}
+          try run.nextTrial(first.id,in:d,enabled:true)
+          if stage=="stopped" {
+            run.endTrial(d)
+            guard !run.running, run.summary==nil else {throw Trouble(code:"trial")}
+          } else if stage != "running" {
+            while let next=run.request { try run.nextTrial(next.id,in:d,enabled:true) }
+            guard run.turns.count==limit, d.rows.count==(stage=="preserve" ? 1:0),
+                  run.summary != nil, RelayReview(d,run)?.decision == (stage != "preserve")
+            else {throw Trouble(code:"trial")}
+          }
+        }
+        try plate(RelayPanel(d:d,run:run),"relay-" + stage,wide,scheme,true)
+        run.endTrial(d)
+      }}
+    }
+    return
+  }
   if CommandLine.arguments.contains("--map") {
     let topic=Room(project:"studio",title:"課間專題",id:"beta",name:"開放試用")
     guard d.select(topic,team:team) else {throw Trouble(code:"select")}
@@ -1079,7 +1115,7 @@ struct Plate:View {
   form.ready=true
   let create=GroupEditor(d:d,ui:ui,form:form)
   func plate<V:View>(_ view: V,_ name:String,_ wide:Bool,_ scheme:ColorScheme,_ sheet:Bool=false) throws {
-    let narrow=simple && largeReader && !wide
+    let narrow=(simple || relay) && largeReader && !wide
     if simple && largeReader {
       if wide && !["first","points","discussion","developer-discussion","developer-settings"].contains(name){return}
       if !wide && !["first","sample","points","discussion","private","settings","confirm","developer-settings","developer-discussion","source"].contains(name){return}
@@ -1091,7 +1127,7 @@ struct Plate:View {
       if wide && sheet {
         if name.hasPrefix("blind-") {t.canvas.overlay(Color.black.opacity(0.16))}
         else {NativePlate(d:d,ui:ui,wide:true).overlay(Color.black.opacity(0.21))}
-        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:name.hasPrefix("blind-") ? 580:(["backlinks","history","readback"].contains(name) || name.hasPrefix("dot-") || name.hasPrefix("gemini-") ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
+        view.frame(width:["create","avatars","studio","idle","blink","thinking"].contains(name) ? 540:(name.hasPrefix("blind-") || name.hasPrefix("relay-")) ? 580:(["backlinks","history","readback"].contains(name) || name.hasPrefix("dot-") || name.hasPrefix("gemini-") ? 500:680),height:750).clipShape(RoundedRectangle(cornerRadius:24)).paper(t.canvas,24)
       } else {view}
     }.frame(width:w,height:h).typePage(t).environment(\.colorScheme,scheme)
       .environment(\.locale,Locale(identifier:"zh_Hant_TW"))

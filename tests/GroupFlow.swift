@@ -858,6 +858,7 @@ extension Desk {
     print("U1/U2: focus intent, sample, save, private return, summary, 5-line sink, search, share banner, mock passed.")
   }
   @MainActor static func main() async throws {
+    try TokenDebateFlow.run()
     try await simple()
     try await frames()
     try await smooth()

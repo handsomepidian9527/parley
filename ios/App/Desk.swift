@@ -193,6 +193,7 @@ final class Walkthrough: ObservableObject, Identifiable {
   var permissions = Set<String>()
   var personalWire = PersonalWire()
   var job: Task<Void, Never>?
+  weak var activeRelay: RelayEngine?
   var flight: String?
   var activeRequests = [String: String]()
   @Published var demo: Walkthrough?
@@ -217,6 +218,7 @@ final class Walkthrough: ObservableObject, Identifiable {
     }
   }
   private func invalidateDraft() {
+    activeRelay?.endTrial(self)
     dotDraft = nil
     generation = UUID()
     batch?.cancel()
@@ -976,18 +978,21 @@ extension Desk {
       && (try? checkOutbound("", [row])) != nil
   }
   // Never change the discussion draft. A local original can only produce another local record.
-  func jot(_ text: String, room: String, decision: Bool = false, source: Object? = nil, target: Object? = nil) throws {
+  func jot(
+    _ text: String, room: String, decision: Bool = false, source: Object? = nil, target: Object? = nil,
+    keepLocal: Bool = false
+  ) throws {
     guard !sending, !loading, job == nil, line == nil, room == book.room.roomKey, batch == nil, preview == nil,
       !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { throw Trouble(code: "occupied") }
     var body = text
     let link = privateLink(text)
-    var onlyHere = link || sensitiveText(text)
+    var onlyHere = keepLocal || link || sensitiveText(text)
     if let source {
       guard let current = rows.first(where: { $0.receiptVersion == source.receiptVersion }), eligible(current),
         current.text.utf8.elementsEqual(text.utf8)
       else { throw Trouble(code: "hidden") }
-      onlyHere = current.mask
+      onlyHere = keepLocal || current.mask
       if current.status == "answer" {
         body = "「" + current.author + (register.reports[current.eventID]?.mock == true ? "（試用）" : "") + "：" + text + "」"
       }

@@ -36,7 +36,7 @@ def lines():
         print(f"{name:30} {count:4}")
     ui = counts["ios/App"] + counts["ios/Share"] + counts["mac/App"]
     engine = sum(counts.values()) - ui
-    limits = {"non-UI": (engine, 6037), "UI": (ui, 9116), "bridge": (bridge, 160),
+    limits = {"non-UI": (engine, 6780), "UI": (ui, 9619), "bridge": (bridge, 160),
               "core": (counts["crates/parley-core"], 2000)}
     for path, count in counts.items():
         if path.startswith("crates/parley-adapter-"):

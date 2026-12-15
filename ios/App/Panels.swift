@@ -230,11 +230,18 @@ struct ChatPreferences: View {
           PolicyRow(title: "單輪提醒 · " + (d.reminder > 0 ? reserveLabel(d.reminder) : "關閉"), symbol: "bell")
         }
       }.buttonStyle(.plain).paper(t.card).disabled(d.sending)
-        .onChange(of: d.strict) { _, new in UserDefaults.standard.set(new, forKey: "chat.strict") }
+        .onChange(of: d.strict) { _, new in
+          UserDefaults.standard.set(new, forKey: "chat.strict")
+          if new {
+            UserDefaults.standard.set(false, forKey: "chat.autoRelay")
+            d.activeRelay?.endTrial(d)
+          }
+        }
         .onChange(of: d.reminder) { _, new in UserDefaults.standard.set(new, forKey: "chat.threshold") }
       Text(d.strict ? "每輪先核對提問、引文、各席口袋與費用。" : "模擬可直接聊。外送先核對，勾選後同一議室、席位和材料可直送。一般直送不帶口袋；需要筆記時改用嚴格模式。")
         .font(TypeScale.caption).foregroundStyle(t.quiet)
       Text("提醒按閘道預留額，不是帳單上限。直連、橋接與 CLI 仍逐輪核對。").font(TypeScale.caption).foregroundStyle(t.quiet)
+      RelayPreferences(d: d)
     }
   }
 }
@@ -460,7 +467,13 @@ struct SettingsIndex: View {
         #if os(iOS) || PARLEY_MAC
           Toggle(isOn: $developerMode) { Text("開發者模式").frame(maxWidth: .infinity, alignment: .leading) }
             .toggleStyle(.switch).rowHit().disabled(sending || sharing)
-            .onChange(of: developerMode) { _, _ in desk?.permissions.removeAll() }
+            .onChange(of: developerMode) { _, enabled in
+              desk?.permissions.removeAll()
+              if !enabled {
+                UserDefaults.standard.set(false, forKey: "chat.autoRelay")
+                if let desk { desk.activeRelay?.endTrial(desk) }
+              }
+            }
         #else
           HStack {
             Text("開發者模式")

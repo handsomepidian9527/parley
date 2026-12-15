@@ -1,3 +1,5 @@
+mod debate;
+pub use debate::{debate_parts, legacy_prompt, DEBATE_RULES};
 pub use serde_json::{json, Value as V};
 use sha2::{Digest, Sha256};
 pub type R<T> = Result<T, &'static str>;
@@ -69,7 +71,11 @@ pub fn estimate(p: &V) -> usize {
     // Charge one unit per ASCII, two for common CJK and four for supplementary scalars.
     let units = |text: &str| text.chars().map(|c| [0, 1, 2, 2, 4][c.len_utf8()]).sum::<usize>();
     let quotes = p["quotes"].as_array().into_iter().flatten();
-    units(s(p, "question")) + quotes.map(|q| units(s(q, "author")) + units(s(q, "body"))).sum::<usize>()
+    units(s(p, "question"))
+        + units(s(&p["debate"], "seat"))
+        + units(s(&p["debate"], "opponent"))
+        + units(s(&p["debate"], "statement"))
+        + quotes.map(|q| units(s(q, "author")) + units(s(q, "body"))).sum::<usize>()
 }
 pub fn fits(p: &V) -> bool {
     estimate(p) <= 3232 && p.to_string().len() <= 12_288

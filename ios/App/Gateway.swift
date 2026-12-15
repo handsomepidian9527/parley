@@ -64,20 +64,29 @@ struct Access: Codable, Equatable {
             == errSecSuccess)
     else { throw Trouble(code: "storage") }
   }
-  func url(for destination: String) -> URL? {
+  func url(for destination: String, debate: Bool = false) -> URL? {
     guard ["openai", "anthropic"].contains(destination), scope == "both" || scope == destination else { return nil }
-    return Self.root(base)?.appending(path: "v2/chat/\(destination)")
+    return Self.root(base)?.appending(path: "v2/\(debate ? "debate" : "chat")/\(destination)")
   }
   func request(_ proof: Object, to destination: String, key: String? = nil) throws -> URLRequest {
-    guard valid, let url = url(for: destination) else { throw Trouble(code: "unconfigured") }
     let payload = proof.obj("payload")
+    guard valid, let url = url(for: destination, debate: payload["debate"] != nil)
+    else { throw Trouble(code: "unconfigured") }
     let digest = proof.str("digest")
     let requestID = key ?? digest
     guard payload.str("destination") == destination, payload.str("budget") == "gateway",
       digest.range(of: #"^[a-f0-9]{64}\z"#, options: .regularExpression) != nil,
       requestID.range(of: #"^[a-zA-Z0-9_-]{1,72}\z"#, options: .regularExpression) != nil
     else { throw Trouble(code: "approval_invalid") }
-    try checkOutbound(payload.str("question"), payload.list("quotes"))
+    var quotes = payload.list("quotes")
+    let debate = payload.obj("debate")
+    if !debate.isEmpty {
+      quotes += [
+        ["author": debate.str("opponent"), "body": debate.str("statement")],
+        ["author": debate.str("seat")],
+      ]
+    }
+    try checkOutbound(payload.str("question"), quotes)
     var req = URLRequest(url: url, timeoutInterval: 25)
     req.httpMethod = "POST"
     req.httpBody = try JSONSerialization.data(withJSONObject: proof, options: .withoutEscapingSlashes)

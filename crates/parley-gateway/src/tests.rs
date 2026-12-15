@@ -175,7 +175,8 @@ fn vendor_formats_without_network() {
 }
 
 fn approved_request(a: &V, key: &str, token: &str, approve: bool, mode: &str) -> Request<Body> {
-    Request::post(format!("/v2/chat/{}", s(&a["payload"], "destination")))
+    let kind = if a["payload"].get("debate").is_some() { "debate" } else { "chat" };
+    Request::post(format!("/v2/{kind}/{}", s(&a["payload"], "destination")))
         .header("authorization", format!("Bearer {token}"))
         .header("idempotency-key", key)
         .header("x-parley-mode", mode)
@@ -220,5 +221,91 @@ fn streamed_approval_and_replay() {
             assert_eq!(post_to(&g, &a, "cancel", &g.token, true).await.0, 409);
             assert_eq!(g.book.lock().unwrap().spent, 2);
         }
+    });
+}
+
+#[test]
+fn debate_provider_prefix_and_approval_stay_separate() {
+    let mut p = json!({"room":"room-local","question":"private note A, the approved one","quotes":[
+        {"id":"local-current","author":"owner","body":"Monday rollout","status":"current","links":[]},
+        {"id":"local-answer","author":"B","body":"Challenge support capacity","status":"answer","links":[]}],
+        "debate":{"version":1,"seat":"A","ref":"local-answer"}});
+    let (stable, _) = debate_parts(&p).unwrap();
+    for (route, vendor_cache) in [("openai", false), ("anthropic", false), ("anthropic", true)] {
+        p["destination"] = json!(route);
+        let proof = approval(&p, now() + 30);
+        assert!(verify(&proof, route, now()).is_ok());
+        let mut changed = proof.clone();
+        changed["payload"]["debate"]["seat"] = json!("C");
+        assert_eq!(verify(&changed, route, now()), Err("approval_invalid"));
+        let observe = |_: &str, _: &str, _: &str, data: &V| {
+            let (fixed, tail) = if route == "openai" {
+                assert!(data.get("instructions").is_none() && data["input"][0]["role"] == "developer");
+                assert_eq!(data["input"][0]["content"], DEBATE_RULES);
+                (&data["input"][1]["content"], &data["input"][2]["content"])
+            } else {
+                let content = &data["messages"][0]["content"];
+                assert_eq!(content[0].get("cache_control").is_some(), vendor_cache);
+                assert!(content[1].get("cache_control").is_none());
+                (&content[0]["text"], &content[1]["text"])
+            };
+            assert_eq!(parse(fixed.as_str().unwrap()).unwrap(), stable);
+            assert!(!fixed.to_string().contains("private note"));
+            let tail = parse(tail.as_str().unwrap()).unwrap();
+            assert_eq!(tail["challenge"]["quote"], "Challenge support capacity");
+            assert_eq!(tail["question"], p["question"]);
+            assert!(!data.to_string().contains("local-answer") && !data.to_string().contains("room-local"));
+            None
+        };
+        upstream(
+            route,
+            &p,
+            |name| {
+                if name == "PARLEY_ANTHROPIC_DEBATE_CACHE" {
+                    vendor_cache.then(|| "1".into())
+                } else {
+                    Some("test".into())
+                }
+            },
+            observe,
+        );
+    }
+    p["debate"]["ref"] = json!("bogus");
+    assert_eq!(debate_parts(&p), Err("unavailable"));
+}
+
+#[test]
+fn debate_route_does_not_downgrade_or_spend_on_bad_version() {
+    tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap().block_on(async {
+        let g=gate("mock");
+        let payload=json!({"question":"請給反例","mode":"work","destination":"anthropic","missing":[],"budget":"gateway",
+            "quotes":[{"id":"review","status":"current","author":"Boss","body":"先試用","links":[]}],
+            "debate":{"version":1,"seat":"A","ref":"approved-local-reply","opponent":"B","statement":"先補支援。"}});
+        let a=approval(&payload,now()+60);
+        let mut wrong=approved_request(&a,"wrong",&g.token,true,"mock");
+        *wrong.uri_mut()="/v2/chat/anthropic".parse().unwrap();
+        assert_eq!(route(g.clone()).oneshot(wrong).await.unwrap().status(),400);
+        let mut bad=payload.clone(); bad["debate"]["version"]=json!(2);
+        let bad=approval(&bad,now()+60);
+        assert_eq!(post_to(&g,&bad,"bad",&g.token,true).await.0,400);
+        for (n,status) in ["current", "answer", "unknown"].into_iter().enumerate() {
+            let mut bad=payload.clone();
+            if n==0 { bad["debate"]["ref"]=json!("review"); }
+            bad["quotes"][0]["status"]=json!(status);
+            let a=approval(&bad,now()+60);
+            assert_eq!(post_to(&g,&a,&format!("bad-{n}"),&g.token,true).await.0,400);
+        }
+        let mut double=payload.clone();
+        double["debate"]=json!({"version":1,"seat":"A","ref":"first"});
+        for id in ["first","other"] {
+            double["quotes"].as_array_mut().unwrap().push(json!({"id":id,"author":"B","body":"x","status":"answer","links":[]}));
+        }
+        assert_eq!(post_to(&g,&approval(&double,now()+60),"two",&g.token,true).await.0,400);
+        assert_eq!(g.book.lock().unwrap().spent,0);
+        let (status, text)=post_to(&g,&a,"approved",&g.token,true).await;
+        assert_eq!(status,200);
+        assert!(text.contains("先補支援。"));
+        assert!(!text.contains("approved-local-reply"));
+        assert_eq!(g.book.lock().unwrap().calls,1);
     });
 }

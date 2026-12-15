@@ -298,6 +298,7 @@ extension Desk {
     return b.reserve == 0 || permissions.contains(key)
   }
   func halt() {
+    activeRelay?.endTrial(self)
     flight = nil
     activeRequests.removeAll()
     fragments = [:]

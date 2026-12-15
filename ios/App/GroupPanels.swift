@@ -659,3 +659,259 @@ extension MemoryPane {
     }.padding(14).paper(t.card, 16)
   }
 }
+
+// Auto-relay has its own one-shot, local-only session. Never enqueue it on normal chat routes.
+extension RelayEngine: Identifiable {
+  func beginTrial(_ d: Desk, question: String, ids: [String], limit: Int, enabled: Bool) throws {
+    guard d.activeRelay == nil else { throw Trouble(code: "occupied") }
+    try start(d, question: question, ids: ids, limit: limit, enabled: enabled)
+    d.activeRelay = self
+  }
+  func endTrial(_ d: Desk) {
+    if d.activeRelay === self { d.activeRelay = nil }
+    stop()
+  }
+  func nextTrial(_ id: String, in d: Desk, enabled: Bool) throws {
+    guard d.activeRelay === self, let next = request, next.id == id else { return }
+    do { try advance(demo(next), for: id, in: d, enabled: enabled) } catch {
+      endTrial(d)
+      throw error
+    }
+  }
+}
+
+// The button approves the exact local candidate it displays, never the summary of a later session.
+struct RelayReview: Equatable {
+  let ticket: Desk.PasteTicket
+  let replies: [String]
+  let body: String
+  let previous: String?
+  let version: String?
+  let decision: Bool
+  @MainActor init?(_ d: Desk, _ run: RelayEngine) {
+    guard d.activeRelay === run, !run.running, run.valid(in: d), let agreement = run.agreement,
+      run.summary != nil, !agreement.isEmpty, (try? checkOutbound(agreement, [])) != nil
+    else { return nil }
+    let heads = d.here.heads
+    let prior = heads.count == 1 && heads[0].mask && heads[0].status == "current" ? heads[0] : nil
+    decision = heads.isEmpty || prior != nil
+    previous = prior?.text
+    version = prior?.receiptVersion
+    body = "（本機試用）" + agreement
+    ticket = d.ticket
+    replies = run.turns.map(\.id)
+  }
+  @MainActor func adopt(_ d: Desk, _ run: RelayEngine, enabled: Bool) throws {
+    guard enabled, !Task.isCancelled, self == Self(d, run) else { throw Trouble(code: "approval_invalid") }
+    try d.jot(body, room: ticket.room, decision: decision, target: decision ? d.here.heads.first : nil, keepLocal: true)
+    run.endTrial(d)
+  }
+}
+
+struct RelayPreferences: View {
+  @ObservedObject var d: Desk
+  @AppStorage("chat.autoRelay") private var enabled = false
+  @AppStorage("chat.relayLimit") private var limit = 3
+  @Environment(\.tones) var t
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      #if os(iOS) || PARLEY_MAC
+        Toggle("允許席位自動互相接力", isOn: $enabled)
+          .toggleStyle(.switch).rowHit().disabled(d.sending || d.strict && !enabled)
+      #else
+        HStack {
+          Text("允許席位自動互相接力")
+          Spacer()
+          Text(enabled ? "開啟" : "關閉").font(TypeScale.small)
+        }.rowHit()
+      #endif
+      Text(d.strict ? "嚴格核對中，不能開啟接力。" : "僅限本機試用。在「討論」點「接力討論」，每輪都要你按開始。")
+        .font(TypeScale.caption).foregroundStyle(t.quiet)
+      if enabled && !d.strict {
+        Divider()
+        Text("每輪最多幾棒？第一位回覆算一棒。").font(TypeScale.small)
+        HStack {
+          ForEach(2...5, id: \.self) { n in
+            Button {
+              limit = n
+            } label: {
+              Text("\(n) 棒").font(TypeScale.small.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundStyle(n == limit ? t.onAction : t.ink).paper(
+                  n == limit ? t.action : t.wash, 12, raised: false)
+            }.buttonStyle(.plain).accessibilityAddTraits(n == limit ? .isSelected : [])
+          }
+        }
+      }
+    }.padding(15).paper(t.card)
+  }
+}
+
+@MainActor private final class RelayPrompt: ObservableObject {
+  @Published var question = "新功能該一次開放，還是先小規模試用？"
+  @Published var skipped = Set<String>()
+  @Published var notice = ""
+}
+
+struct RelayPanel: View {
+  @ObservedObject var d: Desk
+  @ObservedObject var run: RelayEngine
+  @AppStorage("developerMode") private var developer = false
+  @AppStorage("chat.autoRelay") private var enabled = false
+  @AppStorage("chat.relayLimit") private var limit = 3
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+  @Environment(\.tones) var t
+  @StateObject private var prompt = RelayPrompt()
+  private var allowed: Bool { developer && enabled && !d.strict && (2...5).contains(limit) }
+  private var seats: [Member] { d.team.members.filter { $0.engine == .mock } }
+  private var people: [String] {
+    let ids = seats.map(\.id).filter { !prompt.skipped.contains($0) }
+    if let first = d.team.leader, ids.contains(first) { return [first] + ids.filter { $0 != first } }
+    return ids
+  }
+  private func close() {
+    run.endTrial(d)
+    dismiss()
+  }
+  private func begin() {
+    prompt.notice = ""
+    do {
+      try run.beginTrial(d, question: prompt.question, ids: people, limit: limit, enabled: allowed && phase == .active)
+    } catch { prompt.notice = error.localizedDescription }
+  }
+  private var setup: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      Text("想討論什麼？").font(TypeScale.key)
+      Group {
+        #if os(iOS) || PARLEY_MAC
+          TextField("寫下這一輪的問題", text: $prompt.question, axis: .vertical)
+            .textFieldStyle(.plain).lineLimit(2...5)
+        #else
+          Text(verbatim: prompt.question).rowHit()
+        #endif
+      }.padding(14).paper(t.card)
+      Text("試用席位用預設台詞示範接棒。只帶這個問題、可分享的重點與上一棒立場，不帶私聊或筆記。")
+        .foregroundStyle(t.quiet).font(TypeScale.small).lineSpacing(3)
+      SectionLabel(name: "選至少兩位試用夥伴")
+      VStack(spacing: 0) {
+        ForEach(seats) { person in
+          let chosen = !prompt.skipped.contains(person.id)
+          Button {
+            if chosen { prompt.skipped.insert(person.id) } else { prompt.skipped.remove(person.id) }
+          } label: {
+            HStack {
+              Face(member: person, size: 36)
+              Text(verbatim: person.name).font(TypeScale.small).multilineTextAlignment(.leading)
+              Spacer()
+              if person.id == people.first { Text("第一棒").font(TypeScale.caption).foregroundStyle(t.quiet) }
+              Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
+            }.rowHit().padding(.vertical, 4)
+          }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
+        }
+        if seats.count < 2 { Text("請先回到話題，加入至少兩位試用夥伴。").font(TypeScale.small).rowHit() }
+      }.padding(.horizontal, 14).padding(.vertical, 6).paper(t.card)
+      if people.count > limit {
+        Text("最多 \(limit) 棒，有人輪不到。這輪不會形成全員共識。").font(TypeScale.small).foregroundStyle(t.quiet)
+      }
+      MainAction(
+        "開始本機接力 · 最多 \(limit) 棒",
+        disabled: !allowed || people.count < 2
+          || prompt.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        action: begin)
+    }
+  }
+  @ViewBuilder private var report: some View {
+    if let summary = run.summary {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("說法一致的部分與分歧").font(TypeScale.key)
+        Text(verbatim: summary).font(TypeScale.small).lineSpacing(4)
+        Text("所有選中的夥伴都說出同一點，才列為共識。沒有自動寫入。").font(TypeScale.caption).foregroundStyle(t.quiet)
+      }.frame(maxWidth: .infinity, alignment: .leading).padding(16).paper(t.card)
+      if let review = RelayReview(d, run) {
+        if let previous = review.previous {
+          Text(verbatim: "將取代這個本機決定：" + previous).font(TypeScale.small).foregroundStyle(t.quiet)
+        }
+        if !review.decision { Text("保留原決定，只能另存本機筆記。").font(TypeScale.small).foregroundStyle(t.quiet) }
+        Text(verbatim: review.body).font(TypeScale.body.weight(.medium))
+        MainAction(review.decision ? "確認設為本機決定" : "另存本機筆記") {
+          do {
+            try review.adopt(d, run, enabled: allowed && phase == .active && limit == run.limit)
+            dismiss()
+          } catch { prompt.notice = error.localizedDescription }
+        }
+      }
+    }
+    if !run.turns.isEmpty {
+      SectionLabel(name: "每一棒的原話 · 估計輸入 \(run.totalTokens) tokens")
+      ForEach(run.turns.reversed()) { reply in
+        VStack(alignment: .leading, spacing: 8) {
+          HStack {
+            Face(member: reply.member, size: 32)
+            Text(verbatim: "#\(reply.hop) " + reply.member.name).font(TypeScale.small.weight(.semibold))
+          }
+          Text(verbatim: reply.text).lineSpacing(3).font(TypeScale.small)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(14).paper(t.card)
+      }
+    }
+  }
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack {
+        VStack(alignment: .leading, spacing: 3) {
+          Text("接力討論").font(TypeScale.key).accessibilityAddTraits(.isHeader)
+          Text("本機固定範例，未呼叫 AI").font(TypeScale.caption).foregroundStyle(t.quiet)
+        }
+        Spacer()
+        if run.running {
+          Button {
+            run.endTrial(d)
+          } label: {
+            Text("立即中止").miniPrimary(t)
+          }
+          .buttonStyle(.plain).layoutPriority(1).accessibilityHint("立即停止，不會寫入決定")
+        } else {
+          Button("關閉", action: close).buttonStyle(.plain).iconHit("關閉")
+        }
+      }.padding(.horizontal, 18).padding(.vertical, 8)
+      Divider()
+      Viewport {
+        VStack(alignment: .leading, spacing: 16) {
+          if !prompt.notice.isEmpty { Text(verbatim: prompt.notice).font(TypeScale.small.bold()) }
+          if !allowed {
+            Text("接力已關閉。")
+          } else if run.reason == nil && !run.running {
+            setup
+          } else {
+            if let reason = run.reason { Text(verbatim: reason).font(TypeScale.small).foregroundStyle(t.quiet) }
+            if run.valid(in: d) && limit == run.limit {
+              if let next = run.request {
+                HStack {
+                  Face(member: next.member, size: 46, waiting: true)
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text("第 \(next.hop) 棒／最多 \(run.limit) 棒").font(TypeScale.caption).foregroundStyle(t.quiet)
+                    Text(verbatim: next.member.name + " 接棒中").font(TypeScale.key)
+                  }
+                }
+              }
+              Text(verbatim: prompt.question).font(TypeScale.body.weight(.medium)).lineSpacing(3)
+              report
+            }
+          }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
+      }
+    }.background(t.canvas)
+      .task(id: run.request?.id) { [id = run.request?.id] in
+        guard let id else { return }
+        do {
+          try await Task.sleep(for: .milliseconds(1400))
+          try Task.checkCancellation()
+          try run.nextTrial(id, in: d, enabled: allowed && phase == .active && limit == run.limit)
+        } catch is CancellationError {} catch { prompt.notice = error.localizedDescription }
+      }
+      .onChange(of: d.ticket) { _, _ in close() }
+      .onChange(of: phase) { _, value in if value != .active { close() } }
+      .onChange(of: allowed) { _, value in if !value { close() } }
+      .onChange(of: limit) { _, _ in close() }
+      .onDisappear { run.endTrial(d) }
+  }
+}
